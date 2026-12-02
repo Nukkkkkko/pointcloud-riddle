@@ -30,3 +30,6 @@ aidlc/diagnostics/
 
 # AI-DLC本体(公開リポジトリには入れない。aidlc config で作り直せる)
 .claude/
+
+# Pythonのテストや実行でできるキャッシュ
+__pycache__/

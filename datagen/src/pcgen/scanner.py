@@ -1,0 +1,148 @@
+"""仮想スキャン。スキャナの位置から全方位にレイを飛ばし、当たった場所を点にする。
+
+座標系は Y が上。スキャナは水平に据え付ける(傾きなし)ので、向きは水平方向の yaw_deg だけ。
+各スキャンの点は「スキャナの位置が原点、yaw_deg だけ回った座標(スキャナ座標)」で持つ。
+スキャナ座標から共通の座標への変換は  共通 = 回転 @ スキャナ座標 + 移動  (移動 = スキャナの位置)。
+点の並びは、レイを飛ばした順(仰角の低い段から、段の中は方位角の順)のまま。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+import open3d as o3d
+
+from .mesh import Target
+
+# 反射強度 = REFLECTANCE * cosθ * (REFERENCE_DISTANCE_M / 距離)^2 を 0〜1 に切り詰める。
+REFLECTANCE = 0.8
+REFERENCE_DISTANCE_M = 2.5
+# 1回にレイを飛ばす本数の上限(メモリを抑えるため)。
+MAX_RAYS_PER_CHUNK = 400_000
+
+
+@dataclass(frozen=True)
+class ScannerPose:
+    name: str
+    position: np.ndarray  # 共通座標でのスキャナの位置 (3,)
+    yaw_deg: float
+
+    @property
+    def rotation(self) -> np.ndarray:
+        """スキャナ座標 → 共通座標 の回転行列(Y軸まわり)。"""
+        return yaw_matrix(self.yaw_deg)
+
+
+@dataclass
+class ScanResult:
+    name: str
+    pose: ScannerPose
+    points: np.ndarray  # (N, 3) float64 スキャナ座標(ノイズあり)
+    colors: np.ndarray  # (N, 3) uint8
+    intensity: np.ndarray  # (N,) uint8
+    exact_world: np.ndarray  # (N, 3) float64 ノイズなしの共通座標(印の配置に使う)
+    normals_world: np.ndarray  # (N, 3) float64 当たった面の法線(共通座標)
+
+    def to_world(self) -> np.ndarray:
+        """正解の変換で共通座標に直した点 (N, 3)。"""
+        return self.points @ self.pose.rotation.T + self.pose.position
+
+
+def yaw_matrix(yaw_deg: float) -> np.ndarray:
+    c, s = np.cos(np.radians(yaw_deg)), np.sin(np.radians(yaw_deg))
+    return np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]])
+
+
+def build_scene(target: Target) -> o3d.t.geometry.RaycastingScene:
+    scene = o3d.t.geometry.RaycastingScene()
+    scene.add_triangles(o3d.t.geometry.TriangleMesh.from_legacy(target.mesh))
+    return scene
+
+
+def _direction_rows(step_deg: float):
+    """仰角の段ごとに (段の方向ベクトル (M,3)) を順に返す。極は含めない。"""
+    n_elevation = max(1, round(180.0 / step_deg))
+    n_azimuth = max(1, round(360.0 / step_deg))
+    azimuth = np.radians(np.arange(n_azimuth) * (360.0 / n_azimuth))
+    for k in range(n_elevation):
+        elevation = np.radians(-90.0 + (k + 0.5) * (180.0 / n_elevation))
+        ce, se = np.cos(elevation), np.sin(elevation)
+        yield np.stack([ce * np.cos(azimuth), np.full_like(azimuth, se), ce * np.sin(azimuth)], axis=1)
+
+
+def _chunks(step_deg: float):
+    rows_per_chunk = max(1, MAX_RAYS_PER_CHUNK // max(1, round(360.0 / step_deg)))
+    batch: list[np.ndarray] = []
+    for row in _direction_rows(step_deg):
+        batch.append(row)
+        if len(batch) == rows_per_chunk:
+            yield np.concatenate(batch)
+            batch = []
+    if batch:
+        yield np.concatenate(batch)
+
+
+def _texture_colors(target: Target, primitive_ids: np.ndarray, barycentric: np.ndarray) -> np.ndarray:
+    """当たった三角形のUVを補間して、テクスチャの色を取る(OBJのvは上向き)。"""
+    triangle_uvs = np.asarray(target.mesh.triangle_uvs).reshape(-1, 3, 2)[primitive_ids]
+    u, v = barycentric[:, 0:1], barycentric[:, 1:2]
+    uv = (1.0 - u - v) * triangle_uvs[:, 0] + u * triangle_uvs[:, 1] + v * triangle_uvs[:, 2]
+    height, width = target.texture.shape[:2]
+    cols = np.clip(np.floor(uv[:, 0] * width).astype(int), 0, width - 1)
+    rows = np.clip(np.floor((1.0 - uv[:, 1]) * height).astype(int), 0, height - 1)
+    return target.texture[rows, cols]
+
+
+def _intensity(cos_incidence: np.ndarray, distance: np.ndarray) -> np.ndarray:
+    value = REFLECTANCE * cos_incidence * (REFERENCE_DISTANCE_M / distance) ** 2
+    return np.round(np.clip(value, 0.0, 1.0) * 255.0).astype(np.uint8)
+
+
+def scan(
+    scene: o3d.t.geometry.RaycastingScene,
+    target: Target,
+    pose: ScannerPose,
+    step_deg: float,
+    noise_sigma_m: float,
+    rng: np.random.Generator,
+) -> ScanResult:
+    """1台のスキャナで全方位をスキャンする。"""
+    if step_deg <= 0:
+        raise ValueError(f"step_deg は0より大きい必要があります(値: {step_deg})")
+    if noise_sigma_m < 0:
+        raise ValueError(f"noise_sigma_m は0以上である必要があります(値: {noise_sigma_m})")
+    rotation = pose.rotation
+    parts: dict[str, list[np.ndarray]] = {k: [] for k in ("points", "colors", "intensity", "world", "normals")}
+    for local_dirs in _chunks(step_deg):
+        world_dirs = local_dirs @ rotation.T
+        origins = np.broadcast_to(pose.position, world_dirs.shape)
+        rays = o3d.core.Tensor(np.hstack([origins, world_dirs]).astype(np.float32))
+        hit = scene.cast_rays(rays)
+        t_hit = hit["t_hit"].numpy().astype(np.float64)
+        mask = np.isfinite(t_hit)
+        if not mask.any():
+            continue
+        t = t_hit[mask]
+        normals = hit["primitive_normals"].numpy()[mask].astype(np.float64)
+        normals /= np.linalg.norm(normals, axis=1, keepdims=True)
+        cos_incidence = np.abs(np.einsum("ij,ij->i", normals, world_dirs[mask]))
+        noisy_t = t + rng.normal(0.0, noise_sigma_m, size=t.shape) if noise_sigma_m > 0 else t
+        parts["points"].append(local_dirs[mask] * noisy_t[:, None])
+        parts["colors"].append(
+            _texture_colors(target, hit["primitive_ids"].numpy()[mask], hit["primitive_uvs"].numpy()[mask])
+        )
+        parts["intensity"].append(_intensity(cos_incidence, t))
+        parts["world"].append(pose.position + world_dirs[mask] * t[:, None])
+        parts["normals"].append(normals)
+    if not parts["points"]:
+        raise RuntimeError(f"スキャナ {pose.name} のレーザーが対象物に1つも当たりませんでした(位置を確認してください)")
+    return ScanResult(
+        name=pose.name,
+        pose=pose,
+        points=np.concatenate(parts["points"]),
+        colors=np.concatenate(parts["colors"]),
+        intensity=np.concatenate(parts["intensity"]),
+        exact_world=np.concatenate(parts["world"]),
+        normals_world=np.concatenate(parts["normals"]),
+    )

@@ -1,0 +1,28 @@
+[project]
+name = "pcgen"
+version = "0.1.0"
+description = "Spotを仮想スキャンして点群ビューア用のデータを作る"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "numpy",
+    "open3d",
+    "pillow",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+]
+
+[project.scripts]
+pcgen = "pcgen.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pcgen"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

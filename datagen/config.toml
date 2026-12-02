@@ -1,0 +1,46 @@
+# 点群データ生成の既定の設定。パスはこのファイルのあるフォルダからの相対パス。
+# 設定を変えたら、リポジトリのルートで次を実行すると作り直せる。
+#   uv run --project datagen pcgen --config datagen/config.toml --out site/data
+
+# 印の選び方と、yaw_deg を省いたスキャナの向きを決める乱数の種。同じ値なら同じ結果になる。
+seed = 42
+
+[object]
+# 対象物のモデル(差し替え可能)。メッシュはUVつきのOBJ、テクスチャはPNG。
+mesh = "assets/spot/spot_triangulated.obj"
+texture = "assets/spot/spot_texture.png"
+# いちばん長い辺の実寸(メートル)。底面は高さ0にそろえる。
+length_m = 1.5
+
+[scan]
+# レーザーを飛ばす角度の刻み(度)。小さいほど点が増える。
+angular_step_deg = 0.1
+# 距離に加えるノイズの標準偏差(メートル)。
+noise_sigma_m = 0.002
+
+[marker]
+# 対応点の印の半径(メートル)。
+radius_m = 0.03
+
+# スキャナは書いた順に A、B、C、... と呼ぶ。隣り合うスキャナの間に印を置く。
+# azimuth_deg: 対象物の周りの方位、distance_m: 水平距離、height_m: 高さ。
+# yaw_deg: スキャナの水平方向の向き。省くと seed から決める。
+[[scanner]]
+azimuth_deg = 0
+distance_m = 2.5
+height_m = 1.0
+
+[[scanner]]
+azimuth_deg = 90
+distance_m = 2.5
+height_m = 1.0
+
+[[scanner]]
+azimuth_deg = 180
+distance_m = 2.5
+height_m = 1.0
+
+[[scanner]]
+azimuth_deg = 270
+distance_m = 2.5
+height_m = 1.0

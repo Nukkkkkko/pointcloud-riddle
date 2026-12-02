@@ -1,0 +1,44 @@
+{
+  "scans": [
+    {
+      "name": "A",
+      "file": "scan_A.bin",
+      "count": 56840,
+      "offsets": {
+        "position": 0,
+        "color": 682080,
+        "intensity": 852600
+      }
+    },
+    {
+      "name": "B",
+      "file": "scan_B.bin",
+      "count": 46779,
+      "offsets": {
+        "position": 0,
+        "color": 561348,
+        "intensity": 701685
+      }
+    },
+    {
+      "name": "C",
+      "file": "scan_C.bin",
+      "count": 56839,
+      "offsets": {
+        "position": 0,
+        "color": 682068,
+        "intensity": 852585
+      }
+    },
+    {
+      "name": "D",
+      "file": "scan_D.bin",
+      "count": 50841,
+      "offsets": {
+        "position": 0,
+        "color": 610092,
+        "intensity": 762615
+      }
+    }
+  ]
+}
