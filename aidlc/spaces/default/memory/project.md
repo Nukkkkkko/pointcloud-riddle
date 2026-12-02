@@ -17,6 +17,8 @@
 <!-- A project that merges into another branch than team.md names says so on its own line, read before team.md's: -->
 <!-- - **Integration branch**: develop -->
 
+- ALWAYS 段階が承認されたら、次の段階に進む前に、その段階の成果物をコミットする。コミットメッセージには docs: や feat: などの prefix を付ける (learned 2026-12-02) <!-- cid:261202-pointcloud-viewer-protot:requirements-analysis:a82a0544c141f0cde15f1f07b45175c4cd5d5b43dcdcd3e1b7129469ef393a7b -->
+
 ## Walking Skeleton
 
 <!-- Project-specific specialisation. Example: -->

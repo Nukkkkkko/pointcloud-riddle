@@ -13,7 +13,7 @@ C. 両方を用意して切り替えられるようにする
 D. Not yet defined
 X. Other (please specify)
 
-[Answer]:
+[Answer]: A
 
 ## Q2. [企画] GitHub Pagesでの公開の扱い
 
@@ -25,7 +25,7 @@ C. 確認が終わるまでは手元のブラウザとスマホ(同じネット�
 D. Not yet defined
 X. Other (please specify)
 
-[Answer]:
+[Answer]: B
 
 ## Q3. [企画] 「1つのスキャンで正体がばれるか」の判定方法
 
@@ -37,7 +37,7 @@ C. 運営者に見せたときの反応で判断する
 D. Not yet defined
 X. Other (please specify)
 
-[Answer]:
+[Answer]: B
 
 ## Q4. [企画] スマホでの完了条件
 
@@ -49,7 +49,7 @@ C. 表示できれば完了(操作はPCで確かめる)
 D. Not yet defined
 X. Other (please specify)
 
-[Answer]:
+[Answer]: B
 
 ## Q5. [開発] スキャンの数と配置
 
@@ -61,7 +61,7 @@ C. 最初から6つで作る
 D. Not yet defined
 X. Other (please specify)
 
-[Answer]:
+[Answer]: A
 
 ## Q6. [開発] 対応点の目印(仮)の置き方
 
@@ -73,7 +73,7 @@ C. 印は置かず、形の特徴的な場所をクリックして合わせる
 D. Not yet defined
 X. Other (please specify)
 
-[Answer]:
+[Answer]: A
 
 ## Q7. [開発] 点の数の目安
 
@@ -85,4 +85,21 @@ C. データ生成の設定で変えられるようにし、PoCを見て決め�
 D. Not yet defined
 X. Other (please specify)
 
-[Answer]:
+[Answer]: C
+
+## Consolidated Summary Confirmation
+
+- Q1 対象物のモデル:Spot(牛)で作る
+- Q2 公開の扱い:GitHub Pagesで公開してよいが、URLは運営者など限られた人にだけ伝える(リポジトリとページ自体は公開状態になる)
+- Q3 「正体がばれるか」の判定:依頼者が自分で見て判断する
+- Q4 スマホでの完了条件:表示、回転・拡大、RGBと反射強度の切り替えに加え、タッチで対応点を3組選んで位置合わせまでできる
+- Q5 スキャンの数と配置:4つで作り、データ生成の設定で数とスキャナの位置を変えられるようにする
+- Q6 対応点の目印:すべての接合部(A-B、B-C、C-D)に、RGBで見える同じ色の印を3組ずつ置く
+- Q7 点の数:データ生成の設定で変えられるようにし、PoCを見て決める
+
+Does this all look correct before I generate the artifact?
+
+- Looks correct
+- Request changes
+
+[Answer]: Looks correct
