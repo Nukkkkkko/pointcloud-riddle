@@ -117,6 +117,8 @@ Step 13・14 の修正のうち、赤い帯の表示(R-01、R-06。DevToolsで�
 
 ## スマホでの確認と公開
 
+> 追記(2026-12-03):この節はコード生成の時点の手順。そのあと、点群データはリポジトリに入れず公開時に GitHub Actions で作る形に変わり、`develop` で確かめてから `main` で公開する流れになった。いまの手順は [build-instructions.md](../build-and-test/build-instructions.md) とリポジトリの README.md にある。
+
 1. 変更を `main` に入れてpushする(今は `feature/viedwer-poc` ブランチ)。
 2. GitHubのリポジトリの Settings > Pages で、Source を「GitHub Actions」にする。Actions の「pages」ワークフローが成功すると、公開URLが表示される。
 3. スマホでそのURLを開き、タッチでの回転、2本指の拡大、点のタップ選択、位置合わせを確かめる。
