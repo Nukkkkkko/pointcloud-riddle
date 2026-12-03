@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>点群ビューア</title>
+    <link rel="stylesheet" href="css/style.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="load-error" class="banner" role="alert" hidden data-testid="load-error"></div>
+    <div id="viewport" data-testid="viewport"></div>
+
+    <aside id="panel" data-testid="panel">
+      <header class="panel-header">
+        <h1>点群ビューア</h1>
+        <button id="panel-toggle" type="button" aria-expanded="true" aria-controls="panel-body" data-testid="panel-toggle">
+          パネルを畳む
+        </button>
+        <p id="panel-summary" class="panel-summary" role="status" data-testid="panel-summary"></p>
+      </header>
+
+      <div id="panel-body">
+        <p id="status" data-testid="status">読み込み中…</p>
+
+        <section aria-labelledby="display-heading">
+          <h2 id="display-heading">表示</h2>
+          <ul id="scan-list" class="scan-list" data-testid="scan-list"></ul>
+
+          <div class="row" role="radiogroup" aria-label="点の色">
+            <label><input type="radio" name="color-mode" value="rgb" checked data-testid="color-mode-rgb" /> RGB</label>
+            <label><input type="radio" name="color-mode" value="intensity" data-testid="color-mode-intensity" /> 反射強度</label>
+          </div>
+          <div id="intensity-legend" class="legend" hidden data-testid="intensity-legend">
+            <span>弱</span><span class="legend-bar"></span><span>強</span>
+          </div>
+
+          <label class="row slider">
+            点サイズ
+            <input id="point-size" type="range" min="0.005" max="0.08" step="0.001" value="0.02" data-testid="point-size-slider" />
+            <output id="point-size-value" data-testid="point-size-value"></output>
+          </label>
+        </section>
+
+        <section aria-labelledby="align-heading">
+          <h2 id="align-heading">位置合わせ</h2>
+          <p class="hint">基準と動かすスキャンを選び、同じ場所の点を「基準、動かす」の順に3組、クリック(タップ)で選びます。</p>
+          <div class="row">
+            <label>基準
+              <select id="base-select" data-testid="base-select"></select>
+            </label>
+            <label>動かす
+              <select id="moving-select" data-testid="moving-select"></select>
+            </label>
+          </div>
+          <p id="next-pick" class="next-pick" data-testid="next-pick"></p>
+          <div class="row">
+            <button id="undo-button" type="button" data-testid="undo-button">1つ取り消す</button>
+            <button id="reset-all-button" type="button" data-testid="reset-all-button">全部戻す</button>
+          </div>
+          <p id="align-result" class="result" data-testid="align-result"></p>
+          <p id="align-message" class="message" role="status" data-testid="align-message"></p>
+          <p id="align-stuck" class="message warn" hidden data-testid="align-stuck"></p>
+        </section>
+      </div>
+    </aside>
+
+    <!-- 通常のスクリプト:起動の失敗を受け取り、赤い帯で知らせる。
+         script 要素の読み込み失敗(target が SCRIPT)と、起動直後に window へ届く例外
+         (Three.js の中の例外、import map 非対応で three を解決できない等)の両方を扱う。
+         画面がまだ「読み込み中…」のときだけ出し、起動が終わったあとの例外では出さない。 -->
+    <script>
+      window.addEventListener(
+        'error',
+        function (event) {
+          var target = event.target;
+          var isScriptLoad = target && target.tagName === 'SCRIPT';
+          if (!isScriptLoad && target !== window) return;
+          var status = document.getElementById('status');
+          if (status.textContent.trim() !== '読み込み中…') return;
+          var detail = isScriptLoad ? target.src || '(インラインのスクリプト)' : event.message;
+          var banner = document.getElementById('load-error');
+          banner.textContent =
+            '画面の部品(Three.js など)を読み込めませんでした。通信を確認して再読み込みしてください。' +
+            (detail ? '(' + detail + ')' : '');
+          banner.hidden = false;
+          status.textContent = '読み込めませんでした。';
+        },
+        true,
+      );
+    </script>
+    <script type="module" src="js/main.js"></script>
+  </body>
+</html>

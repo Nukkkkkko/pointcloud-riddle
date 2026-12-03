@@ -1,0 +1,52 @@
+# 点群データを作ってから site/ をGitHub Pagesに公開する。秘密情報は使わない。
+# 点群データ(site/data/)と正解ファイル(datagen/out/)はリポジトリに入れず、公開のたびにここで作る。
+# 使うには、リポジトリの Settings > Pages で Source を「GitHub Actions」にする(依頼者が行う)。
+name: Deploy site to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: uv を入れる
+        uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+          cache-dependency-glob: datagen/uv.lock
+
+      - name: データ生成の依存を入れる
+        run: uv sync --project datagen --locked
+
+      - name: データ生成のテスト
+        run: uv run --project datagen pytest datagen/tests
+
+      - name: ビューアのテスト
+        run: uv run --no-project --with nodejs-wheel node --test 'tests/viewer/*.test.js'
+
+      - name: 点群データを作る(点数と印の色をログに出す)
+        run: uv run --project datagen pcgen --config datagen/config.toml --out site/data
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

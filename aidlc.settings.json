@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "models": {
+    "schemaVersion": 1,
+    "agents": {
+      "architecture-reviewer": {
+        "effort": "high",
+        "model": {
+          "claude": "claude-opus-5-5"
+        }
+      },
+      "developer": {
+        "effort": "high",
+        "model": {
+          "claude": "claude-sonnet-5-5"
+        }
+      },
+      "product-lead": {
+        "effort": "high",
+        "model": {
+          "claude": "claude-opus-5-5"
+        }
+      }
+    }
+  }
+}
