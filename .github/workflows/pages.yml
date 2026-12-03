@@ -1,28 +1,26 @@
 # 点群データを作ってから site/ をGitHub Pagesに公開する。秘密情報は使わない。
-# 点群データ(site/data/)と正解ファイル(datagen/out/)はリポジトリに入れず、公開のたびにここで作る。
+# 点群データ(site/data/)と正解ファイル(datagen/out/)はリポジトリに入れず、ここで作る。
+#
+# - develop への push、main・develop 向けのプルリクエスト:確かめるだけ(テスト、データ生成、公開用の束づくり)
+# - main への push:確かめてから公開する
+# - 手動実行:どのブランチでも確かめる。公開は main のときだけ
+#
 # 使うには、リポジトリの Settings > Pages で Source を「GitHub Actions」にする(依頼者が行う)。
 name: Deploy site to GitHub Pages
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -45,9 +43,26 @@ jobs:
       - name: 点群データを作る(点数と印の色をログに出す)
         run: uv run --project datagen pcgen --config datagen/config.toml --out site/data
 
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - name: 公開用の束を作る(develop でも作り、Actions の画面からダウンロードして確かめられる)
+        uses: actions/upload-pages-artifact@v3
         with:
           path: site
+
+  deploy:
+    needs: build
+    # 公開は main だけ。プルリクエストでは公開しない
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
       - id: deployment
         uses: actions/deploy-pages@v4
