@@ -50,22 +50,28 @@
 
 ## GitHub Pages への公開
 
-`.github/workflows/pages.yml` が、`main` への push と手動実行で次を順に行い、`site/` を公開する。
+`.github/workflows/pages.yml` は、確かめる段(build)と公開する段(deploy)に分かれている。
 
-1. uv を入れる(`astral-sh/setup-uv@v10`。`datagen/uv.lock` をキーにキャッシュする)
-2. `uv sync --project datagen --locked`
-3. データ生成のテスト(pytest)とビューアのテスト(node:test)。どちらかが失敗したら公開しない
-4. `pcgen` で `site/data/` を作る。点数と印の色がログに出る
-5. `site/` を GitHub Pages に公開する
+確かめる段は、`main`・`develop` への push、`main`・`develop` 向けのプルリクエスト、手動実行で動き、次を順に行う。
+
+1. uv を入れる(`astral-sh/setup-uv@v10.4.1`。`datagen/uv.lock` をキーにキャッシュする。setup-uv には `v10` のような大きな版のタグがないので、正確な版を書く)
+2. open3d が使うシステムのライブラリ(`libegl1`、`libgl1`、`libgomp1`)を入れる
+3. `uv sync --project datagen --locked`
+4. データ生成のテスト(pytest)とビューアのテスト(node:test)。どちらかが失敗したら公開しない
+5. `pcgen` で `site/data/` を作る。点数と印の色がログに出る
+6. `site/` を公開用の束にまとめる
+
+公開する段は、`main` への push と `main` での手動実行のときだけ、確かめる段が通ったあとに動き、`site/` を GitHub Pages に公開する。
 
 公開の手順:
 
-1. 変更を `main` に入れて push する(作業ブランチは `feature/viedwer-poc`)。
-2. GitHub のリポジトリの Settings > Pages で、Source を「GitHub Actions」にする。
-3. Actions の「Deploy site to GitHub Pages」ワークフローが成功すると、公開URLが表示される。
-4. ログの「点群データを作る」の点数と印の色が、手元で作ったもの(合計 211,299 点、9色)と同じか見比べる。違っていたら、手元と GitHub のサーバーで計算結果に差が出ている。
+1. 作業ブランチ(`feature/*`)から `develop` へプルリクエストを作り、確かめる段が通ったらマージする。
+2. `develop` から `main` へプルリクエストを作り、マージすると公開される。
+3. ログの「点群データを作る」の点数と印の色が、手元で作ったもの(合計 211,299 点、9色)と同じか見比べる。2026-12-03時点では一致している。
 
-費用:公開リポジトリなら Actions の標準の実行環境は無料。1回の公開は、初回で数分、キャッシュが効けばもっと短い見込み(実際の時間は未計測)。
+リポジトリの Settings > Pages は、Source を「GitHub Actions」に設定済み。公開URLは https://nukkkkkko.github.io/pointcloud-riddle/ 。
+
+費用:公開リポジトリなら Actions の標準の実行環境は無料。確かめる段は1回あたり約1分(2026-12-03の実測)。
 
 ## よくある問題
 
@@ -77,5 +83,6 @@
 | `curl` や Python から `localhost` に繋ぐと 503 になる | 環境にプロキシの設定がある。`curl --noproxy '*'` のようにプロキシを外す |
 | データ生成が `MarkerPlacementError` で止まる | 隣り合うスキャナから共通に見える面が狭いか、スキャンが6つ以上ある。メッセージの接合部を見て、スキャナを近づける、印の半径を小さくする、スキャンを5つ以下にする |
 | WSL で動かしたサーバーにスマホから繋がらない | WSL はポート転送が要る。公開後のURLで確かめるのが簡単 |
-| Actions の「データ生成の依存を入れる」か「点群データを作る」で open3d が読み込めない | GitHub の Ubuntu 環境に OpenGL 関連のライブラリが足りない可能性がある(未確認)。ログのエラーで足りないライブラリを確かめ、その前に `sudo apt-get install -y libgl1` のような手順を足す |
+| Actions のテストか「点群データを作る」で open3d が読み込めない(`libEGL.so.1` などが見つからない) | GitHub の Ubuntu 環境にはこれらのライブラリがない。「open3d が使うシステムのライブラリを入れる」手順で入れている。別のライブラリが足りないと出たら、その手順に足す |
+| Actions で `Unable to resolve action astral-sh/setup-uv@v10` | setup-uv には大きな版のタグがない。`@v10.4.1` のように正確な版を書く |
 | `uv sync --locked` が失敗する | `pyproject.toml` を変えたのに `uv.lock` を更新していない。手元で `uv lock --project datagen` を実行してコミットする |
