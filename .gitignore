@@ -33,3 +33,7 @@ aidlc/diagnostics/
 
 # Pythonのテストや実行でできるキャッシュ
 __pycache__/
+
+# 生成する点群データと正解ファイル(公開時に GitHub Actions で作る。手元では pcgen で作る)
+site/data/
+datagen/out/
