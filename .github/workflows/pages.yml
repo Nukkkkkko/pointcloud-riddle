@@ -31,6 +31,10 @@ jobs:
           enable-cache: true
           cache-dependency-glob: datagen/uv.lock
 
+      - name: open3d が使うシステムのライブラリを入れる
+        # GitHub の Ubuntu 環境には libEGL.so.1 がなく、open3d の読み込みで止まるため
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libegl1 libgl1 libgomp1
+
       - name: データ生成の依存を入れる
         run: uv sync --project datagen --locked
 
