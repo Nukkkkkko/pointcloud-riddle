@@ -92,7 +92,7 @@
   - 一度、全部を整形し(Ruff と Prettier)、検査の指摘を直す。4つの確認がどれも通ることを確かめる。
   - わざと指摘の出るファイルを一時的に置いて、検査が0以外で終わることを一度確かめ、消す。
   - `.github/workflows/pages.yml` に、Python の検査と整形の確認、JavaScript の依存を入れる手順(`npm ci`)、JavaScript の検査と整形の確認を足す。テストの前に置く。
-- [ ] Step 13: 文書を直す。— NFR5、NFR9、FR13
+- [x] Step 13: 文書を直す。— NFR5、NFR9、FR13
   - `README.md`:既定の設定がツリーとトナカイ・3スキャンになったこと、4つの確認のコマンド、トナカイのファイルの置き場所。
   - 確かめるための画像を描くスクリプト `datagen/trials/it1_views.py` を作る。生成したデータと正解ファイルを読み、仮に決めたことの R-05 の4つの視点で PNG を `datagen/out/views/` に描く。
 - [ ] Step 14: 全部のテストと4つの確認を走らせ、結果を code-summary.md に書く。traceability.json を作る。— NFR4、NFR5
