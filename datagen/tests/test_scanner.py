@@ -2,8 +2,8 @@
 
 import numpy as np
 import pytest
-
 from helpers import box_target, pose, solid_texture, split_texture, two_boxes_target
+
 from pcgen.scanner import build_scene, scan, split_by_objects, yaw_matrix
 
 

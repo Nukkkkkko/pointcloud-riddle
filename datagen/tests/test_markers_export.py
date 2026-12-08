@@ -12,8 +12,8 @@ from pathlib import Path
 import numpy as np
 import open3d as o3d
 import pytest
-
 from helpers import box_target, pose, two_boxes_target
+
 from pcgen.cli import generate, main
 from pcgen.config import load_config, parse_config
 from pcgen.export import ExportError, write_excluded, write_ground_truth, write_scans
@@ -215,9 +215,11 @@ def test_cli_prints_counts_and_dropped_counts(tmp_path, capsys):
         (None, "読めません"),  # 設定ファイルがない
         ("seed = [", "書式"),  # TOML として読めない
         (
-            'seed = 1\n[object]\nmesh="m.obj"\nlength_m=1\n[scan]\nangular_step_deg=1\n'
-            '[[scanner]]\nname="A"\nazimuth_deg=0\ndistance_m=3\nheight_m=1\ncolor=[1,2,3]\n'
-            '[[scanner]]\nname="A"\nazimuth_deg=90\ndistance_m=3\nheight_m=1\ncolor=[1,2,3]\n',
+            (
+                'seed = 1\n[object]\nmesh="m.obj"\nlength_m=1\n[scan]\nangular_step_deg=1\n'
+                '[[scanner]]\nname="A"\nazimuth_deg=0\ndistance_m=3\nheight_m=1\ncolor=[1,2,3]\n'
+                '[[scanner]]\nname="A"\nazimuth_deg=90\ndistance_m=3\nheight_m=1\ncolor=[1,2,3]\n'
+            ),
             r"scanner\[1\]\.name.*重なって",  # 名前が重なる
         ),
     ],

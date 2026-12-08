@@ -5,8 +5,8 @@ from pathlib import Path
 import numpy as np
 import open3d as o3d
 import pytest
-
 from helpers import solid_texture
+
 from pcgen.config import ConfigError, load_config, parse_config
 from pcgen.mesh import MeshError, fit_to_scale, load_target
 

@@ -5,7 +5,6 @@ from pathlib import Path
 
 import numpy as np
 import open3d as o3d
-from PIL import Image
 
 obj, ref = Path(sys.argv[1]), Path(sys.argv[2])
 verts, names, starts = [], [], []

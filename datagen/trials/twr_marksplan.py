@@ -162,7 +162,7 @@ def coverage(pts, c, d, size):
     q = pts - c
     near = (np.abs(q @ d) < 0.20) & (np.abs(q @ u) < size / 2) & (np.abs(q[:, 1]) < size / 2)
     q = q[near]
-    n = int(round(size / CELL))
+    n = round(size / CELL)
     ix = np.clip(((q @ u) / CELL + n / 2).astype(int), 0, n - 1)
     iy = np.clip((q[:, 1] / CELL + n / 2).astype(int), 0, n - 1)
     grid = np.zeros((n, n), bool)
