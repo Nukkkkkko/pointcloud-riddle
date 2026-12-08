@@ -16,8 +16,8 @@ Built without asking: plan approval is off for this piece of work (from scope po
 Full plan: aidlc/spaces/default/intents/261208-iteration1-tree-scans/construction/code-generation/code-generation-plan.md
 Test instructions: aidlc/spaces/default/intents/261208-iteration1-tree-scans/construction/code-generation/unit-test-instructions.md
 
-[Approval Fingerprint]: sha256:v3:cbf0ef96f715bb95015bce89cfa7cd325a6de0dba7e68d7274ecd5012c899df8
-[Planned Source]: 4d629a65b28c32ba1f12a00377a1e66abf99689f5d7b1c70d6ee0ce6737e499f
+[Approval Fingerprint]: sha256:v3:41571001fe37e5ba8a2502e8fe118e8912c6ef951594eb69e9a5f69794010b14
+[Planned Source]: d685333b766bbbbaf80f007ea7c08d4db701f941a3f2dd19fb3b29500e1366eb
 
 
 [Answer]: Plan approval off

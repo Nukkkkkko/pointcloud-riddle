@@ -19,6 +19,8 @@
 
 - ALWAYS 段階が承認されたら、次の段階に進む前に、その段階の成果物をコミットする。コミットメッセージには docs: や feat: などの prefix を付ける (learned 2026-12-02) <!-- cid:261202-pointcloud-viewer-protot:requirements-analysis:a82a0544c141f0cde15f1f07b45175c4cd5d5b43dcdcd3e1b7129469ef393a7b -->
 
+- ALWAYS develop へのプルリクエストは、基本的に段階ごとに作る。コードの差分は400行前後を目安にし、超えそうなら分ける。AI-DLC の記録と lock ファイルは .gitattributes で差分を折りたたむ。 (learned 2026-12-08) <!-- cid:261208-iteration1-tree-scans:build-and-test:3d291ed27fc404cb908f924015c440c89f6d1bdef351f3ec50972d0f2a67b006 -->
+
 ## Walking Skeleton
 
 <!-- Project-specific specialisation. Example: -->
@@ -28,6 +30,8 @@
 ## Testing Posture
 
 <!-- Project-specific specialisation. -->
+
+- ALWAYS 点群の見た目を依頼者に確かめてもらうときは、決まった視点の画像だけでなく、正解の変換で重ねた点群を3Dの窓で回して見られるようにする。 (learned 2026-12-08) <!-- cid:261208-iteration1-tree-scans:build-and-test:991404ec440200953df2ca4430db5fb0ade5abdb02ff6114cae094914cc83200 -->
 
 ## Guard Policy
 

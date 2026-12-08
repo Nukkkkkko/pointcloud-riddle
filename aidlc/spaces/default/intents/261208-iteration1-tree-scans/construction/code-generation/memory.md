@@ -6,6 +6,7 @@
 
 ## Deviations
 <!-- example: 2026-05-29T10:14:32Z — skipped the optional caching layer the stage prose suggested; the dataset is small enough that it adds risk -->
+- 2026-12-08T16:38:25Z — ビルドとテストから戻り(Loop-back 1)、スキャナを120°おきにする Step 16 を足して直し始めたが、星の置き場所がなくなることを伝えると依頼者が取り下げた(「やっぱりさっきのままでいいです」)。途中の変更は元に戻し、Step 16 は計画から消した。コードは 077edaa のまま
 - 2026-12-08T15:11:19Z — 別の環境で Step 1〜14 を終えたあと、この環境で再開した。コードは作り直さず、6つの確認を走らせて同じ結果(pytest 100、node --test 24、Ruff・ESLint・Prettier 指摘なし)になることを確かめてから、レビューに進んだ。再開のときに計画のチェックが `[ ]` に戻っていたので、レビューの記録のあとで、コミット 2248f9d と同じ `[x]` に戻した。
 
 ## Tradeoffs
