@@ -83,7 +83,7 @@ def with_scanner(index, **fields):
 
 
 def test_valid_config_is_parsed_with_names_colors_and_defaults(tmp_path):
-    # FR1.2、FR1.3(名前と色)、FR8(揺らし幅の既定は刻みの半分)
+    # FR1.2(名前)、FR1.3(色)、FR1.5(揺らし幅の既定は刻みの半分)
     config = parse_config(GOOD, tmp_path)
     assert [s.name for s in config.scanners] == ["Red", "Green"]
     assert config.scanners[0].color == (235, 110, 110)
@@ -98,7 +98,7 @@ def test_valid_config_is_parsed_with_names_colors_and_defaults(tmp_path):
 
 
 def test_optional_items_are_read_and_can_be_left_out(tmp_path):
-    # FR1.6(印を省く)、FR2.1、FR2.2、R-08(テクスチャを省く)
+    # FR8(印を省く)、FR1.5(揺らし幅)、FR2.1(基準の物)、FR2.2(外す物)、R-08(テクスチャを省く)
     data = modified(
         **{
             "object.anchor": "tree",

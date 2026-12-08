@@ -101,6 +101,31 @@ def test_default_config_makes_three_scans_named_red_green_blue(scans):
     assert [scans[n]["file"] for n in scans] == ["scan_Red.bin", "scan_Green.bin", "scan_Blue.bin"]
 
 
+def test_default_config_values_match_the_requirements(config):
+    # FR1.1、FR1.3、FR1.4、FR1.5、FR1.6、FR2.1、FR2.2、FR8
+    assert config.mesh_path == DEFAULT_CONFIG.parent / "assets" / "holiday" / "tree_with_reindeer.obj"
+    assert config.texture_path is None
+    assert config.length_m == 2.29 and config.angular_step_deg == 0.15
+    assert config.jitter_deg == pytest.approx(0.075)  # 刻みの半分
+    assert config.anchor == "tree-decorated-snow" and config.exclude == ("reindeer",)
+    assert config.marker_radius_m is None
+    scanners = {s.name: s for s in config.scanners}
+    assert list(scanners) == ["Red", "Green", "Blue"]
+    assert [scanners[n].color for n in scanners] == [(235, 110, 110), (110, 215, 120), (90, 150, 235)]
+    assert [scanners[n].yaw_deg for n in scanners] == [25, 140, 290]
+    assert [scanners[n].azimuth_deg for n in scanners] == [90, 135, 225]
+    assert all(s.distance_m == 3.5 and s.height_m == 1.0 for s in scanners.values())
+
+
+def test_ground_truth_rotations_only_turn_around_the_vertical_axis(truth):
+    # FR6: スキャナは傾けない。回転は上下(Y)の軸まわりだけ。
+    for transform in truth[1].values():
+        rotation = np.array(transform["rotation"])
+        assert np.allclose(rotation[1], [0.0, 1.0, 0.0]) and np.allclose(rotation[:, 1], [0.0, 1.0, 0.0])
+        assert np.allclose(rotation @ rotation.T, np.eye(3))
+        assert np.linalg.det(rotation) == pytest.approx(1.0)
+
+
 def test_tree_point_counts_are_within_the_agreed_ranges(scans):
     # NFR1
     for name, (low, high) in POINT_RANGES.items():
@@ -122,14 +147,14 @@ def test_scans_have_no_reindeer_points_and_red_dropped_some(scans, reindeer, tru
 
 
 def test_every_point_has_the_scanner_base_color(config, scans, reindeer):
-    # FR6: スキャンの色は、すべてスキャナのベース色。外した点も同じ(ベース色があるので)。
+    # FR5: スキャンの色は、すべてスキャナのベース色。外した点も同じ(ベース色があるので)。
     for spec in config.scanners:
         for group in (scans, reindeer):
             assert np.all(group[spec.name]["colors"] == spec.color), spec.name
 
 
 def test_ground_truth_scanner_positions_follow_azimuth_distance_and_height(config, truth):
-    # FR8: 原点(ツリーの中心)から方角どおり水平3.5 m、高さ1.0 m(1 mm以内)。
+    # FR2.1: 原点(ツリーの中心)から方角どおり水平3.5 m、高さ1.0 m(1 mm以内)。
     _, transforms = truth
     for spec in config.scanners:
         x, y, z = transforms[spec.name]["translation"]
@@ -140,7 +165,7 @@ def test_ground_truth_scanner_positions_follow_azimuth_distance_and_height(confi
 
 
 def test_no_markers_are_placed_by_the_default_config(truth):
-    # FR1.6
+    # FR8
     assert truth[0]["markers"] == []
 
 
@@ -164,7 +189,7 @@ def test_reindeer_files_are_beside_the_ground_truth_and_not_in_the_viewer_output
 
 
 def test_reindeer_points_land_on_the_reindeer_under_the_ground_truth_transform(reindeer, truth, target):
-    # FR11: スキャナ座標のトナカイの点に正解の変換を掛けると、トナカイの三角形の1 cm以内に来る。
+    # FR10、FR11: スキャナ座標のトナカイの点に正解の変換を掛けると、トナカイの三角形の1 cm以内に来る。
     deer = target.triangle_objects == target.object_ids(["reindeer"])[0]
     for name in ("Red", "Green", "Blue"):
         points = to_world(reindeer[name]["points"], truth[1][name])
@@ -193,7 +218,7 @@ def test_same_config_gives_identical_bytes(built, tmp_path):
 
 
 def test_cli_prints_counts_and_dropped_counts(tmp_path, capsys):
-    # FR9: ログに、スキャンごとの点数と外した点数が出る。
+    # 出力のログに、スキャンごとの点数と外した点数が出る。
     code = main(
         [
             "--config",

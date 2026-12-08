@@ -100,7 +100,7 @@ def test_scanner_that_hits_nothing_raises():
         run_scan(box_target(), pose((0.0, 5.0, 0.0)), step=90.0)
 
 
-# ---- レイの揺らし(FR3)、物ごとの振り分け(FR4、FR5)、ベース色(FR6) ----
+# ---- レイの揺らし(FR3)、物ごとの振り分け(FR4)、ベース色(FR5) ----
 
 
 def grid_residuals(points, step):
@@ -172,7 +172,7 @@ def test_jitter_equal_to_the_step_is_allowed():
 
 
 def test_each_point_knows_which_object_it_hit_and_excluded_points_are_returned_separately():
-    # FR4、FR5: 手前の箱(物1)を外すと、その点は別に返る。外した点は手前の箱の面(z = 2.5)の上にある。
+    # FR4: 手前の箱(物1)を外すと、その点は別に返る。外した点は手前の箱の面(z = 2.5)の上にある。
     target = two_boxes_target()
     result = run_scan(target, pose((0.0, 0.5, 5.0)), step=0.5)
     kept, excluded = split_by_objects(result, target.object_ids(["front"]))
@@ -214,7 +214,7 @@ def test_split_by_objects_edge_cases():
 
 
 def test_base_color_paints_every_point_and_overrides_the_texture():
-    # FR6: ベース色を指定すると、全部の点がその色。指定しなければテクスチャの色。
+    # FR5: ベース色を指定すると、全部の点がその色。指定しなければテクスチャの色。
     painted = run_scan(box_target(texture=solid_texture((200, 40, 10))), pose((0.0, 0.5, 3.0)), base_color=(10, 20, 30))
     assert np.all(painted.colors == [10, 20, 30])
     assert painted.colors.dtype == np.uint8
