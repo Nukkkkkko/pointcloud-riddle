@@ -3,12 +3,12 @@
 import numpy as np
 import pytest
 
-from helpers import box_target, pose, solid_texture, split_texture
-from pcgen.scanner import build_scene, scan, yaw_matrix
+from helpers import box_target, pose, solid_texture, split_texture, two_boxes_target
+from pcgen.scanner import build_scene, scan, split_by_objects, yaw_matrix
 
 
-def run_scan(target, scanner_pose, step=1.0, noise=0.0, seed=1):
-    return scan(build_scene(target), target, scanner_pose, step, noise, np.random.default_rng(seed))
+def run_scan(target, scanner_pose, step=1.0, noise=0.0, seed=1, **options):
+    return scan(build_scene(target), target, scanner_pose, step, noise, np.random.default_rng(seed), **options)
 
 
 def test_cube_scanned_from_one_place_has_points_only_on_visible_face():
@@ -98,3 +98,138 @@ def test_scan_rejects_invalid_arguments():
 def test_scanner_that_hits_nothing_raises():
     with pytest.raises(RuntimeError, match="1つも当たりませんでした"):
         run_scan(box_target(), pose((0.0, 5.0, 0.0)), step=90.0)
+
+
+# ---- レイの揺らし(FR3)、物ごとの振り分け(FR4、FR5)、ベース色(FR6) ----
+
+
+def grid_residuals(points, step):
+    """点の方向が、格子の角度(度)からどれだけずれているか。(方位角のずれ, 仰角のずれ)を度で返す。
+
+    格子は、方位角が step の倍数、仰角が -90 + (k + 0.5) * step。ノイズなしの点で使う。
+    """
+    direction = points / np.linalg.norm(points, axis=1, keepdims=True)
+    azimuth = np.degrees(np.arctan2(direction[:, 2], direction[:, 0])) % 360.0
+    elevation = np.degrees(np.arcsin(direction[:, 1]))
+    azimuth_residual = (azimuth + step / 2) % step - step / 2
+    elevation_residual = (elevation + 90.0) % step - step / 2
+    return azimuth_residual, elevation_residual
+
+
+def downward_scan(step=1.0, **options):
+    """床(薄い平面)を真上から見下ろして、ノイズなしでスキャンする。仰角と方位角が広く当たる。"""
+    return run_scan(box_target(size=(60.0, 0.01, 60.0)), pose((0.0, 1.0, 0.0)), step=step, **options)
+
+
+def test_zero_jitter_keeps_the_rays_on_the_grid():
+    # FR3: 揺らす量0は、揺らさない方向(格子)と一致し、乱数を渡しても結果は変わらない。
+    plain = downward_scan()
+    zero = downward_scan(jitter_deg=0.0, jitter_rng=np.random.default_rng(5))
+    assert np.array_equal(plain.points, zero.points)
+    azimuth_residual, elevation_residual = grid_residuals(plain.points, 1.0)
+    assert np.abs(azimuth_residual).max() < 1e-6
+    assert np.abs(elevation_residual).max() < 1e-6
+
+
+def test_jittered_rays_stay_within_the_range_and_actually_move():
+    # FR3: どのレイのずれも ±揺らす量の内。0でないずれがあり、プラスにもマイナスにも出る。
+    jitter = 0.3
+    result = downward_scan(jitter_deg=jitter, jitter_rng=np.random.default_rng(5))
+    azimuth_residual, elevation_residual = grid_residuals(result.points, 1.0)
+    for residual in (azimuth_residual, elevation_residual):
+        assert np.abs(residual).max() <= jitter + 1e-6
+        assert np.abs(residual).max() > 0.9 * jitter  # 範囲の端近くまで使う
+        assert (residual > 0.05).any() and (residual < -0.05).any()
+        assert abs(residual.mean()) < 0.01  # 偏りがない(一様な乱数)
+
+
+def test_jitter_is_reproducible_with_the_same_seed_and_differs_with_another():
+    same_a = downward_scan(jitter_deg=0.3, jitter_rng=np.random.default_rng(5))
+    same_b = downward_scan(jitter_deg=0.3, jitter_rng=np.random.default_rng(5))
+    other = downward_scan(jitter_deg=0.3, jitter_rng=np.random.default_rng(6))
+    assert np.array_equal(same_a.points, same_b.points)
+    assert not np.array_equal(same_a.points, other.points)
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"jitter_deg": -0.1, "jitter_rng": np.random.default_rng(0)}, "jitter_deg"),  # 負
+        ({"jitter_deg": 1.5, "jitter_rng": np.random.default_rng(0)}, "jitter_deg"),  # 刻み(1.0)より大きい
+        ({"jitter_deg": 0.5}, "jitter_rng"),  # 乱数がない
+        ({"base_color": (1, 2)}, "base_color"),
+        ({"base_color": (1, 2, 256)}, "base_color"),
+    ],
+)
+def test_scan_rejects_invalid_jitter_and_color_arguments(options, message):
+    with pytest.raises(ValueError, match=message):
+        run_scan(box_target(), pose((0.0, 0.5, 3.0)), **options)
+
+
+def test_jitter_equal_to_the_step_is_allowed():
+    result = run_scan(
+        box_target(), pose((0.0, 0.5, 3.0)), jitter_deg=1.0, jitter_rng=np.random.default_rng(0)
+    )
+    assert len(result.points) > 100
+
+
+def test_each_point_knows_which_object_it_hit_and_excluded_points_are_returned_separately():
+    # FR4、FR5: 手前の箱(物1)を外すと、その点は別に返る。外した点は手前の箱の面(z = 2.5)の上にある。
+    target = two_boxes_target()
+    result = run_scan(target, pose((0.0, 0.5, 5.0)), step=0.5)
+    kept, excluded = split_by_objects(result, target.object_ids(["front"]))
+    assert len(kept.points) + len(excluded.points) == len(result.points)
+    assert len(excluded.points) > 100
+    assert set(np.unique(kept.object_ids)) == {0}
+    assert set(np.unique(excluded.object_ids)) == {1}
+    assert np.allclose(excluded.exact_world[:, 2], 2.5, atol=1e-4)
+    assert np.allclose(kept.exact_world[:, 2], -1.0, atol=1e-4)  # 奥の箱の見える面だけ
+
+
+def test_excluded_front_box_leaves_a_shadow_on_the_back_box():
+    # FR4: 手前の箱を点から外しても、奥の箱には影が残る(外した物は透けない)。
+    target = two_boxes_target()
+    scanner = pose((0.0, 0.5, 5.0))
+    with_front = run_scan(target, scanner, step=0.5)
+    kept, _ = split_by_objects(with_front, target.object_ids(["front"]))
+    back_only_target = box_target(size=(6.0, 2.0, 1.0))  # 奥の箱だけのモデル(手前の箱がない)
+    back_only_target.mesh.translate((-3.0, 0.0, -2.0))
+    back_only = run_scan(back_only_target, scanner, step=0.5)
+
+    def in_shadow(world):
+        return (np.abs(world[:, 0]) < 1.1) & (world[:, 1] < 1.6)
+
+    assert in_shadow(back_only.exact_world).sum() > 100  # 手前の箱がなければ、そこに点がある
+    assert in_shadow(kept.exact_world).sum() == 0  # 手前の箱を外しても、影の中に点はない
+    assert len(kept.points) < len(back_only.points)
+
+
+def test_split_by_objects_edge_cases():
+    target = two_boxes_target()
+    result = run_scan(target, pose((0.0, 0.5, 5.0)), step=1.0)
+    kept, excluded = split_by_objects(result, [])  # 何も外さない
+    assert len(kept.points) == len(result.points) and len(excluded.points) == 0
+    assert excluded.points.shape == (0, 3) and excluded.colors.shape == (0, 3)
+    kept, excluded = split_by_objects(result, [0, 1])  # 全部を外す
+    assert len(kept.points) == 0 and len(excluded.points) == len(result.points)
+    assert np.array_equal(excluded.points, result.points)  # 並びと値はそのまま
+
+
+def test_base_color_paints_every_point_and_overrides_the_texture():
+    # FR6: ベース色を指定すると、全部の点がその色。指定しなければテクスチャの色。
+    painted = run_scan(
+        box_target(texture=solid_texture((200, 40, 10))), pose((0.0, 0.5, 3.0)), base_color=(10, 20, 30)
+    )
+    assert np.all(painted.colors == [10, 20, 30])
+    assert painted.colors.dtype == np.uint8
+    textured = run_scan(box_target(texture=solid_texture((200, 40, 10))), pose((0.0, 0.5, 3.0)))
+    assert np.all(textured.colors == [200, 40, 10])
+
+
+def test_base_color_works_without_a_texture_and_missing_both_is_refused():
+    target = box_target()
+    target.texture = None
+    result = run_scan(target, pose((0.0, 0.5, 3.0)), base_color=(1, 2, 3))
+    assert np.all(result.colors == [1, 2, 3])
+    with pytest.raises(ValueError, match="base_color"):
+        run_scan(target, pose((0.0, 0.5, 3.0)))

@@ -36,5 +36,27 @@ def box_target(size=(1.0, 1.0, 1.0), uv=(0.5, 0.5), texture=None) -> Target:
     return Target(mesh=mesh, texture=solid_texture() if texture is None else texture)
 
 
+def two_boxes_target() -> Target:
+    """奥の大きな箱(物0 "back"、z が -2〜-1)と、手前の小さな箱(物1 "front"、z が 1.5〜2.5)。
+
+    (0, 0.5, 5) から見ると、手前の箱は奥の箱の面(z = -1)に影を作る。
+    影は x が約 -1.2〜1.2、y が 0〜1.7 の範囲。
+    """
+    back = o3d.geometry.TriangleMesh.create_box(6.0, 2.0, 1.0)
+    back.translate((-3.0, 0.0, -2.0))
+    front = o3d.geometry.TriangleMesh.create_box(1.0, 1.0, 1.0)
+    front.translate((-0.5, 0.0, 1.5))
+    n_back, n_front = len(back.triangles), len(front.triangles)
+    mesh = back + front
+    mesh.compute_triangle_normals()
+    mesh.triangle_uvs = o3d.utility.Vector2dVector(np.tile((0.5, 0.5), ((n_back + n_front) * 3, 1)))
+    return Target(
+        mesh=mesh,
+        texture=solid_texture(),
+        triangle_objects=np.concatenate([np.zeros(n_back, dtype=np.int64), np.ones(n_front, dtype=np.int64)]),
+        object_names=("back", "front"),
+    )
+
+
 def pose(position, yaw_deg=0.0, name="A") -> ScannerPose:
     return ScannerPose(name=name, position=np.array(position, dtype=float), yaw_deg=yaw_deg)
