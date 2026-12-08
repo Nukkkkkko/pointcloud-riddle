@@ -70,7 +70,7 @@
   - モデル `assets/holiday/tree_with_reindeer.obj`、`length_m = 2.29`、刻み0.15°、テクスチャなし、`anchor = "tree-decorated-snow"`、`exclude = ["reindeer"]`、`[marker]` なし。
   - スキャナ:Red(A)方角90°・色(235, 110, 110)・yaw 25°、Green(S)135°・(110, 215, 120)・140°、Blue(T)225°・(90, 150, 235)・290°。どれも距離3.5m、高さ1.0m。作業用の名前 A、S、T はコメントにだけ書く。仮の値であることもコメントに書く。
   - `datagen/pyproject.toml` の説明文の「Spot」を直す。
-- [ ] Step 10: 書き出しと通しのテストを書いて走らせる(`datagen/tests/test_markers_export.py` を書き直す)。— FR1.1、FR2.1、FR4、FR5、FR8、FR9、FR10、FR11、NFR1、NFR2、NFR3
+- [x] Step 10: 書き出しと通しのテストを書いて走らせる(`datagen/tests/test_markers_export.py` を書き直す)。— FR1.1、FR2.1、FR4、FR5、FR8、FR9、FR10、FR11、NFR1、NFR2、NFR3
   - Spot と4台に頼ったテストはやめる。合成した箱で印を置く既存のテストは残す。
   - 既定の設定で1回作り(モジュールで共有)、次を確かめる。
     - スキャンの名前が Red、Green、Blue
