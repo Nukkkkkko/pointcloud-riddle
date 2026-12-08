@@ -33,7 +33,7 @@
 
 ## Steps
 
-- [ ] Step 1: テストの準備を確かめる。いまのテストを変える前に走らせ、結果を残す(`uv run --project datagen pytest datagen/tests`、`uv run --no-project --with nodejs-wheel node --test 'tests/viewer/*.test.js'`)。— NFR4
+- [x] Step 1: テストの準備を確かめる。いまのテストを変える前に走らせ、結果を残す(`uv run --project datagen pytest datagen/tests`、`uv run --no-project --with nodejs-wheel node --test 'tests/viewer/*.test.js'`)。— NFR4
 - [ ] Step 2: 設定の読み込みを直す(`datagen/src/pcgen/config.py`)。— FR1、FR1.2〜FR1.6、FR2.1、FR2.2、FR8、NFR8
   - `ScannerSpec` に `name`(必須。英数字と `_`、`-` の1〜16文字。重なり禁止)と `color`(省略可。0〜255の整数3つ)を足す。A、B、C… の自動の名前はやめる。
   - `[scan]` に `jitter_deg`(省略時は刻みの半分。0以上、刻み以下)を足す。
