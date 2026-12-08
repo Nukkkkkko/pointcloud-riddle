@@ -66,7 +66,7 @@
   - `site/data/` 向けの書き出し(`scan_<名前>.bin`、`manifest.json`)の形は変えない。
   - 正解ファイルと同じフォルダに、トナカイの点(`reindeer_<名前>.bin`)と `reindeer_manifest.json` を書く。
   - 出力のログに、スキャンごとの点数と、外した点数を出す。説明の文言の「Spot」を直す。
-- [ ] Step 9: 既定の設定を替える(`datagen/config.toml`)。— FR1.1〜FR1.6、FR2.1、FR2.2、FR8
+- [x] Step 9: 既定の設定を替える(`datagen/config.toml`)。— FR1.1〜FR1.6、FR2.1、FR2.2、FR8
   - モデル `assets/holiday/tree_with_reindeer.obj`、`length_m = 2.29`、刻み0.15°、テクスチャなし、`anchor = "tree-decorated-snow"`、`exclude = ["reindeer"]`、`[marker]` なし。
   - スキャナ:Red(A)方角90°・色(235, 110, 110)・yaw 25°、Green(S)135°・(110, 215, 120)・140°、Blue(T)225°・(90, 150, 235)・290°。どれも距離3.5m、高さ1.0m。作業用の名前 A、S、T はコメントにだけ書く。仮の値であることもコメントに書く。
   - `datagen/pyproject.toml` の説明文の「Spot」を直す。

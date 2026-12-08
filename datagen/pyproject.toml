@@ -1,7 +1,7 @@
 [project]
 name = "pcgen"
 version = "0.1.0"
-description = "Spotを仮想スキャンして点群ビューア用のデータを作る"
+description = "ツリーとトナカイのモデルを仮想スキャンして点群ビューア用のデータを作る"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "numpy",

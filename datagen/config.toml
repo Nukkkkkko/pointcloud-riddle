@@ -1,46 +1,60 @@
 # 点群データ生成の既定の設定。パスはこのファイルのあるフォルダからの相対パス。
 # 設定を変えたら、リポジトリのルートで次を実行すると作り直せる。
 #   uv run --project datagen pcgen --config datagen/config.toml --out site/data
+#
+# 色、向き、乱数の種、揺らし幅、スキャナの位置は、どれも仮の値。あとから差し替えられる。
 
-# 印の選び方と、yaw_deg を省いたスキャナの向きを決める乱数の種。同じ値なら同じ結果になる。
+# yaw_deg を省いたスキャナの向きと、印の選び方を決める乱数の種。同じ値なら同じ結果になる。
 seed = 42
 
 [object]
-# 対象物のモデル(差し替え可能)。メッシュはUVつきのOBJ、テクスチャはPNG。
-mesh = "assets/spot/spot_triangulated.obj"
-texture = "assets/spot/spot_texture.png"
+# 対象物のモデル(差し替え可能)。1つのOBJにツリーとトナカイが入っている。
+# テクスチャは使わない(スキャナのベース色で塗る)。使うときは texture = "<PNGのパス>" を足す。
+mesh = "assets/holiday/tree_with_reindeer.obj"
 # いちばん長い辺の実寸(メートル)。底面は高さ0にそろえる。
-length_m = 1.5
+length_m = 2.29
+# 位置の基準にする物(OBJ の o の名前)。この物の水平の外形の中心が、共通の座標の原点になる。
+anchor = "tree-decorated-snow"
+# スキャンの点から外す物。外した物の点は、正解ファイルと同じ場所に別に書き出す。
+exclude = ["reindeer"]
 
 [scan]
 # レーザーを飛ばす角度の刻み(度)。小さいほど点が増える。
-angular_step_deg = 0.1
+angular_step_deg = 0.15
+# レイごとに、水平と垂直の角度へ足す乱数の幅(度。±この値)。0以上、刻み以下。省くと刻みの半分。
+jitter_deg = 0.075
 # 距離に加えるノイズの標準偏差(メートル)。
 noise_sigma_m = 0.002
 
-[marker]
-# 対応点の印の半径(メートル)。
-radius_m = 0.03
+# 対応点の印は置かない([marker] がないので)。置くときは次を足す。
+# [marker]
+# radius_m = 0.03
 
-# スキャナは書いた順に A、B、C、... と呼ぶ。隣り合うスキャナの間に印を置く。
-# azimuth_deg: 対象物の周りの方位、distance_m: 水平距離、height_m: 高さ。
+# スキャナは3台。名前(name)は画面とファイル名に出る(英数字と _、- の1〜16文字)。
+# 作業用の名前:Red = A、Green = S、Blue = T。
+# azimuth_deg: 原点の周りの方位、distance_m: 水平距離、height_m: 高さ。
 # yaw_deg: スキャナの水平方向の向き。省くと seed から決める。
+# color: ベース色(RGB)。省くとテクスチャの色になる。
 [[scanner]]
-azimuth_deg = 0
-distance_m = 2.5
-height_m = 1.0
-
-[[scanner]]
+name = "Red"
 azimuth_deg = 90
-distance_m = 2.5
+distance_m = 3.5
 height_m = 1.0
+yaw_deg = 25
+color = [235, 110, 110]
 
 [[scanner]]
-azimuth_deg = 180
-distance_m = 2.5
+name = "Green"
+azimuth_deg = 135
+distance_m = 3.5
 height_m = 1.0
+yaw_deg = 140
+color = [110, 215, 120]
 
 [[scanner]]
-azimuth_deg = 270
-distance_m = 2.5
+name = "Blue"
+azimuth_deg = 225
+distance_m = 3.5
 height_m = 1.0
+yaw_deg = 290
+color = [90, 150, 235]
