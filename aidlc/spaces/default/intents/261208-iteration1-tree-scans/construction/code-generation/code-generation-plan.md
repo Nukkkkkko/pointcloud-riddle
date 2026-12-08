@@ -46,7 +46,7 @@
   - OBJ の `o` と `f` の行を読み、三角形ごとの物の番号(`Target.triangle_objects`)と物の名前の一覧(`Target.object_names`)を作る。多角形の面は「頂点数−2」個の三角形として数える。合計が Open3D の三角形の数と合わなければ `MeshError`。`o` の行がないモデルは、全体を名前のない1つの物とする。
   - テクスチャを省けるようにする(`Target.texture` は None 可。そのときは UV も要らない)。
   - 実寸に拡大したあと、`anchor` があればその物の水平の外形の中心を原点に、底面はモデル全体の底面を0にそろえる。`anchor` と `exclude` の名前がモデルにないとき、外したら物が残らないときは `MeshError`。
-- [ ] Step 5: 読み込みのテストを書いて走らせる(`datagen/tests/test_mesh_config.py`)。— FR2.1、FR2.2
+- [x] Step 5: 読み込みのテストを書いて走らせる(`datagen/tests/test_mesh_config.py`)。— FR2.1、FR2.2
   - 本物のツリーのモデルで、物の名前が `tree-decorated-snow` と `reindeer` の2つ、三角形がツリー762・トナカイ870に分かれ、ツリーの水平の中心が原点(1mm以内)、底面が0。
   - ない名前、全部を外す指定、三角形の数が合わない OBJ(一時フォルダに作る)で止まる。
 - [ ] Step 6: スキャンを直す(`datagen/src/pcgen/scanner.py`)。— FR3、FR4、FR5、FR6、FR7

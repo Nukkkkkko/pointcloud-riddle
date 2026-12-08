@@ -1,5 +1,7 @@
 """モデルの拡大(mesh.py)と設定の検証(config.py)のテスト。"""
 
+from pathlib import Path
+
 import numpy as np
 import open3d as o3d
 import pytest
@@ -205,3 +207,116 @@ def test_load_config_reports_missing_and_broken_files(tmp_path):
     broken.write_text("seed = [")
     with pytest.raises(ConfigError, match="書式"):
         load_config(broken)
+
+
+# ---- 物の名前の読み込みと、基準の物の中心(FR2.1、FR2.2) ----
+
+HOLIDAY_OBJ = Path(__file__).resolve().parents[1] / "assets" / "holiday" / "tree_with_reindeer.obj"
+TWO_OBJECTS = (
+    "o tree\nv 0 0 0\nv 2 0 0\nv 0 0 2\nf 1 2 3\n"
+    "o deer\nv 4 1 0\nv 6 1 0\nv 4 1 2\nf 4 5 6\n"
+)
+
+
+def write_obj(tmp_path, text, name="m.obj"):
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def object_vertices(target, name):
+    """物 name の三角形が使う頂点(実寸に拡大したあと)。"""
+    (object_id,) = target.object_ids([name])
+    triangles = np.asarray(target.mesh.triangles)[target.triangle_objects == object_id]
+    return np.asarray(target.mesh.vertices)[np.unique(triangles)]
+
+
+def test_real_model_splits_into_tree_and_reindeer_triangles():
+    # FR2.2: 物の名前は2つ。三角形はツリー762、トナカイ870。
+    target = load_target(HOLIDAY_OBJ, None, 2.29, anchor="tree-decorated-snow", exclude=["reindeer"])
+    assert target.object_names == ("tree-decorated-snow", "reindeer")
+    assert np.bincount(target.triangle_objects).tolist() == [762, 870]
+    assert len(target.triangle_objects) == len(target.mesh.triangles)
+    assert target.texture is None  # テクスチャを省いても読める
+
+
+def test_real_model_tree_is_centered_on_the_origin_and_floor_is_zero():
+    # R-03: 水平はツリーの外形の中心(1 mm以内)、高さはモデル全体の底面が0。
+    target = load_target(HOLIDAY_OBJ, None, 2.29, anchor="tree-decorated-snow")
+    tree = object_vertices(target, "tree-decorated-snow")
+    center = (tree.min(axis=0) + tree.max(axis=0)) / 2
+    assert abs(center[0]) < 0.001 and abs(center[2]) < 0.001
+    all_vertices = np.asarray(target.mesh.vertices)
+    assert all_vertices[:, 1].min() == pytest.approx(0.0, abs=1e-9)
+    assert np.ptp(all_vertices, axis=0).max() == pytest.approx(2.29, abs=0.001)
+    # トナカイはツリーの横(ツリーの軸から1 m以上離れた所)にあり、モデル全体の中心ではなくツリーが原点
+    deer = object_vertices(target, "reindeer")
+    assert deer[:, 2].mean() > 1.0
+
+
+def test_open3d_keeps_the_triangle_order_of_the_obj_faces():
+    # 物の番号は OBJ の面の並びで付けるので、Open3D が三角形を同じ順に読むことを本物のモデルで確かめる。
+    mesh = o3d.io.read_triangle_mesh(str(HOLIDAY_OBJ))
+    read = np.asarray(mesh.vertices)[np.asarray(mesh.triangles)]
+    positions, faces = [], []
+    for line in HOLIDAY_OBJ.read_text(encoding="utf-8").splitlines():
+        if line.startswith("v "):
+            positions.append([float(x) for x in line.split()[1:4]])
+        elif line.startswith("f "):
+            ids = [int(token.split("/")[0]) - 1 for token in line.split()[1:]]
+            faces.extend([ids[0], ids[k], ids[k + 1]] for k in range(1, len(ids) - 1))
+    expected = np.asarray(positions)[np.asarray(faces)]
+    assert np.abs(read - expected).max() < 1e-5
+
+
+def test_anchor_sets_the_horizontal_origin_but_floor_uses_the_whole_model(tmp_path):
+    obj = write_obj(tmp_path, TWO_OBJECTS)
+    anchored = load_target(obj, None, 6.0, anchor="tree")
+    tree = object_vertices(anchored, "tree")
+    assert tree[:, 0].min() == pytest.approx(-1.0) and tree[:, 0].max() == pytest.approx(1.0)
+    assert tree[:, 2].min() == pytest.approx(-1.0) and tree[:, 2].max() == pytest.approx(1.0)
+    assert np.asarray(anchored.mesh.vertices)[:, 1].min() == pytest.approx(0.0)  # 底面は全体
+    assert object_vertices(anchored, "deer")[:, 1].min() == pytest.approx(1.0)
+    # 基準を決めないと、これまでどおりモデル全体の中心が原点
+    whole = load_target(obj, None, 6.0)
+    vertices = np.asarray(whole.mesh.vertices)
+    assert vertices[:, 0].min() == pytest.approx(-3.0) and vertices[:, 0].max() == pytest.approx(3.0)
+
+
+def test_model_without_object_lines_is_one_unnamed_object(tmp_path):
+    obj = write_obj(tmp_path, "v 0 0 0\nv 2 0 0\nv 0 1 0\nv 1 1 1\nf 1 2 3\nf 2 3 4\n")
+    target = load_target(obj, None, 2.0)
+    assert target.object_names == ("",)
+    assert target.triangle_objects.tolist() == [0, 0]
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"anchor": "forest"}, r"object\.anchor.*'forest'"),  # モデルにない名前
+        ({"exclude": ["forest"]}, r"object\.exclude.*'forest'"),
+        ({"exclude": ["tree", "deer"]}, r"object\.exclude.*すべて"),  # 全部を外す
+    ],
+)
+def test_names_that_do_not_work_for_the_model_stop_with_the_offending_item(tmp_path, kwargs, message):
+    obj = write_obj(tmp_path, TWO_OBJECTS)
+    with pytest.raises(MeshError, match=message):
+        load_target(obj, None, 6.0, **kwargs)
+
+
+def test_excluding_one_of_two_objects_is_allowed(tmp_path):
+    target = load_target(write_obj(tmp_path, TWO_OBJECTS), None, 6.0, anchor="tree", exclude=["deer"])
+    assert target.object_ids(["deer"]) == [1]
+
+
+def test_obj_whose_face_count_differs_from_open3d_is_refused(tmp_path):
+    # 四角形の面は Open3D が読まない(三角形として数えない)ので、数が合わず止まる。
+    obj = write_obj(tmp_path, "o a\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\nf 1 2 3\nf 1 2 3 4\n")
+    with pytest.raises(MeshError, match="三角形の数"):
+        load_target(obj, None, 1.0)
+
+
+def test_face_with_fewer_than_three_vertices_is_refused(tmp_path):
+    obj = write_obj(tmp_path, "o a\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\nf 1 2\n")
+    with pytest.raises(MeshError, match="3つ未満"):
+        load_target(obj, None, 1.0)
