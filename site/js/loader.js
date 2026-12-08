@@ -30,7 +30,10 @@ function checkEntry(entry, index) {
     throw new LoadError('manifest.json', `${where} に name と file が必要です`);
   }
   if (!SCAN_NAME_PATTERN.test(entry.name)) {
-    throw new LoadError('manifest.json', `${where}.name は英数字・_・- の1〜16文字にしてください(${JSON.stringify(entry.name)})`);
+    throw new LoadError(
+      'manifest.json',
+      `${where}.name は英数字・_・- の1〜16文字にしてください(${JSON.stringify(entry.name)})`,
+    );
   }
   if (!Number.isInteger(entry.count) || entry.count < 0) {
     throw new LoadError('manifest.json', `${where}.count が0以上の整数ではありません`);
@@ -67,7 +70,10 @@ async function loadOne(base, entry, fetchFn) {
   const n = entry.count;
   const expected = entry.offsets.intensity + n;
   if (buffer.byteLength !== expected) {
-    throw new LoadError(entry.file, `大きさが合いません(点数 ${n} なら ${expected} バイトのはずが ${buffer.byteLength} バイト)`);
+    throw new LoadError(
+      entry.file,
+      `大きさが合いません(点数 ${n} なら ${expected} バイトのはずが ${buffer.byteLength} バイト)`,
+    );
   }
   return {
     name: entry.name,

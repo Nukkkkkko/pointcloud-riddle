@@ -23,7 +23,9 @@ let lastMessage = { text: '', kind: '' };
 
 function renderSummary() {
   const el = $('panel-summary');
-  el.textContent = [$('next-pick').textContent, lastMessage.text, $('align-result').textContent].filter(Boolean).join(' / ');
+  el.textContent = [$('next-pick').textContent, lastMessage.text, $('align-result').textContent]
+    .filter(Boolean)
+    .join(' / ');
   el.className = `panel-summary ${lastMessage.kind}`.trim();
 }
 
@@ -65,7 +67,8 @@ function start(viewer, scans) {
   const names = scans.map((s) => s.name);
   const session = new AlignSession(names);
   viewer.setScans(scans);
-  $('status').textContent = `${names.length} つのスキャン、合計 ${scans.reduce((s, x) => s + x.count, 0).toLocaleString('ja-JP')} 点`;
+  $('status').textContent =
+    `${names.length} つのスキャン、合計 ${scans.reduce((s, x) => s + x.count, 0).toLocaleString('ja-JP')} 点`;
 
   const testId = (prefix, name) => `${prefix}-${name.toLowerCase()}`;
   const scanRows = new Map();
@@ -138,7 +141,11 @@ function start(viewer, scans) {
       viewer.setTransform(name, session.getTransform(name));
     }
     viewer.setPickMarkers(
-      session.picks.map((p, i) => ({ point: p.point, number: Math.floor(i / 2) + 1, side: i % 2 === 0 ? 'base' : 'moving' })),
+      session.picks.map((p, i) => ({
+        point: p.point,
+        number: Math.floor(i / 2) + 1,
+        side: i % 2 === 0 ? 'base' : 'moving',
+      })),
     );
     const stuck = session.stuckMessage();
     $('align-stuck').hidden = !stuck;
