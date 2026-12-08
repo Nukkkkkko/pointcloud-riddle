@@ -96,6 +96,14 @@
   - `README.md`:既定の設定がツリーとトナカイ・3スキャンになったこと、4つの確認のコマンド、トナカイのファイルの置き場所。
   - 確かめるための画像を描くスクリプト `datagen/trials/it1_views.py` を作る。生成したデータと正解ファイルを読み、仮に決めたことの R-05 の4つの視点で PNG を `datagen/out/views/` に描く。
 - [x] Step 14: 全部のテストと4つの確認を走らせ、結果を code-summary.md に書く。traceability.json を作る。— NFR4、NFR5
+- [x] Step 15: コード生成のレビューの指摘を直す(依頼者の指示:R-01・02・04・05・06 はレビューの案どおりに直す。R-03 は Deferred にする)。— FR3、FR2.2、FR10、FR13、NFR2、NFR3、NFR4
+  - R-01(`datagen/src/pcgen/scanner.py`):揺らしの乱数を、まとめて飛ばすレイの束の大きさ(`MAX_RAYS_PER_CHUNK`)に左右されない引き方にする(例:スキャンのレイ全部の分を決まった順で先に引き、束ごとに切り出す)。揺らし幅0の道と、仰角の切り詰めは変えない。束の大きさを変えても結果が同じであることのテストを足す(合成の対象物)。既定のデータの点数は変わる見込みなので、NFR1 の範囲の内に収まることを測り直す(範囲は緩めない)。
+  - R-02(`datagen/src/pcgen/mesh.py`):`read_object_layout` の説明文を「三角形の面だけのモデルを使える。四角形以上の面があると止まる」に直し、止まったときの文言に、三角形に分けて書き出し直すよう書く。`datagen/config.toml` のモデルのコメントに、三角形だけのモデルが要ることを足す。
+  - R-04(`datagen/tests/test_markers_export.py`):`test_write_reports_an_unwritable_destination` に `write_excluded` の場合を足す(書き出せない場所で `ExportError`)。
+  - R-05(`datagen/src/pcgen/cli.py`):正解ファイルのフォルダが `--out` と同じときは、何も書かずにエラーで止める(終了コード1)。その場合のテストを足す。
+  - R-06(`code-summary.md`):「残したこと」に、develop から main へのプルリクエストはイテレーション3が終わるまでまとめないこと(まとめると公開ページがツリーに替わること)を書く。
+  - R-03(`traceability.json`):FR13 の行を FR12 と同じく `Deferred` にし、対象に「画像を描くスクリプトは作った。依頼者の了承はビルドとテストの段階で行う」と書く。
+  - 6つの確認を走らせ、code-summary.md(変えたファイル、判断、テストの数、結果、点数の表)と traceability.json を直後の状態にそろえる。
 
 ## Assumptions
 
