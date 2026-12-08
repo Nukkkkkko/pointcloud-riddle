@@ -40,7 +40,7 @@
   - `[object]` の `texture` を省けるようにし、`anchor`(省略可、文字列)と `exclude`(省略可、文字列の配列)を足す。基準を外す物に入れたら止める。
   - `[marker]` を省けるようにする(省くと `Config.marker_radius_m` は None)。
   - 色のないスキャナがあるのに `texture` がないときは止める。
-- [ ] Step 3: 設定のテストを書いて走らせる(`datagen/tests/test_mesh_config.py`)。— FR1.2〜FR1.6、FR8、NFR8
+- [x] Step 3: 設定のテストを書いて走らせる(`datagen/tests/test_mesh_config.py`)。— FR1.2〜FR1.6、FR8、NFR8
   - 正しい設定を読める。名前の誤り(決まりに合わない、重なる、ない)、色の誤り(範囲外、整数でない、3つでない)、揺らす量の誤り(負、刻みより大きい)、基準を外す物に入れた、色もテクスチャもない、で止まる。
 - [x] Step 4: モデルの読み込みを直す(`datagen/src/pcgen/mesh.py`)。— FR2、FR2.1、FR2.2、FR1.1
   - OBJ の `o` と `f` の行を読み、三角形ごとの物の番号(`Target.triangle_objects`)と物の名前の一覧(`Target.object_names`)を作る。多角形の面は「頂点数−2」個の三角形として数える。合計が Open3D の三角形の数と合わなければ `MeshError`。`o` の行がないモデルは、全体を名前のない1つの物とする。

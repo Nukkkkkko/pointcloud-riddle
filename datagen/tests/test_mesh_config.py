@@ -14,8 +14,8 @@ GOOD = {
     "scan": {"angular_step_deg": 0.5, "noise_sigma_m": 0.002},
     "marker": {"radius_m": 0.03},
     "scanner": [
-        {"azimuth_deg": 0, "distance_m": 2.5, "height_m": 1.0},
-        {"azimuth_deg": 90, "distance_m": 2.5, "height_m": 1.0, "yaw_deg": 10},
+        {"name": "Red", "azimuth_deg": 0, "distance_m": 2.5, "height_m": 1.0, "color": [235, 110, 110]},
+        {"name": "Green", "azimuth_deg": 90, "distance_m": 2.5, "height_m": 1.0, "yaw_deg": 10},
     ],
 }
 
@@ -69,13 +69,51 @@ def test_load_target_reports_missing_and_unusable_files(tmp_path):
         load_target(obj, tmp_path / "tex.png", 1.5)
 
 
-def test_valid_config_is_parsed_with_scanner_names_in_order(tmp_path):
+def with_scanner(index, **fields):
+    """GOOD のスキャナ index の項目を変えた設定。値が None の項目は取り除く。"""
+    data = modified()
+    for key, value in fields.items():
+        if value is None:
+            del data["scanner"][index][key]
+        else:
+            data["scanner"][index][key] = value
+    return data
+
+
+def test_valid_config_is_parsed_with_names_colors_and_defaults(tmp_path):
+    # FR1.2、FR1.3(名前と色)、FR8(揺らし幅の既定は刻みの半分)
     config = parse_config(GOOD, tmp_path)
-    assert [s.name for s in config.scanners] == ["A", "B"]
+    assert [s.name for s in config.scanners] == ["Red", "Green"]
+    assert config.scanners[0].color == (235, 110, 110)
+    assert config.scanners[1].color is None
     assert config.scanners[0].yaw_deg is None
     assert config.scanners[1].yaw_deg == 10
     assert config.mesh_path == tmp_path / "m.obj"
+    assert config.texture_path == tmp_path / "t.png"
     assert config.angular_step_deg == 0.5
+    assert config.jitter_deg == 0.25  # 刻み0.5の半分
+    assert config.anchor is None and config.exclude == ()
+
+
+def test_optional_items_are_read_and_can_be_left_out(tmp_path):
+    # FR1.6(印を省く)、FR2.1、FR2.2、R-08(テクスチャを省く)
+    data = modified(
+        **{
+            "object.anchor": "tree",
+            "object.exclude": ["deer"],
+            "scan.jitter_deg": 0.1,
+        }
+    )
+    del data["marker"]
+    del data["object"]["texture"]
+    data["scanner"][1]["color"] = [1, 2, 3]
+    config = parse_config(data, tmp_path)
+    assert config.marker_radius_m is None
+    assert config.texture_path is None
+    assert config.anchor == "tree" and config.exclude == ("deer",)
+    assert config.jitter_deg == 0.1
+    assert parse_config(modified(**{"scan.jitter_deg": 0}), tmp_path).jitter_deg == 0  # 境目:0は許す
+    assert parse_config(modified(**{"scan.jitter_deg": 0.5}), tmp_path).jitter_deg == 0.5  # 境目:刻みちょうどは許す
 
 
 @pytest.mark.parametrize(
@@ -89,6 +127,14 @@ def test_valid_config_is_parsed_with_scanner_names_in_order(tmp_path):
         ({"object.length_m": "1.5"}, "object.length_m"),
         ({"seed": 1.5}, "seed"),
         ({"object.mesh": ""}, "object.mesh"),
+        ({"scan.jitter_deg": -0.01}, "scan.jitter_deg"),  # 負
+        ({"scan.jitter_deg": 0.51}, "scan.jitter_deg"),  # 刻み(0.5)より大きい
+        ({"scan.jitter_deg": "0.1"}, "scan.jitter_deg"),
+        ({"object.exclude": "deer"}, "object.exclude"),  # 配列でない
+        ({"object.anchor": 3}, "object.anchor"),
+        ({"object.anchor": "deer", "object.exclude": ["deer"]}, "object.exclude"),  # 基準を外す物に入れた
+        ({"object.texture": ""}, "object.texture"),
+        ({"marker": 3}, "marker"),
     ],
 )
 def test_invalid_config_names_the_offending_field(tmp_path, changes, field):
@@ -101,6 +147,55 @@ def test_scanner_with_nonpositive_distance_is_rejected(tmp_path):
     bad["scanner"][1]["distance_m"] = -2.5
     with pytest.raises(ConfigError, match=r"scanner\[1\]\.distance_m"):
         parse_config(bad, tmp_path)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["", "has space", "日本語", "a" * 17, "Red!", 5],
+)
+def test_scanner_name_outside_the_rule_is_rejected(tmp_path, name):
+    # FR1.2: 英数字と _、- の1〜16文字
+    with pytest.raises(ConfigError, match=r"scanner\[0\]\.name"):
+        parse_config(with_scanner(0, name=name), tmp_path)
+
+
+def test_scanner_name_at_the_limits_is_accepted(tmp_path):
+    config = parse_config(with_scanner(0, name="a" * 16), tmp_path)
+    assert config.scanners[0].name == "a" * 16
+    assert parse_config(with_scanner(0, name="x"), tmp_path).scanners[0].name == "x"
+    assert parse_config(with_scanner(0, name="Blue_2-b"), tmp_path).scanners[0].name == "Blue_2-b"
+
+
+def test_missing_and_duplicate_scanner_names_are_rejected(tmp_path):
+    with pytest.raises(ConfigError, match=r"scanner\[0\]\.name.*必須"):
+        parse_config(with_scanner(0, name=None), tmp_path)
+    with pytest.raises(ConfigError, match=r"scanner\[1\]\.name.*重なって"):
+        parse_config(with_scanner(1, name="Red"), tmp_path)
+    with pytest.raises(ConfigError, match=r"scanner\[1\]\.name.*重なって"):
+        parse_config(with_scanner(1, name="red"), tmp_path)  # 大文字小文字だけの違いも重なり
+
+
+@pytest.mark.parametrize(
+    "color",
+    [[256, 0, 0], [-1, 0, 0], [1.5, 0, 0], [1, 2], [1, 2, 3, 4], "red", [True, 0, 0], 5],
+)
+def test_invalid_scanner_color_is_rejected(tmp_path, color):
+    # FR1.3: 0〜255の整数3つ
+    with pytest.raises(ConfigError, match=r"scanner\[0\]\.color"):
+        parse_config(with_scanner(0, color=color), tmp_path)
+
+
+def test_color_boundaries_are_accepted(tmp_path):
+    config = parse_config(with_scanner(0, color=[0, 128, 255]), tmp_path)
+    assert config.scanners[0].color == (0, 128, 255)
+
+
+def test_scanner_without_color_needs_a_texture(tmp_path):
+    # R-08: テクスチャがないのに、色のないスキャナがあれば止まる(どのスキャナかを示す)
+    data = modified()
+    del data["object"]["texture"]
+    with pytest.raises(ConfigError, match=r"scanner\[1\]\.color"):
+        parse_config(data, tmp_path)
 
 
 def test_load_config_reports_missing_and_broken_files(tmp_path):
