@@ -53,7 +53,8 @@ class Target:
 def read_object_layout(obj_path: Path) -> tuple[tuple[str, ...], np.ndarray]:
     """OBJ の o と f の行を読み、物の名前の一覧と、三角形ごとの物の番号を返す。
 
-    多角形の面は「頂点数 - 2」個の三角形になる(Open3D の読み込みと同じ数え方)。
+    三角形の面だけのモデルを使える。四角形以上の面があると、Open3D が読んだ三角形の数と合わず止まる
+    (load_target)。そのときは、モデルを三角形に分けて書き出し直す。
     o の行がないモデルは、名前のない1つの物として扱う。
     """
     names: list[str] = []
@@ -133,6 +134,7 @@ def load_target(
         raise MeshError(
             f"OBJ の面から数えた三角形の数({len(triangle_objects)})が、"
             f"読み込んだ三角形の数({len(mesh.triangles)})と合いません: {mesh_path}"
+            "(三角形の面だけのモデルを使えます。四角形以上の面があるときは、三角形に分けて書き出し直してください)"
         )
     texture = None
     if texture_path is not None:

@@ -151,6 +151,51 @@ def test_jitter_is_reproducible_with_the_same_seed_and_differs_with_another():
     assert not np.array_equal(same_a.points, other.points)
 
 
+def test_jitter_does_not_depend_on_the_ray_chunk_size(monkeypatch):
+    # R-01、NFR2: まとめて飛ばすレイの束の大きさ(メモリのための定数)を変えても、生成されるデータは変わらない。
+    # 刻み 2° は1段が180本(90段)。束を 1 段、3 段、1段と少し、全部にして比べる(ノイズもあり)。
+    def result_with_chunk(rays_per_chunk):
+        monkeypatch.setattr("pcgen.scanner.MAX_RAYS_PER_CHUNK", rays_per_chunk)
+        return run_scan(
+            two_boxes_target(),
+            pose((0.0, 0.5, 5.0)),
+            step=2.0,
+            noise=0.002,
+            seed=3,
+            jitter_deg=0.8,
+            jitter_rng=np.random.default_rng(11),
+        )
+
+    whole = result_with_chunk(180 * 1000)
+    assert len(whole.points) > 200  # 中身のある結果で比べる
+    for rays_per_chunk in (180, 180 * 3, 250):
+        other = result_with_chunk(rays_per_chunk)
+        assert np.array_equal(whole.points, other.points), rays_per_chunk
+        assert np.array_equal(whole.object_ids, other.object_ids), rays_per_chunk
+
+
+def test_jitter_draws_the_same_amount_per_row_so_later_scans_do_not_depend_on_chunking(monkeypatch):
+    # R-01: 1回のスキャンが引く乱数の量は、束の大きさによらず同じ。同じ乱数を続けて使う次のスキャンも変わらない。
+    def next_draw(rays_per_chunk):
+        monkeypatch.setattr("pcgen.scanner.MAX_RAYS_PER_CHUNK", rays_per_chunk)
+        rng = np.random.default_rng(11)
+        run_scan(downward_scan_target(), pose((0.0, 1.0, 0.0)), step=10.0, jitter_deg=3.0, jitter_rng=rng)
+        return rng.random()
+
+    assert next_draw(36) == next_draw(36 * 1000) == next_draw(50)
+
+
+def test_jitter_with_zero_width_draws_nothing_from_the_rng():
+    # R-01: 揺らし幅0の道は乱数を使わない(乱数を渡しても進まない)。
+    rng = np.random.default_rng(11)
+    run_scan(box_target(), pose((0.0, 0.5, 3.0)), jitter_deg=0.0, jitter_rng=rng)
+    assert rng.random() == np.random.default_rng(11).random()
+
+
+def downward_scan_target():
+    return box_target(size=(60.0, 0.01, 60.0))
+
+
 @pytest.mark.parametrize(
     ("options", "message"),
     [

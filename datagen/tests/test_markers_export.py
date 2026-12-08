@@ -235,6 +235,31 @@ def test_cli_prints_counts_and_dropped_counts(tmp_path, capsys):
 
 
 @pytest.mark.parametrize(
+    "truth_spelling",
+    ["same", "dotdot", "default"],
+)
+def test_cli_refuses_a_ground_truth_folder_that_is_the_viewer_output_and_writes_nothing(
+    tmp_path, capsys, truth_spelling
+):
+    # NFR3、R-05: 正解ファイルのフォルダが --out と同じだと、トナカイの点が公開する場所に入る。何も書かずに止める。
+    out = tmp_path / "site"
+    if truth_spelling == "default":
+        # --ground-truth を省くと、設定ファイルと同じフォルダの out/。--out をそこにすると同じになる。
+        out = tmp_path / "datagen" / "out"
+        config_path = tmp_path / "datagen" / "config.toml"
+        config_path.parent.mkdir()
+        config_path.write_text(DEFAULT_CONFIG.read_text(encoding="utf-8"), encoding="utf-8")
+        argv = ["--config", str(config_path), "--out", str(out)]
+    else:
+        truth = out / "ground_truth.json" if truth_spelling == "same" else tmp_path / "x" / ".." / "site" / "t.json"
+        argv = ["--config", str(DEFAULT_CONFIG), "--out", str(out), "--ground-truth", str(truth)]
+    assert main(argv) == 1
+    assert "同じ" in capsys.readouterr().err
+    assert not out.exists()  # 何も書かない(フォルダも作らない)
+    assert not (tmp_path / "x").exists()
+
+
+@pytest.mark.parametrize(
     ("toml_text", "message"),
     [
         (None, "読めません"),  # 設定ファイルがない
@@ -315,6 +340,8 @@ def test_write_reports_an_unwritable_destination(tmp_path):
         write_scans([result], blocker / "sub")
     with pytest.raises(ExportError, match="書き出せません"):
         write_ground_truth([result], [], blocker / "sub" / "truth.json")
+    with pytest.raises(ExportError, match="書き出せません"):
+        write_excluded([result], blocker / "sub")
 
 
 # ---- 印(合成した箱。既定の設定では置かない) ----

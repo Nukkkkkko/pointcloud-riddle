@@ -309,8 +309,9 @@ def test_excluding_one_of_two_objects_is_allowed(tmp_path):
 def test_obj_whose_face_count_differs_from_open3d_is_refused(tmp_path):
     # 四角形の面は Open3D が読まない(三角形として数えない)ので、数が合わず止まる。
     obj = write_obj(tmp_path, "o a\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\nf 1 2 3\nf 1 2 3 4\n")
-    with pytest.raises(MeshError, match="三角形の数"):
+    with pytest.raises(MeshError, match="三角形の数") as error:
         load_target(obj, None, 1.0)
+    assert "三角形に分けて書き出し直して" in str(error.value)  # R-02: 直し方が分かる文言
 
 
 def test_face_with_fewer_than_three_vertices_is_refused(tmp_path):

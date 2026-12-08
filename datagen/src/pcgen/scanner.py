@@ -21,7 +21,8 @@ from .mesh import Target
 # 反射強度 = REFLECTANCE * cosθ * (REFERENCE_DISTANCE_M / 距離)^2 を 0〜1 に切り詰める。
 REFLECTANCE = 0.8
 REFERENCE_DISTANCE_M = 2.5
-# 1回にレイを飛ばす本数の上限(メモリを抑えるため)。
+# 1回にレイを飛ばす本数の上限(メモリを抑えるため)。変えても、生成されるデータは変わらない
+# (揺らしの乱数は、束ではなく仰角の段ごとに引くため)。
 MAX_RAYS_PER_CHUNK = 400_000
 
 
@@ -86,21 +87,33 @@ def build_scene(target: Target) -> o3d.t.geometry.RaycastingScene:
     return scene
 
 
-def _angle_rows(step_deg: float):
-    """仰角の段ごとに (方位角 (M,), 仰角 (M,)) をラジアンで順に返す。極は含めない。"""
+def _angle_rows(step_deg: float, jitter_rad: float = 0.0, jitter_rng: np.random.Generator | None = None):
+    """仰角の段ごとに (方位角 (M,), 仰角 (M,)) をラジアンで順に返す。極は含めない。
+
+    jitter_rad が0より大きいときは、段ごとに、方位角の分、仰角の分の順で ±jitter_rad の一様な乱数を
+    jitter_rng から引いて足す(仰角は ±90° の外に出ないように切り詰める)。乱数は段の順に決まった量だけ
+    引くので、まとめて飛ばすレイの束の大きさ(MAX_RAYS_PER_CHUNK)を変えても、揺らしは変わらない。
+    """
     n_elevation = max(1, round(180.0 / step_deg))
     n_azimuth = max(1, round(360.0 / step_deg))
     azimuth = np.radians(np.arange(n_azimuth) * (360.0 / n_azimuth))
     for k in range(n_elevation):
-        elevation = np.radians(-90.0 + (k + 0.5) * (180.0 / n_elevation))
-        yield azimuth, np.full_like(azimuth, elevation)
+        elevation = np.full_like(azimuth, np.radians(-90.0 + (k + 0.5) * (180.0 / n_elevation)))
+        if jitter_rad > 0:
+            row_azimuth = azimuth + jitter_rng.uniform(-jitter_rad, jitter_rad, size=azimuth.shape)
+            elevation = np.clip(
+                elevation + jitter_rng.uniform(-jitter_rad, jitter_rad, size=elevation.shape), -np.pi / 2, np.pi / 2
+            )
+            yield row_azimuth, elevation
+        else:
+            yield azimuth, elevation
 
 
-def _angle_chunks(step_deg: float):
-    """MAX_RAYS_PER_CHUNK 本ごとに、(方位角, 仰角) の配列の組を返す。"""
+def _angle_chunks(step_deg: float, jitter_rad: float = 0.0, jitter_rng: np.random.Generator | None = None):
+    """MAX_RAYS_PER_CHUNK 本ごとに、(方位角, 仰角) の配列の組を返す。段は分けずにまとめる。"""
     rows_per_chunk = max(1, MAX_RAYS_PER_CHUNK // max(1, round(360.0 / step_deg)))
     batch: list[tuple[np.ndarray, np.ndarray]] = []
-    for row in _angle_rows(step_deg):
+    for row in _angle_rows(step_deg, jitter_rad, jitter_rng):
         batch.append(row)
         if len(batch) == rows_per_chunk:
             yield np.concatenate([a for a, _ in batch]), np.concatenate([e for _, e in batch])
@@ -164,12 +177,7 @@ def scan(
     parts: dict[str, list[np.ndarray]] = {
         k: [] for k in ("points", "colors", "intensity", "world", "normals", "objects")
     }
-    for azimuth, elevation in _angle_chunks(step_deg):
-        if jitter_deg > 0:
-            azimuth = azimuth + jitter_rng.uniform(-jitter_rad, jitter_rad, size=azimuth.shape)
-            elevation = np.clip(
-                elevation + jitter_rng.uniform(-jitter_rad, jitter_rad, size=elevation.shape), -np.pi / 2, np.pi / 2
-            )
+    for azimuth, elevation in _angle_chunks(step_deg, jitter_rad, jitter_rng):
         local_dirs = _directions(azimuth, elevation)
         world_dirs = local_dirs @ rotation.T
         origins = np.broadcast_to(pose.position, world_dirs.shape)
