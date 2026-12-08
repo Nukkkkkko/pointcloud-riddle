@@ -38,6 +38,21 @@ jobs:
       - name: データ生成の依存を入れる
         run: uv sync --project datagen --locked
 
+      - name: Python の検査(Ruff)
+        run: uv run --project datagen ruff check datagen
+
+      - name: Python の整形の確認(Ruff)
+        run: uv run --project datagen ruff format --check datagen
+
+      - name: JavaScript の依存を入れる
+        run: uv run --no-project --with nodejs-wheel npm ci
+
+      - name: JavaScript の検査(ESLint)
+        run: uv run --no-project --with nodejs-wheel npm run lint
+
+      - name: JavaScript の整形の確認(Prettier)
+        run: uv run --no-project --with nodejs-wheel npm run format:check
+
       - name: データ生成のテスト
         run: uv run --project datagen pytest datagen/tests
 

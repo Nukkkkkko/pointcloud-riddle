@@ -85,7 +85,7 @@
   - `main()` が、設定の誤りで1を返す。
 - [x] Step 11: ビューアを確かめる。— FR9、FR12
   - コードは変えない見込み(名前は manifest.json から出る)。既定のデータを作り、ビューアのテスト(`node --test`)が通ることを確かめる。変える所が見つかったら、変える前にこの計画に書き足す。
-- [ ] Step 12: 検査と整形の道具を入れる。— NFR5、NFR6、NFR7
+- [x] Step 12: 検査と整形の道具を入れる。— NFR5、NFR6、NFR7
   - Ruff を `datagen/pyproject.toml` の開発用の依存に足し、`uv.lock` を更新する。`[tool.ruff]` に行の長さ120。
   - `package.json` に、開発用の依存として eslint、@eslint/js、globals、prettier を版を固定して足し、`package-lock.json` を作る。scripts は `lint`、`format`、`format:check`。
   - `eslint.config.js`、`.prettierrc.json`、`.prettierignore` を作る。`.gitignore` に `node_modules/` を足す(依存を入れるのに要るので、依頼者のファイルだが直す)。
