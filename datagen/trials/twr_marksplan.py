@@ -2,6 +2,7 @@
 星(影の奥)、スート(AとSの間)、ダミーのスート、色の丸(TとSの間)の順に場所を取る。
 引数: OBJファイル、画像の出力先フォルダ、Aの方角、AからSまでの角度、SからTまでの角度、札(使わない)。
 OBJと同じフォルダに、元のトナカイ(reindeer.obj)が要る。"""
+
 import sys
 from pathlib import Path
 
@@ -9,9 +10,20 @@ import numpy as np
 import open3d as o3d
 from PIL import Image, ImageDraw
 
-obj, out, az0, dS, dT, tag = Path(sys.argv[1]), Path(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4]), float(sys.argv[5]), sys.argv[6]
+obj, out, az0, dS, dT, tag = (
+    Path(sys.argv[1]),
+    Path(sys.argv[2]),
+    float(sys.argv[3]),
+    float(sys.argv[4]),
+    float(sys.argv[5]),
+    sys.argv[6],
+)
 DIST, HEIGHT, STEP = 3.5, 1.0, 0.15
-BASE = {"A": np.array([235, 110, 110], np.uint8), "S": np.array([110, 215, 120], np.uint8), "T": np.array([90, 150, 235], np.uint8)}
+BASE = {
+    "A": np.array([235, 110, 110], np.uint8),
+    "S": np.array([110, 215, 120], np.uint8),
+    "T": np.array([90, 150, 235], np.uint8),
+}
 INK = np.array([255, 70, 200], np.uint8)
 RED = np.array([255, 255, 255], np.uint8)
 
@@ -41,7 +53,7 @@ def obj_vertices(path, name=None):
 
 _rv, _dv = obj_vertices(obj.parent / "reindeer.obj"), obj_vertices(obj, "reindeer")
 _a, _b = _rv - _rv.mean(0), _dv - _dv.mean(0)
-SC = float(np.sqrt((_b ** 2).sum() / (_a ** 2).sum()))
+SC = float(np.sqrt((_b**2).sum() / (_a**2).sum()))
 _U, _, _Vt = np.linalg.svd(_a.T @ _b)
 ROT = (_U @ np.diag([1, 1, np.sign(np.linalg.det(_U @ _Vt))]) @ _Vt).T
 SHIFT = _dv.mean(0) - _rv.mean(0) * SC @ ROT.T
@@ -74,7 +86,9 @@ def mini_scan(pos, seed, step=STEP, only_tree=False):
     is_tree = np.zeros(len(t), bool)
     is_tree[ok] = owner[hit["primitive_ids"].numpy()[ok]] == 0
     is_deer = ok & ~is_tree
-    th = tree_scene.cast_rays(o3d.core.Tensor(np.hstack([np.broadcast_to(pos, d[is_deer].shape), d[is_deer]]).astype(np.float32)))["t_hit"].numpy()
+    th = tree_scene.cast_rays(
+        o3d.core.Tensor(np.hstack([np.broadcast_to(pos, d[is_deer].shape), d[is_deer]]).astype(np.float32))
+    )["t_hit"].numpy()
     hole = pos + d[is_deer][np.isfinite(th)] * th[np.isfinite(th)][:, None]
     pts = pos + d * (np.where(ok, t, 0) + rng.normal(0, 0.002, len(t)))[:, None]
     return pts[is_tree], pts[is_deer], hole
@@ -92,7 +106,7 @@ def star(x, y, k=5, inner=0.45):
 def heart(x, y):
     y = y * 1.15 + 0.15
     x = x * 1.15
-    return (x * x + y * y - 1) ** 3 - x * x * y ** 3 < 0
+    return (x * x + y * y - 1) ** 3 - x * x * y**3 < 0
 
 
 def stem(x, y, top):
@@ -111,8 +125,12 @@ def diamond(x, y):
 
 def club(x, y):
     r = 0.42
-    return (x ** 2 + (y - 0.45) ** 2 < r * r) | ((x - 0.48) ** 2 + (y + 0.15) ** 2 < r * r) | ((x + 0.48) ** 2 + (y + 0.15) ** 2 < r * r) | stem(x, y, 0.1)
-
+    return (
+        (x**2 + (y - 0.45) ** 2 < r * r)
+        | ((x - 0.48) ** 2 + (y + 0.15) ** 2 < r * r)
+        | ((x + 0.48) ** 2 + (y + 0.15) ** 2 < r * r)
+        | stem(x, y, 0.1)
+    )
 
 
 sc = {n: mini_scan(POS[n], 31 + i) for i, n in enumerate("AST")}
@@ -125,7 +143,9 @@ CELL = 0.025
 def sees(pos, pts, tol=3e-3):
     dd = pts - pos
     dist = np.linalg.norm(dd, axis=1)
-    t = scene.cast_rays(o3d.core.Tensor(np.hstack([np.broadcast_to(pos, dd.shape), dd / dist[:, None]]).astype(np.float32)))["t_hit"].numpy()
+    t = scene.cast_rays(
+        o3d.core.Tensor(np.hstack([np.broadcast_to(pos, dd.shape), dd / dist[:, None]]).astype(np.float32))
+    )["t_hit"].numpy()
     return np.abs(t - dist) < tol
 
 
@@ -172,7 +192,9 @@ cS = np.array([coverage(tree_pts["S"], c, dA, STAR) for c in hv])
 cA = np.array([coverage(tree_pts["A"], c, dA, STAR) for c in hv])
 okst = (cS >= 0.7) & (cA <= 0.02)
 stars = greedy(hv[okst], cS[okst], 0.30)
-print(f"星{STAR * 100:.0f}cmを置ける場所(影の奥の高さ0.38〜0.80m。Sに升目の70%以上が写り、Aには写らない): {len(stars)}か所")
+print(
+    f"星{STAR * 100:.0f}cmを置ける場所(影の奥の高さ0.38〜0.80m。Sに升目の70%以上が写り、Aには写らない): {len(stars)}か所"
+)
 star_c = stars[:1]
 # 2) スート(AとSの両方に、升目の75%以上が写る場所。星から30cm以上)
 cand = tree_pts["A"][rng.choice(len(tree_pts["A"]), 2500, replace=False)]
@@ -182,19 +204,33 @@ covS = np.array([coverage(tree_pts["S"], c, dAS, SUIT) for c in cand])
 ok = (covA >= 0.75) & (covS >= 0.75) & np.array([all(np.linalg.norm(c - o) >= 0.30 for o in star_c) for c in cand])
 suits = greedy(cand[ok], np.minimum(covA, covS)[ok], 0.36)
 side = np.cross(dA, up)
-print(f"スート{SUIT * 100:.0f}cmを置ける場所(AとSの両方に升目の75%以上): 互いに36cm離して {len(suits)}か所 " + " ".join(f"(高さ{c[1]:.2f}, 左右{(c - axis) @ side:+.2f})" for c in suits))
+print(
+    f"スート{SUIT * 100:.0f}cmを置ける場所(AとSの両方に升目の75%以上): 互いに36cm離して {len(suits)}か所 "
+    + " ".join(f"(高さ{c[1]:.2f}, 左右{(c - axis) @ side:+.2f})" for c in suits)
+)
 
 
 def tri_angle(a, b, c):
     def ang(p, q, r):
         v1, v2 = q - p, r - p
         return np.degrees(np.arccos(np.clip(v1 @ v2 / np.linalg.norm(v1) / np.linalg.norm(v2), -1, 1)))
+
     return min(ang(a, b, c), ang(b, a, c), ang(c, a, b))
 
 
-best = max(((tri_angle(suits[i], suits[j], suits[k]), (i, j, k)) for i in range(len(suits)) for j in range(i + 1, len(suits)) for k in range(j + 1, len(suits))), default=(0, None))
+best = max(
+    (
+        (tri_angle(suits[i], suits[j], suits[k]), (i, j, k))
+        for i in range(len(suits))
+        for j in range(i + 1, len(suits))
+        for k in range(j + 1, len(suits))
+    ),
+    default=(0, None),
+)
 print(f"  3つ選んだときの三角形の最小の角(大きいほどよい。20°以上が条件): {best[0]:.0f}°")
 real = [suits[i] for i in best[1]] if best[1] else suits[:3]
+
+
 # 3) ダミーのスート: Aに写らない面(SやTの側)と、Aにしか写らない面
 def exclusive(name, others, d):
     c0 = tree_pts[name][rng.choice(len(tree_pts[name]), 2500, replace=False)]
@@ -202,6 +238,8 @@ def exclusive(name, others, d):
     b = np.max([[coverage(tree_pts[o], c, d, SUIT) for c in c0] for o in others], axis=0)
     m = (a >= 0.75) & (b <= 0.05)
     return greedy(c0[m], a[m], 0.36, list(suits) + list(star_c))
+
+
 dumT = exclusive("T", ["A"], dT)
 dumA = exclusive("A", ["S", "T"], dA)
 print(f"ダミーのスート{SUIT * 100:.0f}cm: Tに写りAに写らない場所 {len(dumT)}か所、Aにしか写らない場所 {len(dumA)}か所")
@@ -214,7 +252,9 @@ taken = list(suits) + list(star_c) + list(dumT[:2])
 far = np.array([all(np.linalg.norm(c - o) >= 0.22 for o in taken) for c in cand2])
 okd = (cntS >= 12) & (cntT >= 12) & far
 discs = greedy(cand2[okd], np.minimum(cntS, cntT)[okd].astype(float), 0.34)
-print(f"色の丸(半径{DISC_R * 100:.0f}cm、TとSの両方に12点以上。スートの候補・星・ダミー2つを置いたあとで): 互いに34cm離して {len(discs)}か所")
+print(
+    f"色の丸(半径{DISC_R * 100:.0f}cm、TとSの両方に12点以上。スートの候補・星・ダミー2つを置いたあとで): 互いに34cm離して {len(discs)}か所"
+)
 
 marks = []
 fns = [spade, heart, diamond, club]
@@ -231,7 +271,11 @@ DCOL = [[255, 255, 255], [40, 40, 40], [255, 140, 30], [150, 60, 255], [0, 230, 
 disc_fn = lambda x, y: x * x + y * y < 1
 for i, c in enumerate(discs[:6]):
     marks.append((c, dTS, DISC_R * 2, disc_fn, np.array(DCOL[i], np.uint8)))
-BASEC = {"A": np.array([235, 110, 110], np.uint8), "S": np.array([110, 200, 120], np.uint8), "T": np.array([90, 150, 235], np.uint8)}
+BASEC = {
+    "A": np.array([235, 110, 110], np.uint8),
+    "S": np.array([110, 200, 120], np.uint8),
+    "T": np.array([90, 150, 235], np.uint8),
+}
 
 
 def painted(n):
@@ -241,7 +285,11 @@ def painted(n):
         u = np.cross(d, up)
         u /= np.linalg.norm(u)
         q = p - c
-        m = (np.abs(q @ d) < 0.12) & (np.linalg.norm(q, axis=1) < size * 0.8) & fn((q @ u) / (size / 2), q[:, 1] / (size / 2))
+        m = (
+            (np.abs(q @ d) < 0.12)
+            & (np.linalg.norm(q, axis=1) < size * 0.8)
+            & fn((q @ u) / (size / 2), q[:, 1] / (size / 2))
+        )
         col[m] = ink
     return p, col
 
@@ -273,8 +321,13 @@ def render(points, colors, eye, look, fov=38.0, px=2):
 look = np.array([axis[0], 1.05, axis[2]])
 P = {n: painted(n) for n in "AST"}
 cat = lambda names: (np.concatenate([P[n][0] for n in names]), np.concatenate([P[n][1] for n in names]))
-panels = [render(*P["A"], POS["A"].copy(), look.copy()), render(*P["S"], POS["S"].copy(), look.copy()), render(*P["T"], POS["T"].copy(), look.copy()),
-          render(*cat("ST"), at((AZ["S"] + AZ["T"]) / 2), look.copy()), render(*cat("AST"), at((AZ["A"] + AZ["S"]) / 2), look.copy())]
+panels = [
+    render(*P["A"], POS["A"].copy(), look.copy()),
+    render(*P["S"], POS["S"].copy(), look.copy()),
+    render(*P["T"], POS["T"].copy(), look.copy()),
+    render(*cat("ST"), at((AZ["S"] + AZ["T"]) / 2), look.copy()),
+    render(*cat("AST"), at((AZ["A"] + AZ["S"]) / 2), look.copy()),
+]
 img = Image.fromarray(np.hstack(panels))
 draw = ImageDraw.Draw(img)
 for i, h in enumerate(["A alone", "S alone", "T alone", "S+T from between them", "A+S+T from between A and S"]):

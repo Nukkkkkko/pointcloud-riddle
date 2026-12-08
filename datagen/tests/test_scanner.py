@@ -167,9 +167,7 @@ def test_scan_rejects_invalid_jitter_and_color_arguments(options, message):
 
 
 def test_jitter_equal_to_the_step_is_allowed():
-    result = run_scan(
-        box_target(), pose((0.0, 0.5, 3.0)), jitter_deg=1.0, jitter_rng=np.random.default_rng(0)
-    )
+    result = run_scan(box_target(), pose((0.0, 0.5, 3.0)), jitter_deg=1.0, jitter_rng=np.random.default_rng(0))
     assert len(result.points) > 100
 
 
@@ -217,9 +215,7 @@ def test_split_by_objects_edge_cases():
 
 def test_base_color_paints_every_point_and_overrides_the_texture():
     # FR6: ベース色を指定すると、全部の点がその色。指定しなければテクスチャの色。
-    painted = run_scan(
-        box_target(texture=solid_texture((200, 40, 10))), pose((0.0, 0.5, 3.0)), base_color=(10, 20, 30)
-    )
+    painted = run_scan(box_target(texture=solid_texture((200, 40, 10))), pose((0.0, 0.5, 3.0)), base_color=(10, 20, 30))
     assert np.all(painted.colors == [10, 20, 30])
     assert painted.colors.dtype == np.uint8
     textured = run_scan(box_target(texture=solid_texture((200, 40, 10))), pose((0.0, 0.5, 3.0)))

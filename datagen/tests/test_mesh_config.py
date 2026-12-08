@@ -212,10 +212,7 @@ def test_load_config_reports_missing_and_broken_files(tmp_path):
 # ---- 物の名前の読み込みと、基準の物の中心(FR2.1、FR2.2) ----
 
 HOLIDAY_OBJ = Path(__file__).resolve().parents[1] / "assets" / "holiday" / "tree_with_reindeer.obj"
-TWO_OBJECTS = (
-    "o tree\nv 0 0 0\nv 2 0 0\nv 0 0 2\nf 1 2 3\n"
-    "o deer\nv 4 1 0\nv 6 1 0\nv 4 1 2\nf 4 5 6\n"
-)
+TWO_OBJECTS = "o tree\nv 0 0 0\nv 2 0 0\nv 0 0 2\nf 1 2 3\no deer\nv 4 1 0\nv 6 1 0\nv 4 1 2\nf 4 5 6\n"
 
 
 def write_obj(tmp_path, text, name="m.obj"):

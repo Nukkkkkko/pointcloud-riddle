@@ -37,9 +37,7 @@ class Target:
         if self.triangle_objects is None:
             self.triangle_objects = np.zeros(count, dtype=np.int64)
         elif len(self.triangle_objects) != count:
-            raise MeshError(
-                f"物の番号の数({len(self.triangle_objects)})が三角形の数({count})と合いません"
-            )
+            raise MeshError(f"物の番号の数({len(self.triangle_objects)})が三角形の数({count})と合いません")
 
     def object_ids(self, names: Iterable[str], where: str = "object") -> list[int]:
         """物の名前を番号にする。モデルにない名前は MeshError。"""

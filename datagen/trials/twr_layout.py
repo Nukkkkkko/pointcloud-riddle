@@ -1,6 +1,7 @@
 """正面A・隣S・その先Tの3台で撮る置き方を調べる。影、影の奥の星、AとSの間のスートを描く。
 引数: OBJファイル、画像の出力先フォルダ、Aの方角、AからSまでの角度、SからTまでの角度、札。
 OBJと同じフォルダに、元のトナカイ(reindeer.obj)が要る。"""
+
 import sys
 from pathlib import Path
 
@@ -8,9 +9,20 @@ import numpy as np
 import open3d as o3d
 from PIL import Image, ImageDraw
 
-obj, out, az0, dS, dT, tag = Path(sys.argv[1]), Path(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4]), float(sys.argv[5]), sys.argv[6]
+obj, out, az0, dS, dT, tag = (
+    Path(sys.argv[1]),
+    Path(sys.argv[2]),
+    float(sys.argv[3]),
+    float(sys.argv[4]),
+    float(sys.argv[5]),
+    sys.argv[6],
+)
 DIST, HEIGHT, STEP = 3.5, 1.0, 0.15
-BASE = {"A": np.array([235, 110, 110], np.uint8), "S": np.array([110, 215, 120], np.uint8), "T": np.array([90, 150, 235], np.uint8)}
+BASE = {
+    "A": np.array([235, 110, 110], np.uint8),
+    "S": np.array([110, 215, 120], np.uint8),
+    "T": np.array([90, 150, 235], np.uint8),
+}
 INK = np.array([255, 70, 200], np.uint8)
 RED = np.array([255, 255, 255], np.uint8)
 
@@ -40,7 +52,7 @@ def obj_vertices(path, name=None):
 
 _rv, _dv = obj_vertices(obj.parent / "reindeer.obj"), obj_vertices(obj, "reindeer")
 _a, _b = _rv - _rv.mean(0), _dv - _dv.mean(0)
-SC = float(np.sqrt((_b ** 2).sum() / (_a ** 2).sum()))
+SC = float(np.sqrt((_b**2).sum() / (_a**2).sum()))
 _U, _, _Vt = np.linalg.svd(_a.T @ _b)
 ROT = (_U @ np.diag([1, 1, np.sign(np.linalg.det(_U @ _Vt))]) @ _Vt).T
 SHIFT = _dv.mean(0) - _rv.mean(0) * SC @ ROT.T
@@ -73,7 +85,9 @@ def mini_scan(pos, seed, step=STEP, only_tree=False):
     is_tree = np.zeros(len(t), bool)
     is_tree[ok] = owner[hit["primitive_ids"].numpy()[ok]] == 0
     is_deer = ok & ~is_tree
-    th = tree_scene.cast_rays(o3d.core.Tensor(np.hstack([np.broadcast_to(pos, d[is_deer].shape), d[is_deer]]).astype(np.float32)))["t_hit"].numpy()
+    th = tree_scene.cast_rays(
+        o3d.core.Tensor(np.hstack([np.broadcast_to(pos, d[is_deer].shape), d[is_deer]]).astype(np.float32))
+    )["t_hit"].numpy()
     hole = pos + d[is_deer][np.isfinite(th)] * th[np.isfinite(th)][:, None]
     pts = pos + d * (np.where(ok, t, 0) + rng.normal(0, 0.002, len(t)))[:, None]
     return pts[is_tree], pts[is_deer], hole
@@ -82,7 +96,9 @@ def mini_scan(pos, seed, step=STEP, only_tree=False):
 def sees(pos, pts):
     dd = pts - pos
     dist = np.linalg.norm(dd, axis=1)
-    t = scene.cast_rays(o3d.core.Tensor(np.hstack([np.broadcast_to(pos, dd.shape), dd / dist[:, None]]).astype(np.float32)))["t_hit"].numpy()
+    t = scene.cast_rays(
+        o3d.core.Tensor(np.hstack([np.broadcast_to(pos, dd.shape), dd / dist[:, None]]).astype(np.float32))
+    )["t_hit"].numpy()
     return t > dist - 2e-3
 
 
@@ -93,7 +109,9 @@ for n in "AST":
     alone = mini_scan(POS[n], 31, only_tree=True)
     deer = sc[n][1]
     nose = int((np.linalg.norm(deer - nose_center, axis=1) < 0.06 * SC + 0.01).sum())
-    print(f"  {n}: ツリー {len(tree_pts[n]):,}点(単体の{len(tree_pts[n]) / alone:.0%})、トナカイ {len(deer):,}点、うち鼻のあたり {nose}点、影の奥の点 {len(sc[n][2]):,}")
+    print(
+        f"  {n}: ツリー {len(tree_pts[n]):,}点(単体の{len(tree_pts[n]) / alone:.0%})、トナカイ {len(deer):,}点、うち鼻のあたり {nose}点、影の奥の点 {len(sc[n][2]):,}"
+    )
 holeA = sc["A"][2]
 for n in "ST":
     print(f"  Aの影の奥を{n}が撮っている割合: {sees(POS[n], holeA).mean():.0%}")
@@ -127,14 +145,29 @@ look = np.array([axis[0], 1.0, axis[2]])
 
 
 def cloud(names):
-    return np.concatenate([tree_pts[n] for n in names]), np.concatenate([np.broadcast_to(BASE[n], (len(tree_pts[n]), 3)) for n in names])
+    return np.concatenate([tree_pts[n] for n in names]), np.concatenate(
+        [np.broadcast_to(BASE[n], (len(tree_pts[n]), 3)) for n in names]
+    )
 
 
 panels = [render(*cloud(n), POS[n].copy(), look.copy()) for n in "AST"]
-panels += [render(*cloud("ST"), POS["A"].copy(), look.copy()), render(*cloud("AST"), POS["A"].copy(), look.copy()), render(*cloud("AST"), at(az0 + 180, 1.2), look.copy())]
+panels += [
+    render(*cloud("ST"), POS["A"].copy(), look.copy()),
+    render(*cloud("AST"), POS["A"].copy(), look.copy()),
+    render(*cloud("AST"), at(az0 + 180, 1.2), look.copy()),
+]
 img = Image.fromarray(np.hstack(panels))
 draw = ImageDraw.Draw(img)
-for i, h in enumerate(["A from its scanner", "S from its scanner", "T from its scanner", "S+T seen from A's side", "A+S+T seen from A's side", "A+S+T seen from behind"]):
+for i, h in enumerate(
+    [
+        "A from its scanner",
+        "S from its scanner",
+        "T from its scanner",
+        "S+T seen from A's side",
+        "A+S+T seen from A's side",
+        "A+S+T seen from behind",
+    ]
+):
     draw.text((i * SIZE[0] + 6, 4), h, fill=(255, 220, 0))
 img.save(out / f"layout_{tag}_overview.png")
 print(out / f"layout_{tag}_overview.png")
@@ -157,7 +190,7 @@ def star(x, y, k=5, inner=0.45):
 def heart(x, y):
     y = y * 1.15 + 0.15
     x = x * 1.15
-    return (x * x + y * y - 1) ** 3 - x * x * y ** 3 < 0
+    return (x * x + y * y - 1) ** 3 - x * x * y**3 < 0
 
 
 def stem(x, y, top):
@@ -176,7 +209,12 @@ def diamond(x, y):
 
 def club(x, y):
     r = 0.42
-    return (x ** 2 + (y - 0.45) ** 2 < r * r) | ((x - 0.48) ** 2 + (y + 0.15) ** 2 < r * r) | ((x + 0.48) ** 2 + (y + 0.15) ** 2 < r * r) | stem(x, y, 0.1)
+    return (
+        (x**2 + (y - 0.45) ** 2 < r * r)
+        | ((x - 0.48) ** 2 + (y + 0.15) ** 2 < r * r)
+        | ((x + 0.48) ** 2 + (y + 0.15) ** 2 < r * r)
+        | stem(x, y, 0.1)
+    )
 
 
 def tile(names, c, d, size, fn, view_dir):
@@ -231,7 +269,9 @@ for names in ("S", "A"):
     rows.append(np.hstack(row))
 img = Image.fromarray(np.vstack(rows))
 draw = ImageDraw.Draw(img)
-draw.text((4, 2), "S only: star behind A's shadow, 20 cm x3 places, 25 cm x3 places (seen from A)", fill=(255, 255, 255))
+draw.text(
+    (4, 2), "S only: star behind A's shadow, 20 cm x3 places, 25 cm x3 places (seen from A)", fill=(255, 255, 255)
+)
 draw.text((4, TILE + 2), "A only: the star must not show", fill=(255, 255, 255))
 img.save(out / f"layout_{tag}_star.png")
 print(out / f"layout_{tag}_star.png")

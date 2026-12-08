@@ -152,7 +152,9 @@ def parse_config(data: dict, base_dir: Path) -> Config:
         raise ConfigError(f"scan.noise_sigma_m: 0以上である必要があります(値: {noise})")
     jitter = _number(scan, "jitter_deg", "scan", default=step / 2)
     if not 0 <= jitter <= step:
-        raise ConfigError(f"scan.jitter_deg: 0以上、刻み(scan.angular_step_deg = {step})以下である必要があります(値: {jitter})")
+        raise ConfigError(
+            f"scan.jitter_deg: 0以上、刻み(scan.angular_step_deg = {step})以下である必要があります(値: {jitter})"
+        )
 
     parsed_scanners = tuple(_parse_scanner(i, t) for i, t in enumerate(scanners))
     seen: dict[str, int] = {}

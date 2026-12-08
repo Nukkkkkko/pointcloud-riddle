@@ -154,7 +154,12 @@ def test_reindeer_files_are_beside_the_ground_truth_and_not_in_the_viewer_output
         "reindeer_Red.bin",
         "reindeer_manifest.json",
     ]
-    assert sorted(p.name for p in site.iterdir()) == ["manifest.json", "scan_Blue.bin", "scan_Green.bin", "scan_Red.bin"]
+    assert sorted(p.name for p in site.iterdir()) == [
+        "manifest.json",
+        "scan_Blue.bin",
+        "scan_Green.bin",
+        "scan_Red.bin",
+    ]
     assert list(reindeer) == ["Red", "Green", "Blue"]
 
 
@@ -170,7 +175,14 @@ def test_same_config_gives_identical_bytes(built, tmp_path):
     # NFR2: 同じ設定で2回作ると、書き出したバイトが一致する。
     site, out = built
     code = main(
-        ["--config", str(DEFAULT_CONFIG), "--out", str(tmp_path / "site"), "--ground-truth", str(tmp_path / "out" / "ground_truth.json")]
+        [
+            "--config",
+            str(DEFAULT_CONFIG),
+            "--out",
+            str(tmp_path / "site"),
+            "--ground-truth",
+            str(tmp_path / "out" / "ground_truth.json"),
+        ]
     )
     assert code == 0
     for first, second in ((site, tmp_path / "site"), (out, tmp_path / "out")):
@@ -182,7 +194,16 @@ def test_same_config_gives_identical_bytes(built, tmp_path):
 
 def test_cli_prints_counts_and_dropped_counts(tmp_path, capsys):
     # FR9: ログに、スキャンごとの点数と外した点数が出る。
-    code = main(["--config", str(DEFAULT_CONFIG), "--out", str(tmp_path / "s"), "--ground-truth", str(tmp_path / "o" / "g.json")])
+    code = main(
+        [
+            "--config",
+            str(DEFAULT_CONFIG),
+            "--out",
+            str(tmp_path / "s"),
+            "--ground-truth",
+            str(tmp_path / "o" / "g.json"),
+        ]
+    )
     printed = capsys.readouterr().out
     assert code == 0
     assert "スキャン Red" in printed and "合計" in printed and "外した点" in printed
@@ -215,7 +236,9 @@ def test_cli_reports_config_errors_without_traceback(tmp_path, capsys, toml_text
 
 def test_cli_reports_a_model_error_with_the_offending_item(tmp_path, capsys):
     # 基準の名前がモデルにないときは、どの項目かを示して止まる。
-    text = DEFAULT_CONFIG.read_text(encoding="utf-8").replace('mesh = "assets/', f'mesh = "{DEFAULT_CONFIG.parent.as_posix()}/assets/')
+    text = DEFAULT_CONFIG.read_text(encoding="utf-8").replace(
+        'mesh = "assets/', f'mesh = "{DEFAULT_CONFIG.parent.as_posix()}/assets/'
+    )
     config_path = tmp_path / "bad_anchor.toml"
     config_path.write_text(text.replace('anchor = "tree-decorated-snow"', 'anchor = "forest"'), encoding="utf-8")
     code = main(["--config", str(config_path), "--out", str(tmp_path / "data")])

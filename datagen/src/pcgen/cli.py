@@ -42,7 +42,9 @@ def generate(config: Config) -> tuple[list[ScanResult], list[ScanResult], list[M
     外した物の点は捨てずに、スキャンごとに返す。印は設定に [marker] があるときだけ置く。
     乱数は、種から4つに分ける(0: 向き、1: ノイズ、2: 印、3: 揺らし)。
     """
-    _, noise_rng, marker_rng, jitter_rng = (np.random.default_rng(s) for s in np.random.SeedSequence(config.seed).spawn(4))
+    _, noise_rng, marker_rng, jitter_rng = (
+        np.random.default_rng(s) for s in np.random.SeedSequence(config.seed).spawn(4)
+    )
     target = load_target(config.mesh_path, config.texture_path, config.length_m, config.anchor, config.exclude)
     excluded_ids = target.object_ids(config.exclude, "object.exclude")
     scene = build_scene(target)
