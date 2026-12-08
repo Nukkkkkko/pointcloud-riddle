@@ -95,7 +95,7 @@
 - [x] Step 13: 文書を直す。— NFR5、NFR9、FR13
   - `README.md`:既定の設定がツリーとトナカイ・3スキャンになったこと、4つの確認のコマンド、トナカイのファイルの置き場所。
   - 確かめるための画像を描くスクリプト `datagen/trials/it1_views.py` を作る。生成したデータと正解ファイルを読み、仮に決めたことの R-05 の4つの視点で PNG を `datagen/out/views/` に描く。
-- [ ] Step 14: 全部のテストと4つの確認を走らせ、結果を code-summary.md に書く。traceability.json を作る。— NFR4、NFR5
+- [x] Step 14: 全部のテストと4つの確認を走らせ、結果を code-summary.md に書く。traceability.json を作る。— NFR4、NFR5
 
 ## Assumptions
 

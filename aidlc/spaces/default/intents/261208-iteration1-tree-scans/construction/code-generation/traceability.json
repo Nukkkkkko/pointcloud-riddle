@@ -1,0 +1,42 @@
+{
+  "stage": "code-generation",
+  "upstream_ids": [
+    "FR1.1", "FR1.2", "FR1.3", "FR1.4", "FR1.5", "FR1.6",
+    "FR2.1", "FR2.2",
+    "FR3", "FR4", "FR5", "FR6", "FR7", "FR8", "FR9", "FR10", "FR11", "FR12", "FR13",
+    "NFR1", "NFR2", "NFR3", "NFR4", "NFR5", "NFR6", "NFR7", "NFR8", "NFR9"
+  ],
+  "coverage": [
+    { "id": "FR1.1", "status": "OK", "target": "datagen/config.toml" },
+    { "id": "FR1.2", "status": "OK", "target": "datagen/src/pcgen/config.py" },
+    { "id": "FR1.3", "status": "OK", "target": "datagen/src/pcgen/config.py" },
+    { "id": "FR1.4", "status": "OK", "target": "datagen/config.toml" },
+    { "id": "FR1.5", "status": "OK", "target": "datagen/src/pcgen/config.py" },
+    { "id": "FR1.6", "status": "OK", "target": "datagen/config.toml" },
+    { "id": "FR2.1", "status": "OK", "target": "datagen/src/pcgen/mesh.py" },
+    { "id": "FR2.2", "status": "OK", "target": "datagen/src/pcgen/mesh.py" },
+    { "id": "FR3", "status": "OK", "target": "datagen/src/pcgen/scanner.py" },
+    { "id": "FR4", "status": "OK", "target": "datagen/src/pcgen/scanner.py" },
+    { "id": "FR5", "status": "OK", "target": "datagen/src/pcgen/scanner.py" },
+    { "id": "FR6", "status": "OK", "target": "datagen/src/pcgen/scanner.py" },
+    { "id": "FR7", "status": "OK", "target": "datagen/src/pcgen/scanner.py" },
+    { "id": "FR8", "status": "OK", "target": "datagen/src/pcgen/cli.py" },
+    { "id": "FR9", "status": "OK", "target": "datagen/src/pcgen/export.py" },
+    { "id": "FR10", "status": "OK", "target": "datagen/src/pcgen/export.py" },
+    { "id": "FR11", "status": "OK", "target": "datagen/src/pcgen/export.py" },
+    { "id": "FR12", "status": "Deferred", "target": "ビューアのコードは変えていない(名前は manifest.json から出る)。手元のビューアで3つのスキャンが一覧に出て表示できることの確認は、依頼者がビルドとテストの段階で行う" },
+    { "id": "FR13", "status": "OK", "target": "datagen/trials/it1_views.py" },
+    { "id": "NFR1", "status": "OK", "target": "datagen/tests/test_markers_export.py" },
+    { "id": "NFR2", "status": "OK", "target": "datagen/tests/test_markers_export.py" },
+    { "id": "NFR3", "status": "OK", "target": ".gitignore" },
+    { "id": "NFR4", "status": "OK", "target": "datagen/tests/test_scanner.py" },
+    { "id": "NFR5", "status": "OK", "target": "datagen/pyproject.toml" },
+    { "id": "NFR6", "status": "OK", "target": ".github/workflows/pages.yml" },
+    { "id": "NFR7", "status": "OK", "target": "package-lock.json" },
+    { "id": "NFR8", "status": "OK", "target": "datagen/src/pcgen/config.py" },
+    { "id": "NFR9", "status": "OK", "target": "datagen/config.toml" }
+  ],
+  "reverse": [
+    { "id": "reindeer_manifest.json", "status": "N/A", "target": "FR10 が「スキャンの書き出しと同じ形」と書くだけで、点数の持ち方を決めていなかったため足した(計画の Assumptions、指摘 R-06)。書き出しは datagen/src/pcgen/export.py の write_excluded" }
+  ]
+}
