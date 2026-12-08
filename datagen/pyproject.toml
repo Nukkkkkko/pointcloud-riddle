@@ -12,6 +12,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest",
+    "ruff>=0.17.6",
 ]
 
 [project.scripts]
@@ -23,6 +24,10 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/pcgen"]
+
+[tool.ruff]
+# 検査と整形の対象は datagen/ の全体(src、tests、trials)。行の長さはいまのコードに合わせる。
+line-length = 120
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
