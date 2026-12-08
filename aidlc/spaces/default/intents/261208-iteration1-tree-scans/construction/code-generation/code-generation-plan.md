@@ -49,7 +49,7 @@
 - [x] Step 5: 読み込みのテストを書いて走らせる(`datagen/tests/test_mesh_config.py`)。— FR2.1、FR2.2
   - 本物のツリーのモデルで、物の名前が `tree-decorated-snow` と `reindeer` の2つ、三角形がツリー762・トナカイ870に分かれ、ツリーの水平の中心が原点(1mm以内)、底面が0。
   - ない名前、全部を外す指定、三角形の数が合わない OBJ(一時フォルダに作る)で止まる。
-- [ ] Step 6: スキャンを直す(`datagen/src/pcgen/scanner.py`)。— FR3、FR4、FR5、FR6、FR7
+- [x] Step 6: スキャンを直す(`datagen/src/pcgen/scanner.py`)。— FR3、FR4、FR5、FR6、FR7
   - `scan()` に揺らす量と乱数を渡せるようにし、レイごとに水平と垂直の角度へ ±揺らす量の一様な乱数を足す(0なら、いまと同じ方向)。
   - `ScanResult` に、点ごとの物の番号(`object_ids`)を足す(当たった三角形の番号から引く)。
   - 色は、スキャナに色があればその色、なければテクスチャの色。

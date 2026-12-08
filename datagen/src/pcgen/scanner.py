@@ -4,10 +4,13 @@
 各スキャンの点は「スキャナの位置が原点、yaw_deg だけ回った座標(スキャナ座標)」で持つ。
 スキャナ座標から共通の座標への変換は  共通 = 回転 @ スキャナ座標 + 移動  (移動 = スキャナの位置)。
 点の並びは、レイを飛ばした順(仰角の低い段から、段の中は方位角の順)のまま。
+レイの方向は、格子の角度に、水平と垂直それぞれ ±jitter_deg の一様な乱数を足してずらす(0ならずらさない)。
+点ごとに、当たった物の番号(object_ids)を持つ。外す物の点は split_by_objects で分けて返す。
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 import numpy as np
@@ -43,10 +46,33 @@ class ScanResult:
     intensity: np.ndarray  # (N,) uint8
     exact_world: np.ndarray  # (N, 3) float64 ノイズなしの共通座標(印の配置に使う)
     normals_world: np.ndarray  # (N, 3) float64 当たった面の法線(共通座標)
+    object_ids: np.ndarray  # (N,) 点が当たった物の番号(Target.object_names の番号)
 
     def to_world(self) -> np.ndarray:
         """正解の変換で共通座標に直した点 (N, 3)。"""
         return self.points @ self.pose.rotation.T + self.pose.position
+
+    def select(self, mask: np.ndarray) -> ScanResult:
+        """mask が真の点だけを集めた ScanResult(元の並びのまま)。"""
+        return ScanResult(
+            name=self.name,
+            pose=self.pose,
+            points=self.points[mask],
+            colors=self.colors[mask],
+            intensity=self.intensity[mask],
+            exact_world=self.exact_world[mask],
+            normals_world=self.normals_world[mask],
+            object_ids=self.object_ids[mask],
+        )
+
+
+def split_by_objects(result: ScanResult, excluded_ids: Iterable[int]) -> tuple[ScanResult, ScanResult]:
+    """スキャンの点を、外す物(excluded_ids)の点とそれ以外に分ける。(残す点, 外した点)の順で返す。
+
+    外した点も捨てずに返す(0点のこともある)。
+    """
+    mask = np.isin(result.object_ids, list(excluded_ids))
+    return result.select(~mask), result.select(mask)
 
 
 def yaw_matrix(yaw_deg: float) -> np.ndarray:
@@ -60,27 +86,33 @@ def build_scene(target: Target) -> o3d.t.geometry.RaycastingScene:
     return scene
 
 
-def _direction_rows(step_deg: float):
-    """仰角の段ごとに (段の方向ベクトル (M,3)) を順に返す。極は含めない。"""
+def _angle_rows(step_deg: float):
+    """仰角の段ごとに (方位角 (M,), 仰角 (M,)) をラジアンで順に返す。極は含めない。"""
     n_elevation = max(1, round(180.0 / step_deg))
     n_azimuth = max(1, round(360.0 / step_deg))
     azimuth = np.radians(np.arange(n_azimuth) * (360.0 / n_azimuth))
     for k in range(n_elevation):
         elevation = np.radians(-90.0 + (k + 0.5) * (180.0 / n_elevation))
-        ce, se = np.cos(elevation), np.sin(elevation)
-        yield np.stack([ce * np.cos(azimuth), np.full_like(azimuth, se), ce * np.sin(azimuth)], axis=1)
+        yield azimuth, np.full_like(azimuth, elevation)
 
 
-def _chunks(step_deg: float):
+def _angle_chunks(step_deg: float):
+    """MAX_RAYS_PER_CHUNK 本ごとに、(方位角, 仰角) の配列の組を返す。"""
     rows_per_chunk = max(1, MAX_RAYS_PER_CHUNK // max(1, round(360.0 / step_deg)))
-    batch: list[np.ndarray] = []
-    for row in _direction_rows(step_deg):
+    batch: list[tuple[np.ndarray, np.ndarray]] = []
+    for row in _angle_rows(step_deg):
         batch.append(row)
         if len(batch) == rows_per_chunk:
-            yield np.concatenate(batch)
+            yield np.concatenate([a for a, _ in batch]), np.concatenate([e for _, e in batch])
             batch = []
     if batch:
-        yield np.concatenate(batch)
+        yield np.concatenate([a for a, _ in batch]), np.concatenate([e for _, e in batch])
+
+
+def _directions(azimuth: np.ndarray, elevation: np.ndarray) -> np.ndarray:
+    """方位角と仰角(ラジアン)から、スキャナ座標の方向ベクトル (M, 3) を作る。"""
+    ce = np.cos(elevation)
+    return np.stack([ce * np.cos(azimuth), np.sin(elevation), ce * np.sin(azimuth)], axis=1)
 
 
 def _texture_colors(target: Target, primitive_ids: np.ndarray, barycentric: np.ndarray) -> np.ndarray:
@@ -106,15 +138,39 @@ def scan(
     step_deg: float,
     noise_sigma_m: float,
     rng: np.random.Generator,
+    jitter_deg: float = 0.0,
+    jitter_rng: np.random.Generator | None = None,
+    base_color: tuple[int, int, int] | None = None,
 ) -> ScanResult:
-    """1台のスキャナで全方位をスキャンする。"""
+    """1台のスキャナで全方位をスキャンする。
+
+    jitter_deg が0より大きいときは、レイごとに水平・垂直の角度へ ±jitter_deg の一様な乱数
+    (jitter_rng から)を足す。base_color があれば全部の点をその色にし、なければテクスチャの色にする。
+    """
     if step_deg <= 0:
         raise ValueError(f"step_deg は0より大きい必要があります(値: {step_deg})")
     if noise_sigma_m < 0:
         raise ValueError(f"noise_sigma_m は0以上である必要があります(値: {noise_sigma_m})")
+    if not 0 <= jitter_deg <= step_deg:
+        raise ValueError(f"jitter_deg は0以上、step_deg({step_deg})以下である必要があります(値: {jitter_deg})")
+    if jitter_deg > 0 and jitter_rng is None:
+        raise ValueError("jitter_deg が0より大きいときは、jitter_rng が必要です")
+    if base_color is None and target.texture is None:
+        raise ValueError("base_color もテクスチャもないので、点の色を決められません")
+    if base_color is not None and (len(base_color) != 3 or not all(0 <= c <= 255 for c in base_color)):
+        raise ValueError(f"base_color は0〜255の3つの整数である必要があります(値: {base_color})")
     rotation = pose.rotation
-    parts: dict[str, list[np.ndarray]] = {k: [] for k in ("points", "colors", "intensity", "world", "normals")}
-    for local_dirs in _chunks(step_deg):
+    jitter_rad = np.radians(jitter_deg)
+    parts: dict[str, list[np.ndarray]] = {
+        k: [] for k in ("points", "colors", "intensity", "world", "normals", "objects")
+    }
+    for azimuth, elevation in _angle_chunks(step_deg):
+        if jitter_deg > 0:
+            azimuth = azimuth + jitter_rng.uniform(-jitter_rad, jitter_rad, size=azimuth.shape)
+            elevation = np.clip(
+                elevation + jitter_rng.uniform(-jitter_rad, jitter_rad, size=elevation.shape), -np.pi / 2, np.pi / 2
+            )
+        local_dirs = _directions(azimuth, elevation)
         world_dirs = local_dirs @ rotation.T
         origins = np.broadcast_to(pose.position, world_dirs.shape)
         rays = o3d.core.Tensor(np.hstack([origins, world_dirs]).astype(np.float32))
@@ -129,9 +185,12 @@ def scan(
         cos_incidence = np.abs(np.einsum("ij,ij->i", normals, world_dirs[mask]))
         noisy_t = t + rng.normal(0.0, noise_sigma_m, size=t.shape) if noise_sigma_m > 0 else t
         parts["points"].append(local_dirs[mask] * noisy_t[:, None])
-        parts["colors"].append(
-            _texture_colors(target, hit["primitive_ids"].numpy()[mask], hit["primitive_uvs"].numpy()[mask])
-        )
+        primitive_ids = hit["primitive_ids"].numpy()[mask]
+        if base_color is not None:
+            parts["colors"].append(np.broadcast_to(np.array(base_color, dtype=np.uint8), (len(t), 3)).copy())
+        else:
+            parts["colors"].append(_texture_colors(target, primitive_ids, hit["primitive_uvs"].numpy()[mask]))
+        parts["objects"].append(target.triangle_objects[primitive_ids])
         parts["intensity"].append(_intensity(cos_incidence, t))
         parts["world"].append(pose.position + world_dirs[mask] * t[:, None])
         parts["normals"].append(normals)
@@ -145,4 +204,5 @@ def scan(
         intensity=np.concatenate(parts["intensity"]),
         exact_world=np.concatenate(parts["world"]),
         normals_world=np.concatenate(parts["normals"]),
+        object_ids=np.concatenate(parts["objects"]),
     )
