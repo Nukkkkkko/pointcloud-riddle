@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
-import { identityTransform } from '../../site/js/align.js';
+import { applyTransform, identityTransform } from '../../site/js/align.js';
 import { StageFlow } from '../../site/js/stages.js';
+import { assertClose } from './helpers.js';
 
 const NAMES = ['Blue', 'Green', 'Red'];
 const STAGE = {
@@ -21,74 +23,83 @@ const BASE = [
   [0, 0.5, 0.1],
 ];
 const MOVING = BASE.map(([x, y, z]) => [x + 1, y + 1, z + 1]);
+// ずれの共通の正解(tests/fixtures/align-case.json)の1つ目。どの点も50 mm ずれる組。
+const FIFTY_MM = JSON.parse(readFileSync(new URL('../fixtures/align-case.json', import.meta.url), 'utf8')).cases[0];
 
-// 3組を、基準、動かす、の順に選んで、最後の結果を返す。skew は動かす側の1組目をずらす量(m)。
-function pickThree(flow, skew = 0) {
+// 動かす側の1組目を x 方向に dx(m)ずらした3点。
+const skewed = (dx) => MOVING.map(([x, y, z], i) => [i === 0 ? x + dx : x, y, z]);
+
+// 3組を、基準(Blue)、動かす(Green)、の順に選んで、最後の結果を返す。
+function pickThree(flow, moving = MOVING, base = BASE) {
   let last;
   for (const i of [0, 1, 2]) {
-    assert.equal(flow.pick('Blue', BASE[i]).ok, true);
-    const [x, y, z] = MOVING[i];
-    last = flow.pick('Green', i === 0 ? [x + skew, y, z] : [x, y, z]);
+    assert.equal(flow.pick('Blue', base[i]).ok, true);
+    last = flow.pick('Green', moving[i]);
   }
   return last;
 }
 
-const newFlow = () => new StageFlow(NAMES, [STAGE]);
+const newFlow = (stage = STAGE) => new StageFlow(NAMES, [stage]);
 
 test('最初はTとSだけが表示され、案内は段の hint、次に選ぶのはTの1組目(FR6、FR7.1)', () => {
   const flow = newFlow();
   assert.deepEqual(flow.visibleScans(), ['Blue', 'Green']);
-  assert.equal(flow.hint, STAGE.hint);
+  assert.equal(flow.stage.hint, STAGE.hint);
   assert.deepEqual(flow.nextPick(), { side: 'base', scan: 'Blue', pair: 1, total: 3 });
   assert.match(flow.guide(), /次に選ぶ点.*Blue.*1\/3/);
   assert.equal(flow.pick('Green', MOVING[0]).ok, false); // まずTの点
 });
 
-test('3組選んで、ずれが境の値以内なら「つながりました(ずれ X.X mm)。」と出て、Sが動き、Aが表示に入る(FR12、FR12.1)', () => {
+test('基準と動かすは段の設定の名前に従う(FR7)', () => {
+  const flow = newFlow({ ...STAGE, base: 'Red', moving: 'Blue', reveal: ['Green'] });
+  assert.deepEqual(flow.visibleScans(), ['Blue', 'Red']);
+  assert.equal(flow.nextPick().scan, 'Red');
+  assert.equal(flow.pick('Red', BASE[0]).ok, true);
+  assert.equal(flow.nextPick().scan, 'Blue');
+});
+
+test('reveal が空の段では、全部のスキャンが表示される(FR6)', () => {
+  assert.deepEqual(newFlow({ ...STAGE, reveal: [] }).visibleScans(), NAMES);
+});
+
+test('つながったら「つながりました(ずれ X.X mm)。」と出て、Sが動いてTに重なり、Aは元の位置で表示に入る(FR12、FR12.1)', () => {
   const flow = newFlow();
-  const result = pickThree(flow, 0.003);
+  const result = pickThree(flow);
   assert.equal(result.applied, true);
-  assert.match(result.message, /^つながりました\(ずれ \d+\.\d mm\)。$/);
-  assert.notDeepEqual(flow.session.getTransform('Green'), identityTransform());
+  assert.equal(result.message, 'つながりました(ずれ 0.0 mm)。');
+  MOVING.forEach((p, i) => assertClose(assert, applyTransform(flow.session.getTransform('Green'), p), BASE[i], 1e-9));
+  assert.deepEqual(flow.session.getTransform('Red'), identityTransform());
   assert.deepEqual(flow.visibleScans(), ['Blue', 'Green', 'Red']);
 });
 
-test('つながったあとの案内は「段1クリア。続きの段は、まだありません。」になる(FR12.2)', () => {
+test('クリアしたら案内が「段1クリア。続きの段は、まだありません。」になり、そのあと点を押しても選ばれず案内も変わらない(FR12.2)', () => {
   const flow = newFlow();
   pickThree(flow);
   assert.equal(flow.guide(), CLEARED);
   assert.equal(flow.nextPick(), null);
-});
 
-test('ずれが境の値を超えたら、Sは動かず組が消え、「つながりませんでした(ずれ XX.X mm)。点を選び直してください。」と出る(FR13)', () => {
-  const flow = newFlow();
-  const result = pickThree(flow, 0.2);
-  assert.equal(result.applied, false);
-  assert.match(result.message, /^つながりませんでした\(ずれ \d+\.\d mm\)。点を選び直してください。$/);
-  assert.deepEqual(flow.session.getTransform('Green'), identityTransform());
+  const transform = flow.session.getTransform('Green');
+  assert.equal(flow.pick('Blue', [5, 5, 5]).ok, false);
   assert.equal(flow.session.picks.length, 0);
-  assert.deepEqual(flow.nextPick(), { side: 'base', scan: 'Blue', pair: 1, total: 3 });
-  assert.deepEqual(flow.visibleScans(), ['Blue', 'Green']);
+  assert.deepEqual(flow.session.getTransform('Green'), transform);
+  assert.equal(flow.guide(), CLEARED);
 });
 
-test('つながらなくても、何度でも1組目から選び直せて、つながればクリアになる(FR13)', () => {
+test('つながらなかったら「つながりませんでした(ずれ XX.X mm)。点を選び直してください。」と出てAは出ず、何度でも選び直せて、つながればクリアになる(FR13)', () => {
   const flow = newFlow();
-  assert.equal(pickThree(flow, 0.2).applied, false);
-  assert.equal(pickThree(flow, 0.2).applied, false);
+  for (let i = 0; i < 2; i++) {
+    const result = pickThree(flow, FIFTY_MM.moving, FIFTY_MM.base);
+    assert.equal(result.applied, false);
+    assert.equal(result.message, 'つながりませんでした(ずれ 50.0 mm)。点を選び直してください。');
+    assert.deepEqual(flow.visibleScans(), ['Blue', 'Green']);
+  }
   assert.equal(pickThree(flow).applied, true);
   assert.equal(flow.guide(), CLEARED);
 });
 
-test('クリアしたあとに点を押しても選ばれず、案内も変わらない(FR12.2)', () => {
-  const flow = newFlow();
-  pickThree(flow);
-  const transform = flow.session.getTransform('Green');
-  const result = flow.pick('Blue', [5, 5, 5]);
-  assert.equal(result.ok, false);
-  assert.equal(result.reason, undefined);
-  assert.equal(flow.session.picks.length, 0);
-  assert.deepEqual(flow.session.getTransform('Green'), transform);
-  assert.equal(flow.guide(), CLEARED);
+test('境の値は段の設定から受け取る: ずれ約1.2 mm の組は、境の値が1 mm の段ではつながらず、20 mm の段ではつながる(FR11、FR15)', () => {
+  assert.equal(pickThree(newFlow({ ...STAGE, thresholdMm: 1 }), skewed(0.003)).applied, false);
+  assert.equal(pickThree(newFlow({ ...STAGE, thresholdMm: 20 }), skewed(0.003)).applied, true);
 });
 
 test('全部戻すと、Sは元の位置に戻り、Aが隠れ、段1の最初に戻る(FR14)', () => {

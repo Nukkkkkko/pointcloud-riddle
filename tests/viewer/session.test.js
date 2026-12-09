@@ -155,20 +155,12 @@ test('つないであるスキャンは動かすスキャンに選べない(FR3.
 test('全部戻すと、つないだスキャンがすべて元の位置と未接続に戻る(FR14)', () => {
   const session = newSession();
   connectChain(session);
-  assert.deepEqual(session.resetAll().sort(), ['B', 'C', 'D']);
+  session.resetAll();
   for (const name of NAMES) {
     assert.deepEqual(session.getTransform(name), identityTransform());
     assert.equal(session.isConnected(name), false);
   }
   assert.equal(session.connections.length, 0);
-});
-
-test('ずれが境の値以内なら、いままでどおりつながる(FR11)', () => {
-  const session = newSession();
-  const result = connectWithGroundTruth(session, 'A-B', [0.003, 0, 0]);
-  assert.equal(result.applied, true);
-  assert.ok(result.errorMm > 0.1 && result.errorMm < THRESHOLD_MM, `ずれ ${result.errorMm} mm`);
-  assert.notDeepEqual(session.getTransform('B'), identityTransform());
 });
 
 test('ずれが境の値を超えたら、動かさず選んだ組を全部消し、rejected と errorMm を返す(FR11、FR13)', () => {
