@@ -9,24 +9,26 @@ from pathlib import Path
 import numpy as np
 
 from .config import Config, ConfigError, ScannerSpec, load_config
-from .export import ExportError, write_ground_truth, write_scans
+from .export import ExportError, write_excluded, write_ground_truth, write_scans
 from .markers import Marker, MarkerPlacementError, place_markers
 from .mesh import MeshError, load_target
-from .scanner import ScannerPose, ScanResult, build_scene, scan
+from .scanner import ScannerPose, ScanResult, build_scene, scan, split_by_objects
 
 
 def scanner_pose(spec: ScannerSpec, yaw_deg: float) -> ScannerPose:
-    """設定のスキャナを共通座標(Yが上)の位置と向きにする。"""
+    """設定のスキャナを共通座標(Yが上)の位置と向きにする。
+
+    共通座標の原点は、位置の基準の物(設定の anchor。なければモデル全体)の水平の中心。
+    スキャナはその原点から、方角と水平距離で測った位置に置く。
+    """
     azimuth = np.radians(spec.azimuth_deg)
-    position = np.array(
-        [spec.distance_m * np.cos(azimuth), spec.height_m, spec.distance_m * np.sin(azimuth)]
-    )
+    position = np.array([spec.distance_m * np.cos(azimuth), spec.height_m, spec.distance_m * np.sin(azimuth)])
     return ScannerPose(name=spec.name, position=position, yaw_deg=yaw_deg)
 
 
 def make_poses(config: Config) -> list[ScannerPose]:
     """yaw_deg を省いたスキャナの向きは、乱数の種から決める(指定の有無で他のスキャナの向きは変わらない)。"""
-    yaw_rng = np.random.default_rng(np.random.SeedSequence(config.seed).spawn(3)[0])
+    yaw_rng = np.random.default_rng(np.random.SeedSequence(config.seed).spawn(4)[0])
     random_yaws = yaw_rng.uniform(0.0, 360.0, size=len(config.scanners))
     return [
         scanner_pose(spec, spec.yaw_deg if spec.yaw_deg is not None else float(random_yaws[i]))
@@ -34,46 +36,81 @@ def make_poses(config: Config) -> list[ScannerPose]:
     ]
 
 
-def generate(config: Config) -> tuple[list[ScanResult], list[Marker]]:
-    """設定どおりにスキャンして、印を塗ったスキャンと印の一覧を返す。"""
-    noise_rng, marker_rng = (np.random.default_rng(s) for s in np.random.SeedSequence(config.seed).spawn(3)[1:])
-    target = load_target(config.mesh_path, config.texture_path, config.length_m)
+def generate(config: Config) -> tuple[list[ScanResult], list[ScanResult], list[Marker]]:
+    """設定どおりにスキャンして、(残した点のスキャン、外した物の点のスキャン、印の一覧)を返す。
+
+    外した物の点は捨てずに、スキャンごとに返す。印は設定に [marker] があるときだけ置く。
+    乱数は、種から4つに分ける(0: 向き、1: ノイズ、2: 印、3: 揺らし)。
+    """
+    _, noise_rng, marker_rng, jitter_rng = (
+        np.random.default_rng(s) for s in np.random.SeedSequence(config.seed).spawn(4)
+    )
+    target = load_target(config.mesh_path, config.texture_path, config.length_m, config.anchor, config.exclude)
+    excluded_ids = target.object_ids(config.exclude, "object.exclude")
     scene = build_scene(target)
-    scans = [
-        scan(scene, target, pose, config.angular_step_deg, config.noise_sigma_m, noise_rng)
-        for pose in make_poses(config)
-    ]
-    markers = place_markers(scene, scans, config.length_m, config.marker_radius_m, marker_rng)
-    return scans, markers
+    kept: list[ScanResult] = []
+    excluded: list[ScanResult] = []
+    for spec, pose in zip(config.scanners, make_poses(config), strict=True):
+        result = scan(
+            scene,
+            target,
+            pose,
+            config.angular_step_deg,
+            config.noise_sigma_m,
+            noise_rng,
+            jitter_deg=config.jitter_deg,
+            jitter_rng=jitter_rng,
+            base_color=spec.color,
+        )
+        kept_points, excluded_points = split_by_objects(result, excluded_ids)
+        if len(kept_points.points) == 0:
+            raise RuntimeError(f"スキャン {spec.name}: 外す物を除くと、点が1つも残りません(位置を確認してください)")
+        kept.append(kept_points)
+        excluded.append(excluded_points)
+    markers: list[Marker] = []
+    if config.marker_radius_m is not None:
+        markers = place_markers(scene, kept, config.length_m, config.marker_radius_m, marker_rng)
+    return kept, excluded, markers
 
 
-def report(scans: list[ScanResult], markers: list[Marker]) -> None:
-    for s in scans:
-        print(f"スキャン {s.name}: {len(s.points):,} 点")
-    print(f"合計: {sum(len(s.points) for s in scans):,} 点")
+def report(scans: list[ScanResult], excluded: list[ScanResult], markers: list[Marker]) -> None:
+    for s, e in zip(scans, excluded, strict=True):
+        print(f"スキャン {s.name}: {len(s.points):,} 点(外した点: {len(e.points):,} 点)")
+    print(f"合計: {sum(len(s.points) for s in scans):,} 点(外した点: {sum(len(e.points) for e in excluded):,} 点)")
     for m in markers:
         print(f"接合部 {m.junction} 印{m.index + 1}: RGB{m.color}")
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="pcgen", description="Spotを仮想スキャンして点群データを作る")
+    parser = argparse.ArgumentParser(prog="pcgen", description="モデルを仮想スキャンして点群データを作る")
     parser.add_argument("--config", required=True, type=Path, help="設定ファイル(TOML)")
     parser.add_argument("--out", required=True, type=Path, help="バイナリとmanifest.jsonの出力先フォルダ")
     parser.add_argument(
         "--ground-truth",
         type=Path,
-        help="正解ファイルの出力先(省略時は設定ファイルと同じフォルダの out/ground_truth.json)",
+        help="正解ファイルの出力先(省略時は設定ファイルと同じフォルダの out/ground_truth.json)。"
+        "外した物(トナカイ)の点のファイルも、同じフォルダに書く",
     )
     args = parser.parse_args(argv)
+    truth_path = args.ground_truth or args.config.parent / "out" / "ground_truth.json"
+    if truth_path.parent.resolve().is_relative_to(args.out.resolve()):
+        # 正解ファイルとトナカイの点は、公開するビューアの出力先(その下も)には書かない(NFR3)。何も書かずに止める。
+        print(
+            f"エラー: 正解ファイルのフォルダ({truth_path.parent})が --out と同じか、その中です。"
+            "正解ファイルと外した物の点は、ビューアの出力先とは別のフォルダに書いてください",
+            file=sys.stderr,
+        )
+        return 1
     try:
         config = load_config(args.config)
-        scans, markers = generate(config)
+        scans, excluded, markers = generate(config)
         write_scans(scans, args.out)
-        write_ground_truth(scans, markers, args.ground_truth or args.config.parent / "out" / "ground_truth.json")
+        write_excluded(excluded, truth_path.parent)
+        write_ground_truth(scans, markers, truth_path)
     except (ConfigError, MeshError, MarkerPlacementError, ExportError, RuntimeError) as e:
         print(f"エラー: {e}", file=sys.stderr)
         return 1
-    report(scans, markers)
+    report(scans, excluded, markers)
     return 0
 
 

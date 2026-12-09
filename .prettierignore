@@ -1,0 +1,2 @@
+# 生成する点群データ(コミットしない)は整形しない。node_modules/ は Prettier が既定で除く。
+site/data/

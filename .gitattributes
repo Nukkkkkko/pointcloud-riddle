@@ -1,0 +1,4 @@
+# プルリクエストの差分で、人がレビューしなくてよいファイルを最初から折りたたむ(GitHub の linguist-generated)。
+# AI-DLC の記録(決定の記録、状態、段階の成果物)と、npm の lock ファイル。
+aidlc/** linguist-generated=true
+package-lock.json linguist-generated=true

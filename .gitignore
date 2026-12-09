@@ -34,6 +34,9 @@ aidlc/diagnostics/
 # Pythonのテストや実行でできるキャッシュ
 __pycache__/
 
+# JavaScript の検査と整形の道具(npm ci で入れる)
+node_modules/
+
 # 生成する点群データと正解ファイル(公開時に GitHub Actions で作る。手元では pcgen で作る)
 site/data/
 datagen/out/

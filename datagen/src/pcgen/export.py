@@ -23,6 +23,14 @@ def scan_file_name(scan: ScanResult) -> str:
     return f"scan_{scan.name}.bin"
 
 
+def excluded_file_name(scan: ScanResult) -> str:
+    """スキャンから外した物(トナカイ)の点のファイル名。"""
+    return f"reindeer_{scan.name}.bin"
+
+
+EXCLUDED_MANIFEST_NAME = "reindeer_manifest.json"
+
+
 def scan_to_bytes(scan: ScanResult) -> bytes:
     return b"".join(
         [
@@ -33,11 +41,11 @@ def scan_to_bytes(scan: ScanResult) -> bytes:
     )
 
 
-def manifest_entry(scan: ScanResult) -> dict:
+def manifest_entry(scan: ScanResult, file_name: str | None = None) -> dict:
     n = len(scan.points)
     return {
         "name": scan.name,
-        "file": scan_file_name(scan),
+        "file": file_name or scan_file_name(scan),
         "count": n,
         "offsets": {"position": 0, "color": 12 * n, "intensity": 15 * n},
     }
@@ -60,6 +68,18 @@ def write_scans(scans: list[ScanResult], out_dir: Path) -> None:
         _write(out_dir / scan_file_name(scan), scan_to_bytes(scan))
     manifest = {"scans": [manifest_entry(scan) for scan in scans]}
     _write(out_dir / "manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+
+
+def write_excluded(excluded: list[ScanResult], out_dir: Path) -> None:
+    """スキャンから外した物(トナカイ)の点を、スキャンごとに reindeer_<名前>.bin と reindeer_manifest.json に書く。
+
+    形はスキャンのバイナリと manifest.json と同じ。点が0のスキャンも、空のファイルと点数0を書く。
+    正解ファイルと同じ場所に置くためのもので、ビューアの出力先には書かない。
+    """
+    for scan in excluded:
+        _write(out_dir / excluded_file_name(scan), scan_to_bytes(scan))
+    manifest = {"scans": [manifest_entry(scan, excluded_file_name(scan)) for scan in excluded]}
+    _write(out_dir / EXCLUDED_MANIFEST_NAME, json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
 
 
 def write_ground_truth(scans: list[ScanResult], markers: list[Marker], path: Path) -> None:

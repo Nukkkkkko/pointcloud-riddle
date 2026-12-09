@@ -79,7 +79,10 @@ test('最後に選んだ点から1つずつ取り消せる(FR3.5)', () => {
   assert.equal(session.picks.length, 3);
 
   assert.equal(session.undo().ok, true);
-  assert.deepEqual(session.picks.map((p) => p.scan), ['A', 'B']);
+  assert.deepEqual(
+    session.picks.map((p) => p.scan),
+    ['A', 'B'],
+  );
   assert.deepEqual(session.expectedPick(), { side: 'base', scan: 'A', pair: 2, total: 3 });
   assert.equal(session.undo().ok, true);
   assert.equal(session.undo().ok, true);
@@ -105,8 +108,16 @@ test('一直線に近い3点は拒否され、理由が返り、スキャンは�
   const session = new AlignSession(NAMES);
   session.selectBase('A');
   session.selectMoving('B');
-  const base = [[0, 0, 0], [1, 0, 0], [2, 0.01, 0]]; // 3つめは一直線に近い
-  const moving = [[0, 0, 0], [0, 1, 0], [0, 0, 1]];
+  const base = [
+    [0, 0, 0],
+    [1, 0, 0],
+    [2, 0.01, 0],
+  ]; // 3つめは一直線に近い
+  const moving = [
+    [0, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+  ];
   session.pickPoint('A', base[0]);
   session.pickPoint('B', moving[0]);
   session.pickPoint('A', base[1]);

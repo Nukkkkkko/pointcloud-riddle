@@ -93,9 +93,7 @@ def _incidence_ok(origin: np.ndarray, points: np.ndarray, normals: np.ndarray) -
     return cos >= math.cos(math.radians(MAX_INCIDENCE_DEG))
 
 
-def _visible_from(
-    scene: o3d.t.geometry.RaycastingScene, origin: np.ndarray, points: np.ndarray
-) -> np.ndarray:
+def _visible_from(scene: o3d.t.geometry.RaycastingScene, origin: np.ndarray, points: np.ndarray) -> np.ndarray:
     """origin から points が遮られずに見えるか。"""
     directions = points - origin
     distance = np.linalg.norm(directions, axis=1)
@@ -115,9 +113,7 @@ def _candidates(
     points, normals = points[keep][:MAX_CANDIDATES], normals[keep][:MAX_CANDIDATES]
     if len(points) == 0:
         return points
-    keep = _visible_from(scene, second.pose.position, points) & _incidence_ok(
-        second.pose.position, points, normals
-    )
+    keep = _visible_from(scene, second.pose.position, points) & _incidence_ok(second.pose.position, points, normals)
     points = points[keep]
     for center in avoid:
         points = points[np.linalg.norm(points - center, axis=1) >= OTHER_JUNCTION_CLEARANCE * radius_m]

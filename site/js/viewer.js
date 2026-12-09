@@ -46,6 +46,7 @@ function makeNumberTexture(number, cssColor) {
   return new THREE.CanvasTexture(canvas);
 }
 
+// prettier-ignore
 function toMatrix4({ rotation: r, translation: t }) {
   return new THREE.Matrix4().set(
     r[0][0], r[0][1], r[0][2], t[0],
@@ -181,7 +182,10 @@ export class PointViewer {
   pickPoint(name, clientX, clientY, pointerType = 'mouse') {
     const entry = this.#entry(name);
     const rect = this.renderer.domElement.getBoundingClientRect();
-    const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
     this.raycaster.setFromCamera(ndc, this.camera);
     const distance = this.camera.position.distanceTo(this.controls.target);
     const worldPerPixel = (2 * distance * Math.tan((this.camera.fov * Math.PI) / 360)) / rect.height;

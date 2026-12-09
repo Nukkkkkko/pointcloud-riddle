@@ -21,7 +21,13 @@
     <aside id="panel" data-testid="panel">
       <header class="panel-header">
         <h1>点群ビューア</h1>
-        <button id="panel-toggle" type="button" aria-expanded="true" aria-controls="panel-body" data-testid="panel-toggle">
+        <button
+          id="panel-toggle"
+          type="button"
+          aria-expanded="true"
+          aria-controls="panel-body"
+          data-testid="panel-toggle"
+        >
           パネルを畳む
         </button>
         <p id="panel-summary" class="panel-summary" role="status" data-testid="panel-summary"></p>
@@ -36,7 +42,10 @@
 
           <div class="row" role="radiogroup" aria-label="点の色">
             <label><input type="radio" name="color-mode" value="rgb" checked data-testid="color-mode-rgb" /> RGB</label>
-            <label><input type="radio" name="color-mode" value="intensity" data-testid="color-mode-intensity" /> 反射強度</label>
+            <label
+              ><input type="radio" name="color-mode" value="intensity" data-testid="color-mode-intensity" />
+              反射強度</label
+            >
           </div>
           <div id="intensity-legend" class="legend" hidden data-testid="intensity-legend">
             <span>弱</span><span class="legend-bar"></span><span>強</span>
@@ -44,19 +53,31 @@
 
           <label class="row slider">
             点サイズ
-            <input id="point-size" type="range" min="0.005" max="0.08" step="0.001" value="0.02" data-testid="point-size-slider" />
+            <input
+              id="point-size"
+              type="range"
+              min="0.005"
+              max="0.08"
+              step="0.001"
+              value="0.02"
+              data-testid="point-size-slider"
+            />
             <output id="point-size-value" data-testid="point-size-value"></output>
           </label>
         </section>
 
         <section aria-labelledby="align-heading">
           <h2 id="align-heading">位置合わせ</h2>
-          <p class="hint">基準と動かすスキャンを選び、同じ場所の点を「基準、動かす」の順に3組、クリック(タップ)で選びます。</p>
+          <p class="hint">
+            基準と動かすスキャンを選び、同じ場所の点を「基準、動かす」の順に3組、クリック(タップ)で選びます。
+          </p>
           <div class="row">
-            <label>基準
+            <label
+              >基準
               <select id="base-select" data-testid="base-select"></select>
             </label>
-            <label>動かす
+            <label
+              >動かす
               <select id="moving-select" data-testid="moving-select"></select>
             </label>
           </div>

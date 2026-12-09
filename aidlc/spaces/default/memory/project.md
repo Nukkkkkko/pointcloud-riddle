@@ -19,6 +19,18 @@
 
 - ALWAYS 段階が承認されたら、次の段階に進む前に、その段階の成果物をコミットする。コミットメッセージには docs: や feat: などの prefix を付ける (learned 2026-12-02) <!-- cid:261202-pointcloud-viewer-protot:requirements-analysis:a82a0544c141f0cde15f1f07b45175c4cd5d5b43dcdcd3e1b7129469ef393a7b -->
 
+- ALWAYS develop へのプルリクエストは、基本的に段階ごとに作る。コードの差分は400行前後を目安にし、超えそうなら分ける。AI-DLC の記録と lock ファイルは .gitattributes で差分を折りたたむ。 (learned 2026-12-08) <!-- cid:261208-iteration1-tree-scans:build-and-test:3d291ed27fc404cb908f924015c440c89f6d1bdef351f3ec50972d0f2a67b006 -->
+
+- ALWAYS コード生成では、計画の手順や要件ごとに、なるべく細かい単位でコミットし、コミットのたびにプッシュまでしておく。 (learned 2026-12-09) <!-- cid:261208-iteration1-tree-scans:build-and-test:04598e6fb782397af530604569cc8ab15eb8c301442d8ee92e1a9df48161d5fd -->
+
+- ALWAYS 実装するときと、コードをレビューするときは、ponytail のスキルを使い、コードを減らすように努める。 (learned 2026-12-09) <!-- cid:261208-iteration1-tree-scans:build-and-test:197946994201793943a8b8479f41a2a7428e4a74e3a285fdc5361aec36e6248d -->
+
+- ALWAYS コードのレビューは、実装とテストを別々のエージェントでレビューする。テストのレビューには test-review のスキルを使う。 (learned 2026-12-09) <!-- cid:261208-iteration1-tree-scans:build-and-test:b7324c508ca93ab4e3cfbaa975033041547869ec2c0487119967d3931f2c00f1 -->
+
+- ALWAYS コードのレビューは、3つを別々のサブエージェントで行う。code-review(実装とテストの両方。要件を満たしているか)、ponytail(実装とテストの両方。冗長さ)、test-review(テスト)。ponytail だけでレビューを済ませない。この決まりは、前の「実装とテストを別々のエージェントでレビューする」の決まりを置き換える。 (learned 2026-12-09) <!-- cid:261208-iteration1-tree-scans:build-and-test:1e95ebbcb3323c1a0f9be9f5bb78e691680f59fada5b67dfe342845c90108c93 -->
+
+- ALWAYS コミットは細かい単位で手元に積み、プッシュはある程度たまった区切りのタイミングで行う。プッシュの前に、それまでのコミットを見直し、同じ話題のコミット(例:決まりの追加が続いたもの)は、1つのコミットが大きくなりすぎない範囲でまとめてからプッシュする。この決まりは、前の「コミットのたびにプッシュまでしておく」を置き換える。 (learned 2026-12-09) <!-- cid:261208-iteration1-tree-scans:build-and-test:6f58dd531bd9400e12a506b37b6321a84951b710fd9b966ebbd803ba76a9545b -->
+
 ## Walking Skeleton
 
 <!-- Project-specific specialisation. Example: -->
@@ -28,6 +40,8 @@
 ## Testing Posture
 
 <!-- Project-specific specialisation. -->
+
+- ALWAYS 点群の見た目を依頼者に確かめてもらうときは、決まった視点の画像だけでなく、正解の変換で重ねた点群を3Dの窓で回して見られるようにする。 (learned 2026-12-08) <!-- cid:261208-iteration1-tree-scans:build-and-test:991404ec440200953df2ca4430db5fb0ade5abdb02ff6114cae094914cc83200 -->
 
 ## Guard Policy
 
@@ -70,3 +84,5 @@
 
 <!-- Project-specific corrections from human feedback. -->
 <!-- Format: NEVER/ALWAYS [behavior] (learned [date]) -->
+- ALWAYS 会話(チャットのメッセージ、質問、進み具合の報告)も、成果物も、日本語で書く。Conversation language: Japanese (learned 2026-12-08) <!-- cid:261208-iteration1-tree-scans:intent-capture:737425114b75c46349cb1eefb97c342bf6e59525c5be637659420bf4493cb86b -->
+- ALWAYS 仮の値(角度、乱数の種、色、揺らし幅など)は、コードに埋め込まず設定ファイルの値として持ち、あとからコードを直さずに差し替えられるようにする。 (learned 2026-12-08) <!-- cid:261208-iteration1-tree-scans:requirements-analysis:b87449233ddf1ffbf0d641ae24cd20390d79f8ebc1d4274322c0dfad09d2ec03 -->
