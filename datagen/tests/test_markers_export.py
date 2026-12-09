@@ -150,7 +150,7 @@ def test_default_config_values_match_the_requirements(config):
         ("pink", "circle", True, ("Blue",)),
         ("black", "circle", True, ("Green",)),
     ]
-    assert (config.marker_min_points, config.center_point_scale) == (12, 2.0)
+    assert (config.marker_min_points, config.center_point_scale, config.pick_depth_band_m) == (12, 2.0, 0.05)
     (stage,) = config.stages
     assert (stage.base, stage.moving, stage.reveal, stage.threshold_mm) == ("Blue", "Green", ("Red",), 20.0)
     scanners = {s.name: s for s in config.scanners}
@@ -327,6 +327,7 @@ def test_manifest_has_the_stage_and_point_scale_of_the_config(config, built):
         for s in config.stages
     ]
     assert manifest["center_point_scale"] == config.center_point_scale == 2.0
+    assert manifest["pick_depth_band_m"] == config.pick_depth_band_m == 0.05
 
 
 def test_reindeer_files_are_beside_the_ground_truth_and_not_in_the_viewer_output(built, reindeer):
@@ -499,7 +500,7 @@ EXPORT_COUNTS = {
 
 def export_config(tmp_path):
     """スキャナ A、B、C、段 B→C(A が現れる)、印 a、b、c、d の設定。"""
-    data = {**CUBE_CONFIG, "marker": EXPORT_MARKERS, "viewer": {"center_point_scale": 2.5}}
+    data = {**CUBE_CONFIG, "marker": EXPORT_MARKERS, "viewer": {"center_point_scale": 2.5, "pick_depth_band_m": 0.07}}
     data["stage"] = [{"base": "B", "moving": "C", "reveal": ["A"], "threshold_mm": 20.0, "hint": "選ぶ"}]
     return parse_config(data, tmp_path)
 
@@ -512,9 +513,9 @@ def test_manifest_has_stages_point_scale_and_centers_in_coordinate_order_without
     write_scans(cube_scans, tmp_path, export_config(tmp_path), EXPORT_CENTERS)
     text = (tmp_path / "manifest.json").read_text(encoding="utf-8")
     manifest = json.loads(text)
-    assert set(manifest) == {"scans", "stages", "center_point_scale"}
+    assert set(manifest) == {"scans", "stages", "center_point_scale", "pick_depth_band_m"}
     assert manifest["stages"] == [{"base": "B", "moving": "C", "reveal": ["A"], "threshold_mm": 20.0, "hint": "選ぶ"}]
-    assert manifest["center_point_scale"] == 2.5
+    assert (manifest["center_point_scale"], manifest["pick_depth_band_m"]) == (2.5, 0.07)
     assert all(set(s) == {"name", "file", "count", "offsets", "centers"} for s in manifest["scans"])
     assert all(set(c) == {"position", "color"} for s in manifest["scans"] for c in s["centers"])
     assert not re.search(r"dummy|real|本物|ダミー", text)
