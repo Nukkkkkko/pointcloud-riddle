@@ -27,6 +27,8 @@
 
 - ALWAYS コードのレビューは、実装とテストを別々のエージェントでレビューする。テストのレビューには test-review のスキルを使う。 (learned 2026-12-09) <!-- cid:261208-iteration1-tree-scans:build-and-test:b7324c508ca93ab4e3cfbaa975033041547869ec2c0487119967d3931f2c00f1 -->
 
+- ALWAYS コードのレビューは、3つを別々のサブエージェントで行う。code-review(実装とテストの両方。要件を満たしているか)、ponytail(実装とテストの両方。冗長さ)、test-review(テスト)。ponytail だけでレビューを済ませない。この決まりは、前の「実装とテストを別々のエージェントでレビューする」の決まりを置き換える。 (learned 2026-12-09) <!-- cid:261208-iteration1-tree-scans:build-and-test:1e95ebbcb3323c1a0f9be9f5bb78e691680f59fada5b67dfe342845c90108c93 -->
+
 ## Walking Skeleton
 
 <!-- Project-specific specialisation. Example: -->
