@@ -1,4 +1,5 @@
-// 点群の描画(Three.js)。色の切り替え、点サイズ、表示切り替え、中心の点、点の選択、選んだ点の印を扱う。
+// 点群の描画(Three.js)。色の切り替え、点サイズ、表示切り替え、中心の点、点の選択、選んだ点の印、
+// 視点(スキャンへ戻る、マウスの位置への寄り)、地面の格子を扱う。
 // 位置合わせのルールは session.js が、点の選び方の規則は pick.js が持ち、ここは描画と当たり判定だけを受け持つ。
 
 import * as THREE from 'three';
@@ -89,6 +90,7 @@ export class PointViewer {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.12;
+    this.controls.zoomToCursor = true; // ホイールの寄りは、回転の中心ではなく、マウスの位置に向かう(近づけなくなるのを防ぐ)
     this.controls.addEventListener('change', () => this.requestRender());
     this.raycaster = new THREE.Raycaster();
 
@@ -125,6 +127,14 @@ export class PointViewer {
       this.entries.set(scan.name, { group, points, centers, centerSpecs, rgb, intensity, placement: [0, 0, 0] });
     }
     this.setColorMode(this.colorMode);
+  }
+
+  // 足元(床の高さ y = 0。スキャンの底がここにそろう)の格子。grid: loader.js の戻り値の grid({ sizeM, stepM, color })。
+  setGrid({ sizeM, stepM, color }) {
+    const [r, g, b] = color.map((c) => c / 255);
+    const lines = new THREE.Color(r, g, b);
+    this.scene.add(new THREE.GridHelper(sizeM, Math.round(sizeM / stepM), lines, lines));
+    this.requestRender();
   }
 
   setVisible(name, visible) {
