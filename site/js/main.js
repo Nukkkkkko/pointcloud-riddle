@@ -2,6 +2,7 @@
 
 import { LoadError, loadScans } from './loader.js';
 import { AlignSession } from './session.js';
+import { resultMessage } from './stages.js';
 import { PointViewer } from './viewer.js';
 
 const DATA_URL = 'data';
@@ -192,7 +193,9 @@ function start(viewer, scans, thresholdMm) {
     else if (result.applied) {
       lastResult = `ずれ ${result.errorMm.toFixed(2)} mm(スキャン ${result.moving} を ${result.base} にくっつけました)`;
       setMessage('くっつけました。', 'ok');
-    } else setMessage('');
+    } else if (result.rejected)
+      setMessage(resultMessage(result), 'error'); // つなぎのコード。Step 18 で StageFlow に替える
+    else setMessage('');
     refresh();
   };
 
