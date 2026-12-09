@@ -37,7 +37,6 @@ def modified(**changes):
 
 
 def test_longest_edge_matches_configured_length_within_1mm(tmp_path):
-    # FR1.7
     mesh = o3d.geometry.TriangleMesh.create_box(2.0, 1.0, 0.5)
     mesh.translate((5.0, -3.0, 7.0))
     fit_to_scale(mesh, 1.5)
@@ -133,6 +132,8 @@ def test_optional_items_are_read_and_can_be_left_out(tmp_path):
         ({"scan.jitter_deg": 0.51}, "scan.jitter_deg"),  # 刻み(0.5)より大きい
         ({"scan.jitter_deg": "0.1"}, "scan.jitter_deg"),
         ({"object.exclude": "deer"}, "object.exclude"),  # 配列でない
+        ({"object.exclude": ["deer", 3]}, "object.exclude"),  # 文字列でない要素
+        ({"object.exclude": [""]}, "object.exclude"),  # 空の名前
         ({"object.anchor": 3}, "object.anchor"),
         ({"object.anchor": "deer", "object.exclude": ["deer"]}, "object.exclude"),  # 基準を外す物に入れた
         ({"object.texture": ""}, "object.texture"),
@@ -142,6 +143,13 @@ def test_optional_items_are_read_and_can_be_left_out(tmp_path):
 def test_invalid_config_names_the_offending_field(tmp_path, changes, field):
     with pytest.raises(ConfigError, match=field.replace(".", r"\.")):
         parse_config(modified(**changes), tmp_path)
+
+
+@pytest.mark.parametrize("yaw", ["25", True, float("nan")])
+def test_scanner_yaw_that_is_not_a_finite_number_is_rejected(tmp_path, yaw):
+    # FR1.4、NFR8: 向きが数値でないときは、どのスキャナの yaw_deg かを示して止まる。
+    with pytest.raises(ConfigError, match=r"scanner\[1\]\.yaw_deg"):
+        parse_config(with_scanner(1, yaw_deg=yaw), tmp_path)
 
 
 def test_scanner_with_nonpositive_distance_is_rejected(tmp_path):
@@ -212,7 +220,8 @@ def test_load_config_reports_missing_and_broken_files(tmp_path):
 # ---- 物の名前の読み込みと、基準の物の中心(FR2.1、FR2.2) ----
 
 HOLIDAY_OBJ = Path(__file__).resolve().parents[1] / "assets" / "holiday" / "tree_with_reindeer.obj"
-TWO_OBJECTS = "o tree\nv 0 0 0\nv 2 0 0\nv 0 0 2\nf 1 2 3\no deer\nv 4 1 0\nv 6 1 0\nv 4 1 2\nf 4 5 6\n"
+# ツリーは高さ1、トナカイは高さ0(基準の物の底面と、モデル全体の底面が違う)。
+TWO_OBJECTS = "o tree\nv 0 1 0\nv 2 1 0\nv 0 1 2\nf 1 2 3\no deer\nv 4 0 0\nv 6 0 0\nv 4 0 2\nf 4 5 6\n"
 
 
 def write_obj(tmp_path, text, name="m.obj"):
@@ -267,17 +276,18 @@ def test_open3d_keeps_the_triangle_order_of_the_obj_faces():
 
 
 def test_anchor_sets_the_horizontal_origin_but_floor_uses_the_whole_model(tmp_path):
+    # R-03: いちばん長い辺は6なので、3.0 にすると倍率0.5。
     obj = write_obj(tmp_path, TWO_OBJECTS)
-    anchored = load_target(obj, None, 6.0, anchor="tree")
+    anchored = load_target(obj, None, 3.0, anchor="tree")
     tree = object_vertices(anchored, "tree")
-    assert tree[:, 0].min() == pytest.approx(-1.0) and tree[:, 0].max() == pytest.approx(1.0)
-    assert tree[:, 2].min() == pytest.approx(-1.0) and tree[:, 2].max() == pytest.approx(1.0)
-    assert np.asarray(anchored.mesh.vertices)[:, 1].min() == pytest.approx(0.0)  # 底面は全体
-    assert object_vertices(anchored, "deer")[:, 1].min() == pytest.approx(1.0)
+    assert tree[:, 0].min() == pytest.approx(-0.5) and tree[:, 0].max() == pytest.approx(0.5)
+    assert tree[:, 2].min() == pytest.approx(-0.5) and tree[:, 2].max() == pytest.approx(0.5)
+    assert np.asarray(anchored.mesh.vertices)[:, 1].min() == pytest.approx(0.0)  # 底面はモデル全体
+    assert tree[:, 1].min() == pytest.approx(1.0 * 0.5)  # ツリーの底面は、ツリーではなく全体に合わせた高さ
     # 基準を決めないと、これまでどおりモデル全体の中心が原点
-    whole = load_target(obj, None, 6.0)
+    whole = load_target(obj, None, 3.0)
     vertices = np.asarray(whole.mesh.vertices)
-    assert vertices[:, 0].min() == pytest.approx(-3.0) and vertices[:, 0].max() == pytest.approx(3.0)
+    assert vertices[:, 0].min() == pytest.approx(-1.5) and vertices[:, 0].max() == pytest.approx(1.5)
 
 
 def test_model_without_object_lines_is_one_unnamed_object(tmp_path):
@@ -301,9 +311,10 @@ def test_names_that_do_not_work_for_the_model_stop_with_the_offending_item(tmp_p
         load_target(obj, None, 6.0, **kwargs)
 
 
-def test_excluding_one_of_two_objects_is_allowed(tmp_path):
-    target = load_target(write_obj(tmp_path, TWO_OBJECTS), None, 6.0, anchor="tree", exclude=["deer"])
-    assert target.object_ids(["deer"]) == [1]
+def test_anchor_on_an_object_without_triangles_is_refused(tmp_path):
+    obj = write_obj(tmp_path, TWO_OBJECTS + "o empty\n")
+    with pytest.raises(MeshError, match=r"object\.anchor: 物 'empty' に三角形がありません"):
+        load_target(obj, None, 6.0, anchor="empty")
 
 
 def test_obj_whose_face_count_differs_from_open3d_is_refused(tmp_path):
