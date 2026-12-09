@@ -257,11 +257,15 @@ def test_markers_stages_and_viewer_values_are_parsed_with_defaults(tmp_path):
     assert stage.hint == "同じ色の印を選ぶ"
     assert config.center_point_scale == 2.0 and config.marker_min_points == 12
     assert config.scan_gap_m == 0.5
-    data = modified(viewer={"center_point_scale": 3.0, "scan_gap_m": 1.5}, marker_min_points=5)
+    assert (config.grid_size_m, config.grid_step_m, config.grid_color) == (6.0, 0.5, (48, 54, 61))
+    viewer = {"center_point_scale": 3.0, "scan_gap_m": 1.5}
+    viewer |= {"grid_size_m": 4, "grid_step_m": 0.25, "grid_color": [10, 20, 30]}
+    data = modified(viewer=viewer, marker_min_points=5)
     data["marker"][0]["dummy"] = True
     config = parse_config(data, tmp_path)
     assert config.center_point_scale == 3.0 and config.marker_min_points == 5 and config.markers[0].dummy
     assert config.scan_gap_m == 1.5
+    assert (config.grid_size_m, config.grid_step_m, config.grid_color) == (4.0, 0.25, (10, 20, 30))
 
 
 @pytest.mark.parametrize(
@@ -353,13 +357,23 @@ def test_config_needs_at_least_one_stage_and_positive_viewer_values(tmp_path):
         parse_config(data, tmp_path)
     with pytest.raises(ConfigError, match=r"viewer\.center_point_scale"):
         parse_config(modified(viewer={"center_point_scale": 0}), tmp_path)
-    for value in (0, -0.05):
-        with pytest.raises(ConfigError, match=r"viewer\.scan_gap_m"):
-            parse_config(modified(viewer={"scan_gap_m": value}), tmp_path)
+    for key in ("scan_gap_m", "grid_size_m", "grid_step_m"):
+        for value in (0, -0.05):
+            with pytest.raises(ConfigError, match=rf"viewer\.{key}"):
+                parse_config(modified(viewer={key: value}), tmp_path)
     with pytest.raises(ConfigError, match=r"viewer: テーブル"):  # テーブルでない
         parse_config(modified(viewer=3), tmp_path)
     with pytest.raises(ConfigError, match=r"marker_min_points"):
         parse_config(modified(marker_min_points=0), tmp_path)
+
+
+def test_grid_step_may_not_exceed_the_grid_size_and_the_grid_color_is_three_bytes(tmp_path):
+    with pytest.raises(ConfigError, match=r"viewer\.grid_step_m"):
+        parse_config(modified(viewer={"grid_size_m": 1.0, "grid_step_m": 1.5}), tmp_path)
+    parse_config(modified(viewer={"grid_size_m": 1.0, "grid_step_m": 1.0}), tmp_path)  # 等しいのはよい
+    for color in ([256, 0, 0], [-1, 0, 0], [1, 2], "gray", [0.5, 0, 0]):
+        with pytest.raises(ConfigError, match=r"viewer\.grid_color"):
+            parse_config(modified(viewer={"grid_color": color}), tmp_path)
 
 
 # ---- 物の名前の読み込みと、基準の物の中心(FR2.1、FR2.2) ----
