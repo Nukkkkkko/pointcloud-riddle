@@ -82,8 +82,8 @@ visible_in = ["Blue", "Green"]  # 写るはずのスキャン(期待値。塗る
 
 ### ビューア
 
-- [ ] **Step 11:読み込みのテストを先に書く(`loader.test.js`、Red)。** 新しい項目の読み込み、段の名前が知らない、名前の重なり、境の値0、中心の点の色が範囲の外、古い manifest、を6つほど書き、失敗を確かめる。`tests/viewer/helpers.js` の manifest の作り方を新しい形にする。
-- [ ] **Step 12:読み込み(`loader.js`、Green → Refactor)。** manifest の `stages`(1つ以上、名前が scans にある、base・moving・reveal がすべて違う、`threshold_mm` > 0、hint は文字列)、`center_point_scale` > 0、スキャンごとの `centers`(位置は有限の数3つ、色は0〜255の整数3つ)を確かめ、合わなければ `LoadError`。項目がない古い manifest も `LoadError`。戻り値に `stages`、`centerPointScale`、スキャンごとの `centers` を足す。戻り値の形が変わるので `main.js` も合わせる。(FR4.2、R-11)
+- [x] **Step 11:読み込みのテストを先に書く(`loader.test.js`、Red)。** 新しい項目の読み込み、段の名前が知らない、名前の重なり、境の値0、中心の点の色が範囲の外、古い manifest、を6つほど書き、失敗を確かめる。`tests/viewer/helpers.js` の manifest の作り方を新しい形にする。
+- [x] **Step 12:読み込み(`loader.js`、Green → Refactor)。** manifest の `stages`(1つ以上、名前が scans にある、base・moving・reveal がすべて違う、`threshold_mm` > 0、hint は文字列)、`center_point_scale` > 0、スキャンごとの `centers`(位置は有限の数3つ、色は0〜255の整数3つ)を確かめ、合わなければ `LoadError`。項目がない古い manifest も `LoadError`。戻り値に `stages`、`centerPointScale`、スキャンごとの `centers` を足す。戻り値の形が変わるので `main.js` も合わせる。(FR4.2、R-11)
 - [ ] **Step 13:位置合わせと段の流れのテストを先に書く(`session.test.js`、`stages.test.js` は新、Red)。** 境の値の内ならつながる・超えたら動かさず組を消す・境の値ちょうど、を3つ。段の流れ:最初はTとSだけ表示、案内、失敗の文言と選び直し、成功でAが表示に入る・クリアの案内、クリア後に押しても選ばれない、全部戻すで最初に戻る、違う色の組も選べる(ずれだけで判定)、を7つほど。`align.test.js` に `align-case.json` の照合を1つ足す(R-09)。書いて、失敗を確かめる。消すメソッドのテストは消す。
 - [ ] **Step 14:位置合わせと段の流れ(`session.js`、`stages.js` は新、Green → Refactor)。** `AlignSession` に境の値(`thresholdMm`)を持たせ、ずれが超えたらスキャンを動かさず、選んだ組を全部消し、`{ ok: true, applied: false, rejected: true, errorMm }` を返す(FR11、FR13)。使わなくなる `reset(name)`、`isComplete`、`stuckMessage` は消す。`stages.js` の `StageFlow`:段の設定から基準と動かすを決め、表示するスキャン(どの段の reveal にも入っていないもの+クリアした段の reveal)、次に選ぶ点の案内、結果の文言(「つながりました(ずれ X.X mm)。」「つながりませんでした(ずれ XX.X mm)。点を選び直してください。」「段1クリア。続きの段は、まだありません。」)、クリア後は点を選ばない、全部戻すで段1の最初に戻る、を持つ。Three.js に依存しない。(FR6、FR7、FR10〜FR14、NFR6)
 - [ ] **Step 15:選び方のテストを先に書く(`pick.test.js` は新、Red)。** 範囲の中の中心の点を選ぶ、奥行きの外の中心の点は選ばない、中心の点が2つならレイに近い方、中心の点がなければいちばん近い点、何も当たらなければ null、を5つ書き、失敗を確かめる。
