@@ -33,6 +33,8 @@
 
 - ALWAYS イテレーションの作業は poc の計画で立て、この作業に限ってレビューを adversarial、テストの量を standard、コード計画の承認を on にする。目的の確認(intent-capture)は、docs/progress.md と docs/concept.md から読み取れることを1つの質問にまとめて確かめ、さらに詰める必要がある点だけをやり取りする短い形にし、最後に全体の内容を見せて承認を受ける。 (learned 2026-12-09) <!-- cid:261209-iteration2-stage1:intent-capture:55d21c0be409651acc050c3134dc3d03e814fd5b4ab9266efbbdd1d78c633cc7 -->
 
+- ALWAYS develop へのプルリクエストは、少なくとも「要件(目的の確認から要件の分析まで)」と「実装(コード計画、実装、テスト、ビルド、デプロイ)」の区切りで分けて出す。要件の分は、要件の分析が承認されたら、実装に入る前に出す。実装の中は、コードの修正なども入るので、変更400行前後を目安にさらに分けて出す。この決まりは、前の「develop へのプルリクエストは、基本的に段階ごとに作る」の分け方を置き換える。 (learned 2026-12-09) <!-- cid:261209-iteration2-stage1:code-generation:398e2b34b416e2fca134eb7507e5e1b7e672af153d93f187b03cd53b3ab170fb -->
+
 ## Walking Skeleton
 
 <!-- Project-specific specialisation. Example: -->
@@ -44,6 +46,10 @@
 <!-- Project-specific specialisation. -->
 
 - ALWAYS 点群の見た目を依頼者に確かめてもらうときは、決まった視点の画像だけでなく、正解の変換で重ねた点群を3Dの窓で回して見られるようにする。 (learned 2026-12-08) <!-- cid:261208-iteration1-tree-scans:build-and-test:991404ec440200953df2ca4430db5fb0ade5abdb02ff6114cae094914cc83200 -->
+
+- Methodology: custom <!-- learned 2026-12-09 --> <!-- cid:261209-iteration2-stage1:code-generation:2e8fe93dbe86c0f76923a362bfc8979844333a1044fb1e8dcfe9735fe6e517cc -->
+
+- Ordering: 自動テストできる部品(設定の検証、点群の加工と確かめ、書き出しと読み込みの検証、段の流れ、点の選び方、判定の規則など)は、失敗するテストを先に書き、通る最小の実装を書き、テストが通ったまま整える。手で確かめる部分(描画と画面、使い捨ての試しのスクリプト、見た目)は実装してから、依頼者が手で確かめる。余裕ができたら、手で確かめている部分の自動テストを広げる。 <!-- learned 2026-12-09 --> <!-- cid:261209-iteration2-stage1:code-generation:07e28ca765dc92258538bca63ce798e2d5fdf6318715ea8fa154edf93dd68b45 -->
 
 ## Guard Policy
 
