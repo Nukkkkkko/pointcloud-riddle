@@ -31,6 +31,8 @@
 
 - ALWAYS コミットは細かい単位で手元に積み、プッシュはある程度たまった区切りのタイミングで行う。プッシュの前に、それまでのコミットを見直し、同じ話題のコミット(例:決まりの追加が続いたもの)は、1つのコミットが大きくなりすぎない範囲でまとめてからプッシュする。この決まりは、前の「コミットのたびにプッシュまでしておく」を置き換える。 (learned 2026-12-09) <!-- cid:261208-iteration1-tree-scans:build-and-test:6f58dd531bd9400e12a506b37b6321a84951b710fd9b966ebbd803ba76a9545b -->
 
+- ALWAYS イテレーションの作業は poc の計画で立て、この作業に限ってレビューを adversarial、テストの量を standard、コード計画の承認を on にする。目的の確認(intent-capture)は、docs/progress.md と docs/concept.md から読み取れることを1つの質問にまとめて確かめ、さらに詰める必要がある点だけをやり取りする短い形にし、最後に全体の内容を見せて承認を受ける。 (learned 2026-12-09) <!-- cid:261209-iteration2-stage1:intent-capture:55d21c0be409651acc050c3134dc3d03e814fd5b4ab9266efbbdd1d78c633cc7 -->
+
 ## Walking Skeleton
 
 <!-- Project-specific specialisation. Example: -->
