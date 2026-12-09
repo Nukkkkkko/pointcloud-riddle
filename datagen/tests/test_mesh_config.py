@@ -276,6 +276,7 @@ def test_markers_stages_and_viewer_values_are_parsed_with_defaults(tmp_path):
         ("dummy", "yes"),
         ("visible_in", ["Red", "Nowhere"]),  # 知らないスキャン名
         ("visible_in", []),
+        ("visible_in", ["Red", "Red"]),  # 同じスキャンが2回
     ],
 )
 def test_invalid_marker_item_names_the_marker_and_the_field(tmp_path, field, value):
@@ -283,10 +284,27 @@ def test_invalid_marker_item_names_the_marker_and_the_field(tmp_path, field, val
         parse_config(with_item("marker", **{field: value}), tmp_path)
 
 
-@pytest.mark.parametrize("field", ["name", "shape", "center", "radius_m", "direction_deg", "depth_m", "color"])
+@pytest.mark.parametrize(
+    "field", ["name", "shape", "center", "radius_m", "direction_deg", "depth_m", "color", "visible_in"]
+)
 def test_missing_marker_item_is_rejected_with_its_name(tmp_path, field):
     with pytest.raises(ConfigError, match=rf"marker\[0\]\.{field}.*必須"):
         parse_config(with_item("marker", **{field: None}), tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("color", "other"),
+    [
+        ([230, 25, 75], r"marker\[0\]"),  # ほかの印と同じ色
+        ([235, 110, 110], r"scanner\[0\]"),  # スキャナのベース色と同じ
+    ],
+)
+def test_marker_color_that_clashes_with_another_marker_or_a_scanner_color_is_rejected(tmp_path, color, other):
+    # 印の色が重なると、色だけでは印を見分けられない。
+    data = modified()
+    data["marker"].append({**data["marker"][0], "name": "second", "color": color})
+    with pytest.raises(ConfigError, match=rf"marker\[1\]\.color.*{other}"):
+        parse_config(data, tmp_path)
 
 
 def test_duplicate_marker_names_and_old_marker_table_are_rejected(tmp_path):
@@ -305,6 +323,7 @@ def test_duplicate_marker_names_and_old_marker_table_are_rejected(tmp_path):
         ("base", "Nowhere"),  # 知らないスキャン名(FR15.3)
         ("moving", "Red"),  # base と同じ
         ("reveal", ["Red"]),  # base と同じ
+        ("reveal", ["Green"]),  # moving と同じ
         ("reveal", ["Nowhere"]),
         ("threshold_mm", 0),
         ("hint", 3),
@@ -324,6 +343,8 @@ def test_config_needs_at_least_one_stage_and_positive_viewer_values(tmp_path):
         parse_config(data, tmp_path)
     with pytest.raises(ConfigError, match=r"viewer\.center_point_scale"):
         parse_config(modified(viewer={"center_point_scale": 0}), tmp_path)
+    with pytest.raises(ConfigError, match=r"viewer: テーブル"):  # テーブルでない
+        parse_config(modified(viewer=3), tmp_path)
     with pytest.raises(ConfigError, match=r"marker_min_points"):
         parse_config(modified(marker_min_points=0), tmp_path)
 
