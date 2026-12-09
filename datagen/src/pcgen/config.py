@@ -85,6 +85,11 @@ class Config:
     grid_size_m: float
     grid_step_m: float
     grid_color: tuple[int, int, int]
+    # ビューアで印を押すときの当たり:手前の面とみなす奥行きの幅(m)、マウス・ペン・指の当たりの幅(画面上の px)。
+    pick_band_m: float
+    pick_px_mouse: float
+    pick_px_pen: float
+    pick_px_touch: float
     # 位置の基準にする物の名前(OBJ の o の名前)。None のときはモデル全体。
     anchor: str | None
     # スキャンの点から外す物の名前。
@@ -334,6 +339,10 @@ def parse_config(data: dict, base_dir: Path) -> Config:
         grid_size_m=grid_size,
         grid_step_m=grid_step,
         grid_color=_parse_color(viewer, "viewer", "grid_color") or (48, 54, 61),
+        pick_band_m=_positive(viewer, "pick_band_m", "viewer", default=0.05),
+        pick_px_mouse=_positive(viewer, "pick_px_mouse", "viewer", default=6),
+        pick_px_pen=_positive(viewer, "pick_px_pen", "viewer", default=8),
+        pick_px_touch=_positive(viewer, "pick_px_touch", "viewer", default=14),
         anchor=anchor,
         exclude=exclude,
     )

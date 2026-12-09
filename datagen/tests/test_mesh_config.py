@@ -258,7 +258,9 @@ def test_markers_stages_and_viewer_values_are_parsed_with_defaults(tmp_path):
     assert config.center_point_scale == 2.0 and config.marker_min_points == 12
     assert config.scan_gap_m == 0.5
     assert (config.grid_size_m, config.grid_step_m, config.grid_color) == (6.0, 0.5, (48, 54, 61))
+    assert (config.pick_band_m, config.pick_px_mouse, config.pick_px_pen, config.pick_px_touch) == (0.05, 6, 8, 14)
     viewer = {"center_point_scale": 3.0, "scan_gap_m": 1.5}
+    viewer |= {"pick_band_m": 0.02, "pick_px_mouse": 3, "pick_px_pen": 5, "pick_px_touch": 20}
     viewer |= {"grid_size_m": 4, "grid_step_m": 0.25, "grid_color": [10, 20, 30]}
     data = modified(viewer=viewer, marker_min_points=5)
     data["marker"][0]["dummy"] = True
@@ -266,6 +268,7 @@ def test_markers_stages_and_viewer_values_are_parsed_with_defaults(tmp_path):
     assert config.center_point_scale == 3.0 and config.marker_min_points == 5 and config.markers[0].dummy
     assert config.scan_gap_m == 1.5
     assert (config.grid_size_m, config.grid_step_m, config.grid_color) == (4.0, 0.25, (10, 20, 30))
+    assert (config.pick_band_m, config.pick_px_mouse, config.pick_px_pen, config.pick_px_touch) == (0.02, 3, 5, 20)
 
 
 @pytest.mark.parametrize(
@@ -362,7 +365,15 @@ def test_config_needs_at_least_one_stage_and_positive_viewer_values(tmp_path):
         parse_config(data, tmp_path)
     with pytest.raises(ConfigError, match=r"viewer\.center_point_scale"):
         parse_config(modified(viewer={"center_point_scale": 0}), tmp_path)
-    for key in ("scan_gap_m", "grid_size_m", "grid_step_m"):
+    for key in (
+        "scan_gap_m",
+        "grid_size_m",
+        "grid_step_m",
+        "pick_band_m",
+        "pick_px_mouse",
+        "pick_px_pen",
+        "pick_px_touch",
+    ):
         for value in (0, -0.05):
             with pytest.raises(ConfigError, match=rf"viewer\.{key}"):
                 parse_config(modified(viewer={key: value}), tmp_path)

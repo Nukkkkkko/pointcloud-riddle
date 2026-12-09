@@ -84,6 +84,10 @@ def write_scans(scans: list[ScanResult], out_dir: Path, config: Config, centers:
         "center_point_scale": config.center_point_scale,
         "scan_gap_m": config.scan_gap_m,
         "grid": {"size_m": config.grid_size_m, "step_m": config.grid_step_m, "color": list(config.grid_color)},
+        "pick": {
+            "band_m": config.pick_band_m,
+            "px": {"mouse": config.pick_px_mouse, "pen": config.pick_px_pen, "touch": config.pick_px_touch},
+        },
     }
     _write(out_dir / "manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
 

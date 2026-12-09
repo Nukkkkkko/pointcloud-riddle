@@ -62,7 +62,7 @@ function main() {
     .catch(showLoadError);
 }
 
-function start(viewer, { scans, stages, centerPointScale, scanGapM, grid }) {
+function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick }) {
   const flow = new StageFlow(
     scans.map((s) => s.name),
     stages,
@@ -70,7 +70,7 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid }) {
   const { session } = flow;
   // 最初の置き場所。点はスキャナ座標のまま、画面に出すときだけ置き場所を足す(つなぐとSはTの置き場所に重なる)。
   const placements = placeScans(new Map(scans.map((s) => [s.name, scanBounds(s.positions)])), flow.stage, scanGapM);
-  viewer.setScans(scans, centerPointScale);
+  viewer.setScans(scans, centerPointScale, pick);
   viewer.setGrid(grid);
   $('stage-hint').textContent = flow.hint();
 

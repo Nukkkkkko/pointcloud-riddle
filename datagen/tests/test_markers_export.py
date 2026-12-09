@@ -522,6 +522,7 @@ def export_config(tmp_path):
     """スキャナ A、B、C、段 B→C(A が現れる)、印 a、b、c、d の設定。"""
     viewer = {"center_point_scale": 2.5, "scan_gap_m": 0.8}
     viewer |= {"grid_size_m": 4.0, "grid_step_m": 0.25, "grid_color": [10, 20, 30]}
+    viewer |= {"pick_band_m": 0.03, "pick_px_mouse": 4, "pick_px_pen": 6, "pick_px_touch": 12}
     data = {**CUBE_CONFIG, "marker": EXPORT_MARKERS, "viewer": viewer}
     data["stage"] = [{"base": "B", "moving": "C", "reveal": ["A"], "threshold_mm": 20.0, "hint": "選ぶ"}]
     return parse_config(data, tmp_path)
@@ -535,7 +536,8 @@ def test_manifest_has_stages_point_scale_and_centers_in_coordinate_order_without
     write_scans(cube_scans, tmp_path, export_config(tmp_path), EXPORT_CENTERS)
     text = (tmp_path / "manifest.json").read_text(encoding="utf-8")
     manifest = json.loads(text)
-    assert set(manifest) == {"scans", "stages", "center_point_scale", "scan_gap_m", "grid"}
+    assert set(manifest) == {"scans", "stages", "center_point_scale", "scan_gap_m", "grid", "pick"}
+    assert manifest["pick"] == {"band_m": 0.03, "px": {"mouse": 4, "pen": 6, "touch": 12}}
     assert manifest["grid"] == {"size_m": 4.0, "step_m": 0.25, "color": [10, 20, 30]}
     assert manifest["stages"] == [{"base": "B", "moving": "C", "reveal": ["A"], "threshold_mm": 20.0, "hint": "選ぶ"}]
     assert (manifest["center_point_scale"], manifest["scan_gap_m"]) == (2.5, 0.8)
