@@ -59,13 +59,13 @@ function main() {
     return;
   }
   loadScans(DATA_URL)
-    .then(({ scans }) => start(viewer, scans))
+    .then(({ scans, stages }) => start(viewer, scans, stages[0].thresholdMm))
     .catch(showLoadError);
 }
 
-function start(viewer, scans) {
+function start(viewer, scans, thresholdMm) {
   const names = scans.map((s) => s.name);
-  const session = new AlignSession(names);
+  const session = new AlignSession(names, thresholdMm);
   viewer.setScans(scans);
   $('status').textContent =
     `${names.length} つのスキャン、合計 ${scans.reduce((s, x) => s + x.count, 0).toLocaleString('ja-JP')} 点`;
@@ -85,18 +85,8 @@ function start(viewer, scans) {
     label.textContent = `スキャン ${name}`;
     const state = document.createElement('span');
     state.className = 'scan-state';
-    const resetButton = document.createElement('button');
-    resetButton.type = 'button';
-    resetButton.textContent = '戻す';
-    resetButton.setAttribute('data-testid', testId('scan-reset', name));
-    li.append(checkbox, label, state, resetButton);
+    li.append(checkbox, label, state);
     checkbox.addEventListener('change', (e) => viewer.setVisible(name, e.target.checked));
-    resetButton.addEventListener('click', () => {
-      const reset = session.reset(name);
-      lastResult = '';
-      setMessage(reset.length ? `元の位置に戻しました:${reset.join('、')}` : `スキャン ${name} は動かしていません。`);
-      refresh();
-    });
     $('scan-list').appendChild(li);
     scanRows.set(name, li);
   }
@@ -120,7 +110,7 @@ function start(viewer, scans) {
   }
 
   function nextPickText() {
-    if (session.isComplete()) return 'すべてのスキャンがつながりました。';
+    if (session.connections.length === names.length - 1) return 'すべてのスキャンがつながりました。';
     const expected = session.expectedPick();
     if (!expected) return '基準と動かすスキャンを選んでください。';
     const side = expected.side === 'base' ? '基準' : '動かす';
@@ -137,7 +127,6 @@ function start(viewer, scans) {
     $('reset-all-button').disabled = session.connections.length === 0;
     for (const [name, li] of scanRows) {
       li.querySelector('.scan-state').textContent = scanStateText(name);
-      li.querySelector('button').disabled = !session.isConnected(name);
       viewer.setTransform(name, session.getTransform(name));
     }
     viewer.setPickMarkers(
@@ -147,9 +136,6 @@ function start(viewer, scans) {
         side: i % 2 === 0 ? 'base' : 'moving',
       })),
     );
-    const stuck = session.stuckMessage();
-    $('align-stuck').hidden = !stuck;
-    $('align-stuck').textContent = stuck ?? '';
   }
 
   function select(kind, value) {
