@@ -67,6 +67,22 @@ function goodFiles(extra = {}) {
   };
 }
 
+const BAD_JSON = Symbol('JSONとして読めない manifest');
+
+// json の manifest(BAD_JSON なら壊れたJSON)で、manifest.json のエラーになり、メッセージが pattern に合うことを確かめる。
+function rejectsManifest(json, pattern) {
+  const file = json === BAD_JSON ? { badJson: true } : { json };
+  return assert.rejects(loadScans('data', fakeFetch(goodFiles({ 'data/manifest.json': file }))), (e) => {
+    assert.ok(e instanceof LoadError);
+    assert.equal(e.file, 'manifest.json');
+    assert.match(e.message, pattern);
+    return true;
+  });
+}
+
+// A に中心の点 c を1つ持たせた scans(manifest の over に使う)。
+const withCenter = (c) => ({ scans: [entry('A', 2, [c]), entry('B', 2), entry('C', 2)] });
+
 test('manifestとバイナリを読み、位置・色・反射強度の型付き配列を返す', async () => {
   const { scans } = await loadScans('data/', fakeFetch(goodFiles()));
   const scan = scans[0];
@@ -103,14 +119,10 @@ test('取得に失敗したファイル(HTTPエラー・接続失敗)はファ�
 test('スキャン名が英数字・_・-の1〜16文字でないmanifestは、manifest.jsonと理由つきのエラーになる(R-04)', async () => {
   const badNames = ['<img src=x onerror=alert(1)>', '', 'A B', 'あ', 'a'.repeat(17), 'A"B'];
   for (const name of badNames) {
-    const files = goodFiles({ 'data/manifest.json': { json: manifest({ scans: [entry(name, 2)] }) } });
-    await assert.rejects(loadScans('data', fakeFetch(files)), (e) => {
-      assert.ok(e instanceof LoadError);
-      assert.equal(e.file, 'manifest.json');
-      assert.match(e.message, /データを読み込めませんでした:manifest\.json/);
-      assert.match(e.message, /name は英数字/);
-      return true;
-    });
+    await rejectsManifest(
+      manifest({ scans: [entry(name, 2)] }),
+      /データを読み込めませんでした:manifest\.json.*name は英数字/,
+    );
   }
 });
 
@@ -126,19 +138,16 @@ test('英数字・_・-だけの16文字までのスキャン名は読み込め�
 });
 
 test('manifestの中身が不正なときはmanifest.jsonのエラーになる(R-05)', async () => {
+  // 段が参照する B・C のスキャンは残し、狙った1つだけを壊す(centers は付けて、古い形式の判定を通す)。
+  const rest = [entry('B', 2), entry('C', 2)];
   const cases = [
-    { json: manifest({ scans: [] }) },
-    { json: manifest({ scans: [{ ...entry('A', 2), offsets: { position: 0, color: 5, intensity: 9 } }] }) },
-    { json: manifest({ scans: [{ name: 'A', count: 2 }] }) },
-    { badJson: true },
+    [manifest({ scans: [] }), /scans が空/],
+    [manifest({ scans: [{ ...entry('A', 2), offsets: { position: 0, color: 5, intensity: 9 } }, ...rest] }), /offsets/],
+    [manifest({ scans: [{ name: 'A', count: 2, centers: [] }, ...rest] }), /name と file が必要/],
+    [manifest({ scans: [{ ...entry('A', 2), count: -1 }, ...rest] }), /count が0以上の整数/],
+    [BAD_JSON, /JSONとして読めません/],
   ];
-  for (const manifest of cases) {
-    await assert.rejects(loadScans('data', fakeFetch(goodFiles({ 'data/manifest.json': manifest }))), (e) => {
-      assert.ok(e instanceof LoadError);
-      assert.equal(e.file, 'manifest.json');
-      return true;
-    });
-  }
+  for (const [json, pattern] of cases) await rejectsManifest(json, pattern);
 });
 
 test('段・中心の点の大きさ・スキャンごとの中心の点を読み、段は threshold_mm を thresholdMm にして返す(FR4.2、FR15)', async () => {
@@ -149,63 +158,53 @@ test('段・中心の点の大きさ・スキャンごとの中心の点を読�
   assert.deepEqual(scans[1].centers, []);
 });
 
-test('manifestの段が、知らないスキャン名・名前の重なり・境の値0以下・説明が文字列でない、のときはエラーになる(FR15.3)', async () => {
+test('manifestの段が、知らないスキャン名・名前の重なり・形の誤り・境の値が正の数でない・説明が文字列でない、のときはエラーになる(FR15.3)', async () => {
   const bad = [
+    [{ ...STAGE, base: 'Z' }, /stages\[0\]\.base/],
     [{ ...STAGE, moving: 'Z' }, /stages\[0\]\.moving/],
     [{ ...STAGE, reveal: ['Z'] }, /stages\[0\]\.reveal/],
     [{ ...STAGE, reveal: ['A'] }, /すべて違う/],
     [{ ...STAGE, moving: 'A' }, /すべて違う/],
+    [{ ...STAGE, reveal: 'C' }, /必要です/],
     [{ ...STAGE, threshold_mm: 0 }, /threshold_mm/],
+    [{ ...STAGE, threshold_mm: -5 }, /threshold_mm/],
     [{ ...STAGE, threshold_mm: '20' }, /threshold_mm/],
     [{ ...STAGE, hint: 3 }, /hint/],
   ];
-  for (const [stage, pattern] of bad) {
-    const files = goodFiles({ 'data/manifest.json': { json: manifest({ stages: [stage] }) } });
-    await assert.rejects(loadScans('data', fakeFetch(files)), (e) => {
-      assert.ok(e instanceof LoadError);
-      assert.equal(e.file, 'manifest.json');
-      assert.match(e.message, pattern);
-      return true;
-    });
-  }
+  for (const [stage, pattern] of bad) await rejectsManifest(manifest({ stages: [stage] }), pattern);
 });
 
-test('中心の点の色が0〜255の整数でない・位置が3つの数でない、または中心の点の大きさが正の数でないときはエラーになる(R-11)', async () => {
+test('2つ目の段の誤りは、エラー文の stages の番号で分かる(FR15.3)', async () => {
+  await rejectsManifest(manifest({ stages: [STAGE, { ...STAGE, moving: 'Z' }] }), /stages\[1\]\.moving/);
+});
+
+test('中心の点の色・位置・中心の点の大きさが正しくないときはエラーになる(R-11)', async () => {
   const bad = [
-    [
-      { scans: [entry('A', 2, [{ ...CENTER, color: [256, 0, 0] }]), entry('B', 2), entry('C', 2)] },
-      /scans\[0\]\.centers\[0\]\.color/,
-    ],
-    [{ scans: [entry('A', 2, [{ ...CENTER, color: [1.5, 0, 0] }]), entry('B', 2), entry('C', 2)] }, /color/],
-    [{ scans: [entry('A', 2, [{ ...CENTER, position: [1, 2] }]), entry('B', 2), entry('C', 2)] }, /position/],
-    [{ scans: [entry('A', 2, [{ ...CENTER, position: [1, 2, null] }]), entry('B', 2), entry('C', 2)] }, /position/],
+    [withCenter({ ...CENTER, color: [256, 0, 0] }), /scans\[0\]\.centers\[0\]\.color/],
+    [withCenter({ ...CENTER, color: [-1, 0, 0] }), /color/],
+    [withCenter({ ...CENTER, color: [1.5, 0, 0] }), /color/],
+    [withCenter({ ...CENTER, color: [1, 2] }), /color/],
+    [withCenter({ ...CENTER, position: [1, 2] }), /position/],
+    [withCenter({ ...CENTER, position: [1, 2, null] }), /position/],
     [{ center_point_scale: 0 }, /center_point_scale/],
+    [{ center_point_scale: -1 }, /center_point_scale/],
   ];
-  for (const [over, pattern] of bad) {
-    const files = goodFiles({ 'data/manifest.json': { json: manifest(over) } });
-    await assert.rejects(loadScans('data', fakeFetch(files)), (e) => {
-      assert.ok(e instanceof LoadError);
-      assert.equal(e.file, 'manifest.json');
-      assert.match(e.message, pattern);
-      return true;
-    });
-  }
+  for (const [over, pattern] of bad) await rejectsManifest(manifest(over), pattern);
 });
 
-test('stages・center_point_scale・centers のない古い manifest は、データを作り直す案内つきのエラーになる(FR4.2)', async () => {
-  const old = { scans: [{ ...entry('A', 2), centers: undefined }, entry('B', 2), entry('C', 2)] };
+test('2つ目のスキャンの中心の点の誤りは、エラー文の scans と centers の番号で分かる(R-11)', async () => {
+  const scans = [entry('A', 2, [CENTER]), entry('B', 2, [CENTER, { ...CENTER, color: [0, 0, -1] }]), entry('C', 2)];
+  await rejectsManifest(manifest({ scans }), /scans\[1\]\.centers\[1\]\.color/);
+});
+
+test('stages・center_point_scale・centers のどれかがない古い manifest は、データを作り直す案内つきのエラーになる(FR4.2)', async () => {
+  const noCenters = [{ ...entry('A', 2), centers: undefined }, entry('B', 2), entry('C', 2)];
   const cases = [
-    old,
+    { scans: noCenters },
+    manifest({ scans: noCenters }),
     manifest({ stages: undefined }),
     manifest({ center_point_scale: undefined }),
     manifest({ stages: [] }),
   ];
-  for (const json of cases) {
-    await assert.rejects(loadScans('data', fakeFetch(goodFiles({ 'data/manifest.json': { json } }))), (e) => {
-      assert.ok(e instanceof LoadError);
-      assert.equal(e.file, 'manifest.json');
-      assert.match(e.message, /古い形式/);
-      return true;
-    });
-  }
+  for (const json of cases) await rejectsManifest(json, /古い形式/);
 });
