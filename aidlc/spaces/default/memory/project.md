@@ -29,6 +29,8 @@
 
 - ALWAYS コードのレビューは、3つを別々のサブエージェントで行う。code-review(実装とテストの両方。要件を満たしているか)、ponytail(実装とテストの両方。冗長さ)、test-review(テスト)。ponytail だけでレビューを済ませない。この決まりは、前の「実装とテストを別々のエージェントでレビューする」の決まりを置き換える。 (learned 2026-12-09) <!-- cid:261208-iteration1-tree-scans:build-and-test:1e95ebbcb3323c1a0f9be9f5bb78e691680f59fada5b67dfe342845c90108c93 -->
 
+- ALWAYS コミットは細かい単位で手元に積み、プッシュはある程度たまった区切りのタイミングで行う。プッシュの前に、それまでのコミットを見直し、同じ話題のコミット(例:決まりの追加が続いたもの)は、1つのコミットが大きくなりすぎない範囲でまとめてからプッシュする。この決まりは、前の「コミットのたびにプッシュまでしておく」を置き換える。 (learned 2026-12-09) <!-- cid:261208-iteration1-tree-scans:build-and-test:6f58dd531bd9400e12a506b37b6321a84951b710fd9b966ebbd803ba76a9545b -->
+
 ## Walking Skeleton
 
 <!-- Project-specific specialisation. Example: -->
