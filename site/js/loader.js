@@ -83,7 +83,7 @@ function checkStage(stage, index, names) {
 
 // manifest.json を読み、各バイナリを型付き配列にして返す。
 // 戻り値: { scans: [{ name, count, positions: Float32Array, colors: Uint8Array, intensity: Uint8Array, centers }],
-//           stages: [{ base, moving, reveal, thresholdMm, hint }], centerPointScale }
+//           stages: [{ base, moving, reveal, thresholdMm, hint }], centerPointScale, pickDepthBandM }
 // centers はスキャナ座標の中心の点 [{ position: [x, y, z], color: [r, g, b] }]。
 // baseUrl は manifest.json のあるフォルダ(末尾の / は付けても付けなくてもよい)。
 export async function loadScans(baseUrl, fetchFn = fetch) {
@@ -102,22 +102,28 @@ export async function loadScans(baseUrl, fetchFn = fetch) {
     !Array.isArray(manifest.stages) ||
     manifest.stages.length === 0 ||
     manifest.center_point_scale === undefined ||
+    manifest.pick_depth_band_m === undefined ||
     manifest.scans.some((s) => !Array.isArray(s?.centers));
   if (isOld) {
     throw new LoadError(
       'manifest.json',
-      '古い形式です(stages、center_point_scale、scans[].centers が必要です)。データを作り直してください',
+      '古い形式です(stages、center_point_scale、pick_depth_band_m、scans[].centers が必要です)。データを作り直してください',
     );
   }
   manifest.scans.forEach(checkEntry);
   const names = manifest.scans.map((s) => s.name);
   manifest.stages.forEach((stage, i) => checkStage(stage, i, names));
-  if (!isPositive(manifest.center_point_scale)) {
-    throw new LoadError('manifest.json', 'center_point_scale が正の数ではありません');
+  for (const key of ['center_point_scale', 'pick_depth_band_m']) {
+    if (!isPositive(manifest[key])) throw new LoadError('manifest.json', `${key} が正の数ではありません`);
   }
   const scans = await Promise.all(manifest.scans.map((entry) => loadOne(base, entry, fetchFn)));
   const stages = manifest.stages.map(({ threshold_mm, ...s }) => ({ ...s, thresholdMm: threshold_mm }));
-  return { scans, stages, centerPointScale: manifest.center_point_scale };
+  return {
+    scans,
+    stages,
+    centerPointScale: manifest.center_point_scale,
+    pickDepthBandM: manifest.pick_depth_band_m,
+  };
 }
 
 async function loadOne(base, entry, fetchFn) {
