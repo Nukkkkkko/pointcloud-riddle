@@ -16,9 +16,9 @@ import pytest
 from helpers import box_target, grid_residuals, pose, two_boxes_target
 
 from pcgen.cli import generate, main
-from pcgen.config import load_config, parse_config
+from pcgen.config import MarkerSpec, load_config, parse_config
 from pcgen.export import ExportError, write_excluded, write_ground_truth, write_scans
-from pcgen.markers import PALETTE, MarkerPlacementError, place_markers
+from pcgen.markers import MarkerPlacementError, center_points, check_visibility, paint_markers
 from pcgen.mesh import load_target
 from pcgen.scanner import build_scene, scan, split_by_objects, yaw_matrix
 
@@ -340,55 +340,19 @@ def test_write_reports_an_unwritable_destination(tmp_path):
         write_excluded([result], blocker / "sub")
 
 
-# ---- 印(合成した箱。既定の設定では置かない) ----
-
-
-def cube_scans(count, step=5.0):
-    """立方体を円周上から見たスキャン(印の置けない配置を作るためのもの)。"""
-    target = box_target()
-    scene = build_scene(target)
-    rng = np.random.default_rng(0)
-    scans = []
-    for i in range(count):
-        angle = 2 * np.pi * i / count
-        position = (3 * np.cos(angle), 0.5, 3 * np.sin(angle))
-        scans.append(scan(scene, target, pose(position, name="ABCDEFGH"[i]), step, 0.0, rng))
-    return scene, scans
-
-
-def test_no_common_visible_surface_raises_with_the_junction_name():
-    # 立方体の反対側にいる2台には、共通に見える面がない。
-    scene, scans = cube_scans(2)
-    with pytest.raises(MarkerPlacementError, match="A-B"):
-        place_markers(scene, scans, 1.0, 0.03, np.random.default_rng(0))
-
-
-def test_too_many_scans_for_the_palette_raises_with_the_junction_name():
-    # 色は12色=接合部4つまで。スキャン6つでは E-F で足りなくなる。
-    scene, scans = cube_scans(6)
-    assert len(PALETTE) == 12
-    with pytest.raises(MarkerPlacementError, match="E-F") as error:
-        place_markers(scene, scans, 1.0, 0.03, np.random.default_rng(0))
-    assert "色" in str(error.value)
-
+# ---- 印(合成した箱) ----
 
 CUBE_CONFIG = {
     "seed": 3,
     "object": {"mesh": "cube.obj", "length_m": 1.0},
     "scan": {"angular_step_deg": 0.25, "jitter_deg": 0.0},
+    "stage": [{"base": "B", "moving": "C", "reveal": [], "threshold_mm": 20.0, "hint": ""}],
     "scanner": [
         {"name": "A", "azimuth_deg": 0, "distance_m": 3.0, "height_m": 0.5, "color": [200, 200, 200]},
         {"name": "B", "azimuth_deg": 45, "distance_m": 3.0, "height_m": 0.5, "color": [200, 200, 200]},
         {"name": "C", "azimuth_deg": 90, "distance_m": 3.0, "height_m": 0.5, "color": [200, 200, 200]},
     ],
 }
-
-
-@pytest.fixture
-def cube_dir(tmp_path):
-    cube = o3d.geometry.TriangleMesh.create_box(1.0, 1.0, 1.0)
-    o3d.io.write_triangle_mesh(str(tmp_path / "cube.obj"), cube)
-    return tmp_path
 
 
 def box_obj(name, size, offset, first_vertex):
@@ -412,19 +376,79 @@ def test_generate_stops_when_excluding_leaves_no_points(tmp_path):
         generate(parse_config(data, tmp_path))
 
 
-def test_markers_are_placed_only_when_the_config_has_a_marker_section(cube_dir):
-    # R-07: [marker] があれば置く(接合部2つ x 3、色はすべて異なる)。なければ置かず、印の色も塗らない。
-    without = parse_config(CUBE_CONFIG, cube_dir)
-    scans, excluded, markers = generate(without)
-    assert markers == [] and [len(e.points) for e in excluded] == [0, 0, 0]
-    assert all(np.all(s.colors == [200, 200, 200]) for s in scans)
+FACE_MARKER = MarkerSpec(  # 立方体の +x の面(x = 0.5)に、方角0°(+x の側)から見て円を型抜きする
+    name="red",
+    shape="circle",
+    center=(0.5, 0.5, 0.0),
+    radius_m=0.1,
+    direction_deg=0.0,
+    depth_m=0.05,
+    color=(230, 25, 75),
+    dummy=False,
+    visible_in=("A", "B"),
+)
 
-    with_marker = parse_config({**CUBE_CONFIG, "marker": {"radius_m": 0.04}}, cube_dir)
-    scans, _, markers = generate(with_marker)
-    assert len(markers) == 6
-    assert {m.junction for m in markers} == {"A-B", "B-C"}
-    assert len({m.color for m in markers}) == 6
-    by_name = {s.name: s for s in scans}
-    for m in markers:
-        for name in m.junction.split("-"):  # 各印の点が両方のスキャンにある
-            assert np.all(by_name[name].colors == m.color, axis=1).sum() >= 10, (m.junction, m.index, name)
+
+@pytest.fixture(scope="module")
+def cube_scans():
+    """立方体を、方角0°(A)、20°(B)、180°(C。裏側)から見たスキャン。ヨーは30°ずつ回してある。"""
+    target = box_target()
+    scene = build_scene(target)
+    rng = np.random.default_rng(0)
+    scans = []
+    for name, azimuth in (("A", 0.0), ("B", 20.0), ("C", 180.0)):
+        position = (3 * np.cos(np.radians(azimuth)), 0.5, 3 * np.sin(np.radians(azimuth)))
+        scans.append(scan(scene, target, pose(position, yaw_deg=30.0, name=name), 0.5, 0.0, rng))
+    return scans
+
+
+@pytest.fixture
+def fresh_scans(cube_scans):
+    """色を塗り替えても元に戻る、スキャンの写し。"""
+    return [dataclasses.replace(s, colors=s.colors.copy()) for s in cube_scans]
+
+
+def painted_mask(scan_result, color):
+    return np.all(scan_result.colors == color, axis=1)
+
+
+def test_paint_markers_paints_only_inside_the_circle_and_counts_every_scan(fresh_scans):
+    # FR2.1、FR2.2: 面の上の円の内側だけ塗る。見えるスキャン(A、B)で数え、裏側のC(型抜きの枠に点がない)は0。
+    counts = paint_markers([FACE_MARKER], fresh_scans)
+    by_name = {s.name: s for s in fresh_scans}
+    assert counts["red"]["C"] == 0 and counts["red"]["A"] > 20 and counts["red"]["B"] > 20
+    for name in ("A", "B"):
+        painted = painted_mask(by_name[name], FACE_MARKER.color)
+        assert painted.sum() == counts["red"][name]
+        distance = np.linalg.norm(by_name[name].exact_world - FACE_MARKER.center, axis=1)
+        assert distance[painted].max() <= FACE_MARKER.radius_m  # 円の外は塗らない
+        assert painted[distance <= 0.95 * FACE_MARKER.radius_m].all()  # 円の内側は塗る(面の上なので3Dの距離でよい)
+
+
+def test_paint_markers_skips_points_outside_the_depth_range(fresh_scans):
+    # FR2.1: 中心が面から0.3 m奥にあり、奥行き0.05 m では、面の点は範囲の外。
+    deep = dataclasses.replace(FACE_MARKER, center=(0.2, 0.5, 0.0))
+    counts = paint_markers([deep], fresh_scans)
+    assert counts["red"] == {"A": 0, "B": 0, "C": 0}
+    assert not any(painted_mask(s, deep.color).any() for s in fresh_scans)
+
+
+def test_check_visibility_accepts_the_expected_scans_and_names_the_mismatch():
+    # FR3.4: 写るはずのスキャンで最低数以上、それ以外で0点。違えば、印と、スキャンと、点数を示して止まる。
+    counts = {"red": {"A": 30, "B": 12, "C": 0}}
+    check_visibility([FACE_MARKER], counts, 12)  # 境目:ちょうど12点は写っている
+    with pytest.raises(MarkerPlacementError, match=r"red.*B.*11"):  # 少ない
+        check_visibility([FACE_MARKER], {"red": {"A": 30, "B": 11, "C": 0}}, 12)
+    with pytest.raises(MarkerPlacementError, match=r"red.*C.*3"):  # 写らないはずのスキャンに写っている
+        check_visibility([FACE_MARKER], {"red": {"A": 30, "B": 12, "C": 3}}, 12)
+
+
+def test_center_points_are_in_scanner_coordinates_and_only_for_scans_that_got_paint(cube_scans):
+    # FR4.1: 塗られたスキャンだけに、中心を、そのスキャンの座標に直した点を付ける(正解の変換で戻すと中心になる)。
+    counts = {"red": {"A": 30, "B": 30, "C": 0}}
+    centers = center_points([FACE_MARKER], counts, cube_scans)
+    assert set(centers["red"]) == {"A", "B"}
+    by_name = {s.name: s for s in cube_scans}
+    for name, position in centers["red"].items():
+        world = by_name[name].pose.rotation @ position + by_name[name].pose.position
+        assert np.allclose(world, FACE_MARKER.center, atol=1e-9)
