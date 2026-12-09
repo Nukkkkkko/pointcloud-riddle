@@ -34,6 +34,7 @@ export function placeScans(bounds, { base, moving }, gapM) {
 }
 
 // いま使う置き場所。つないだスキャンは、つなぎ先(基準)の置き場所に置く。connections: [{ base, moving }]
+// つなぎ先は1段しかたどらない。段1は基準と動かすの1組だけがつながるので足りる。つなぎ先がさらに別のスキャンにつながる段ができたら、根までたどること。
 export function placementOf(name, placements, connections) {
   return placements.get(connections.find((c) => c.moving === name)?.base ?? name);
 }

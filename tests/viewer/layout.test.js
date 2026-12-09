@@ -24,25 +24,17 @@ test('scanBounds は、点の位置の最小と最大を返す', () => {
   assert.throws(() => scanBounds(new Float32Array(0)), /点がありません/);
 });
 
-test('置き場所:TとSは、外形の横が設定の幅だけあいて並び、全体が原点を中心にそろい、底が床(y = 0)に付く', () => {
-  const places = placeScans(BOUNDS, STAGE, GAP);
-  const t = placed(BOUNDS.get('T'), places.get('T'));
-  const s = placed(BOUNDS.get('S'), places.get('S'));
-  assert.ok(Math.abs(s.min[0] - t.max[0] - GAP) < 1e-9, 'TとSの横のあき');
-  assert.ok(Math.abs((t.min[0] + s.max[0]) / 2) < 1e-9, '2つの全体が x = 0 を中心にそろう');
-  for (const b of [t, s]) {
-    assert.ok(Math.abs(b.min[1]) < 1e-9, '底が床');
-    assert.ok(Math.abs(center(b, 2)) < 1e-9, '奥行きの中心が z = 0');
-  }
-});
-
-test('置き場所:幅の設定を変えると、あきがそのとおりに変わる。Tの外形の中心がSの左にある', () => {
-  for (const gap of [0.1, 2]) {
+test('置き場所:TはSの左で、外形の横が設定の幅だけあいて並ぶ(幅を変えればそのとおりに変わる)。全体が原点を中心にそろい、底が床(y = 0)に付く', () => {
+  for (const gap of [GAP, 0.1, 2]) {
     const places = placeScans(BOUNDS, STAGE, gap);
     const t = placed(BOUNDS.get('T'), places.get('T'));
     const s = placed(BOUNDS.get('S'), places.get('S'));
-    assert.ok(Math.abs(s.min[0] - t.max[0] - gap) < 1e-9);
-    assert.ok(center(t, 0) < center(s, 0));
+    assert.ok(Math.abs(s.min[0] - t.max[0] - gap) < 1e-9, `TとSの横のあき ${gap}`);
+    assert.ok(Math.abs((t.min[0] + s.max[0]) / 2) < 1e-9, '2つの全体が x = 0 を中心にそろう');
+    for (const b of [t, s]) {
+      assert.ok(Math.abs(b.min[1]) < 1e-9, '底が床');
+      assert.ok(Math.abs(center(b, 2)) < 1e-9, '奥行きの中心が z = 0');
+    }
   }
 });
 
@@ -90,11 +82,4 @@ test('表示の変換は「置き場所 × 位置合わせの変換」。つな�
   const onS = displayTransform(placementOf('S', places, connections), a);
   const onT = displayTransform(placementOf('T', places, connections), identityTransform());
   sPoints.forEach((p, i) => assertClose(assert, applyTransform(onS, p), applyTransform(onT, tPoints[i]), 1e-6));
-  assert.deepEqual(onS.rotation, a.rotation);
-  assertClose(
-    assert,
-    onS.translation,
-    a.translation.map((v, i) => v + places.get('T')[i]),
-    1e-9,
-  );
 });
