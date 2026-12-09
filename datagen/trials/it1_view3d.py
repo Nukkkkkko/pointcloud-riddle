@@ -14,22 +14,9 @@ from pathlib import Path
 
 import numpy as np
 import open3d as o3d
+from it1_views import read_scan
 
 REINDEER_GRAY = np.array([0.75, 0.75, 0.75])
-
-
-def read_points(data_dir: Path, entry: dict) -> tuple[np.ndarray, np.ndarray]:
-    """manifest の1項目から、スキャナ座標の位置 (N, 3) と色 (N, 3、0〜1) を読む。"""
-    n = entry["count"]
-    path = data_dir / entry["file"]
-    try:
-        data = path.read_bytes()
-    except OSError as error:
-        raise SystemExit(f"エラー:点のファイルを読めません: {path}({error})") from error
-    offsets = entry["offsets"]
-    points = np.frombuffer(data, dtype="<f4", count=3 * n, offset=offsets["position"]).reshape(n, 3)
-    colors = np.frombuffer(data, dtype=np.uint8, count=3 * n, offset=offsets["color"]).reshape(n, 3)
-    return points.astype(np.float64), colors.astype(np.float64) / 255.0
 
 
 def read_json(path: Path) -> dict:
@@ -65,12 +52,13 @@ def main() -> None:
     geometries = []
     for entry in manifest["scans"]:
         if entry["name"] in names:
-            geometries.append(to_cloud(*read_points(args.data, entry), truth[entry["name"]]))
+            points, colors = read_scan(args.data, entry)
+            geometries.append(to_cloud(points, colors / 255.0, truth[entry["name"]]))
     if args.reindeer:
         reindeer_dir = args.ground_truth.parent
         for entry in read_json(reindeer_dir / "reindeer_manifest.json")["scans"]:
             if entry["name"] in names and entry["count"] > 0:
-                points, _ = read_points(reindeer_dir, entry)
+                points, _ = read_scan(reindeer_dir, entry)
                 gray = np.tile(REINDEER_GRAY, (len(points), 1))
                 geometries.append(to_cloud(points, gray, truth[entry["name"]]))
     geometries.append(o3d.geometry.TriangleMesh.create_coordinate_frame(size=0.3))

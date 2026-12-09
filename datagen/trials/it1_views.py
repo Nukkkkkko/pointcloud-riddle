@@ -23,9 +23,13 @@ BACKGROUND = 24
 
 
 def read_scan(data_dir: Path, entry: dict) -> tuple[np.ndarray, np.ndarray]:
-    """manifest の1項目から、スキャナ座標の位置 (N, 3) と色 (N, 3) を読む。"""
+    """manifest の1項目から、スキャナ座標の位置 (N, 3) と色 (N, 3、uint8) を読む。it1_view3d.py も使う。"""
     n = entry["count"]
-    data = (data_dir / entry["file"]).read_bytes()
+    path = data_dir / entry["file"]
+    try:
+        data = path.read_bytes()
+    except OSError as error:
+        raise SystemExit(f"エラー:点のファイルを読めません: {path}({error})") from error
     offsets = entry["offsets"]
     points = np.frombuffer(data, dtype="<f4", count=3 * n, offset=offsets["position"]).reshape(n, 3)
     colors = np.frombuffer(data, dtype=np.uint8, count=3 * n, offset=offsets["color"]).reshape(n, 3)
@@ -84,28 +88,19 @@ def main() -> None:
         rotation, translation = np.array(truth[name]["rotation"]), np.array(truth[name]["translation"])
         world[name] = points @ rotation.T + translation
         eyes[name] = translation
-    first, second, third = (e["name"] for e in entries[:3])
     names = [e["name"] for e in entries]
+    first = names[0]
 
-    save(
-        render(world[first], colors[first], eyes[first]),
-        f"{first}: seen from its scanner",
-        args.out / f"view_{first}.png",
-    )
+    for name in names[:3]:
+        save(
+            render(world[name], colors[name], eyes[name]),
+            f"{name}: seen from its scanner",
+            args.out / f"view_{name}.png",
+        )
     save(
         render(np.concatenate([world[n] for n in names]), np.concatenate([colors[n] for n in names]), eyes[first]),
         f"{' + '.join(names)}: overlaid with the ground truth, seen from {first}'s side",
         args.out / "view_overlay.png",
-    )
-    save(
-        render(world[second], colors[second], eyes[second]),
-        f"{second}: seen from its scanner",
-        args.out / f"view_{second}.png",
-    )
-    save(
-        render(world[third], colors[third], eyes[third]),
-        f"{third}: seen from its scanner",
-        args.out / f"view_{third}.png",
     )
 
 
