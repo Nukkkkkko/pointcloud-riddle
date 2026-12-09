@@ -1,13 +1,15 @@
-// 点群の描画(Three.js)。色の切り替え、点サイズ、表示切り替え、点の選択、選んだ点の印を扱う。
-// 位置合わせのルールは session.js が持ち、ここは描画と当たり判定だけを受け持つ。
+// 点群の描画(Three.js)。色の切り替え、点サイズ、表示切り替え、中心の点、点の選択、選んだ点の印を扱う。
+// 位置合わせのルールは session.js が、点の選び方の規則は pick.js が持ち、ここは描画と当たり判定だけを受け持つ。
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { choosePick } from './pick.js';
 
 const DEFAULT_POINT_SIZE = 0.02;
 // 点をクリック・タップで選ぶときの当たり判定の半径(画面上のピクセル)。タッチは指が太いので広げる。
 const PICK_RADIUS_PX = { mouse: 10, pen: 14, touch: 28 };
-// 一番手前の点から、この奥行き(m)の範囲にある点のうち、ポインタにいちばん近いものを選ぶ。
+// 一番手前の当たりから、この奥行き(m)の範囲にある中心の点を優先して選ぶ(なければ、範囲内の点のうちポインタにいちばん近いもの)。
+// 仮の値(FR9.1 の5 cm)。manifest にはまだ渡す口がない。
 const PICK_DEPTH_BAND_M = 0.05;
 // タップとみなす、指やマウスの移動量(px)と時間(ms)の上限。
 const TAP_MAX_MOVE_PX = 8;
@@ -59,10 +61,11 @@ function toMatrix4({ rotation: r, translation: t }) {
 export class PointViewer {
   constructor(container) {
     this.container = container;
-    this.entries = new Map(); // name -> { group, points, rgb, intensity }
+    this.entries = new Map(); // name -> { group, points, centers, rgb, intensity }
     this.pickMarkers = [];
     this.needsRender = true;
     this.pointSize = DEFAULT_POINT_SIZE;
+    this.centerPointScale = 1; // 中心の点の大きさ(ほかの点の何倍か)。setScans で受け取る
     this.colorMode = 'rgb';
     this.onTap = null; // ({ clientX, clientY, pointerType }) => void
 
@@ -90,8 +93,10 @@ export class PointViewer {
     this.needsRender = true;
   }
 
-  // scans: loader.js の戻り値。座標は保存されたまま(スキャナ座標)で表示する。
-  setScans(scans) {
+  // scans: loader.js の戻り値(scans)。座標は保存されたまま(スキャナ座標)で表示する。
+  // centerPointScale: 中心の点の大きさ。点サイズの何倍か(loader.js の戻り値の centerPointScale)。
+  setScans(scans, centerPointScale) {
+    this.centerPointScale = centerPointScale;
     for (const scan of scans) {
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.BufferAttribute(scan.positions, 3));
@@ -104,11 +109,36 @@ export class PointViewer {
         geometry,
         new THREE.PointsMaterial({ size: this.pointSize, vertexColors: true, sizeAttenuation: true }),
       );
+      // 中心の点は、スキャンと同じグループに入れる(つないだときに一緒に動く)。色は印の色で、色の切り替えの対象外。
+      const centerGeometry = new THREE.BufferGeometry();
+      centerGeometry.setAttribute(
+        'position',
+        new THREE.Float32BufferAttribute(
+          scan.centers.flatMap((c) => c.position),
+          3,
+        ),
+      );
+      centerGeometry.setAttribute(
+        'color',
+        new THREE.Uint8BufferAttribute(
+          scan.centers.flatMap((c) => c.color),
+          3,
+          true,
+        ),
+      );
+      const centers = new THREE.Points(
+        centerGeometry,
+        new THREE.PointsMaterial({
+          size: this.pointSize * centerPointScale,
+          vertexColors: true,
+          sizeAttenuation: true,
+        }),
+      );
       const group = new THREE.Group();
       group.matrixAutoUpdate = false;
-      group.add(points);
+      group.add(points, centers);
       this.scene.add(group);
-      this.entries.set(scan.name, { group, points, rgb, intensity });
+      this.entries.set(scan.name, { group, points, centers, rgb, intensity });
     }
     this.#frameAll();
     this.setColorMode(this.colorMode);
@@ -135,7 +165,10 @@ export class PointViewer {
 
   setPointSize(size) {
     this.pointSize = size;
-    for (const entry of this.entries.values()) entry.points.material.size = size;
+    for (const { points, centers } of this.entries.values()) {
+      points.material.size = size;
+      centers.material.size = size * this.centerPointScale;
+    }
     this.requestRender();
   }
 
@@ -191,15 +224,15 @@ export class PointViewer {
     const worldPerPixel = (2 * distance * Math.tan((this.camera.fov * Math.PI) / 360)) / rect.height;
     this.raycaster.params.Points.threshold = (PICK_RADIUS_PX[pointerType] ?? PICK_RADIUS_PX.mouse) * worldPerPixel;
     entry.group.updateMatrixWorld(true);
-    const hits = this.raycaster.intersectObject(entry.points, false);
-    if (hits.length === 0) return null;
-    const nearest = hits[0].distance;
-    const best = hits
-      .filter((h) => h.distance <= nearest + PICK_DEPTH_BAND_M)
-      .reduce((a, b) => (b.distanceToRay < a.distanceToRay ? b : a));
+    const best = choosePick(
+      this.raycaster.intersectObject(entry.points, false),
+      this.raycaster.intersectObject(entry.centers, false),
+      PICK_DEPTH_BAND_M,
+    );
+    if (!best) return null;
     // 当たった頂点そのもの(レイ上の最近点ではなく)の座標を返す。
     const vertex = new THREE.Vector3()
-      .fromBufferAttribute(entry.points.geometry.getAttribute('position'), best.index)
+      .fromBufferAttribute(best.object.geometry.getAttribute('position'), best.index)
       .applyMatrix4(entry.group.matrixWorld);
     return [vertex.x, vertex.y, vertex.z];
   }
