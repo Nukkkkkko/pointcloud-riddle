@@ -274,10 +274,12 @@ def test_cli_refuses_a_ground_truth_folder_that_is_the_viewer_output_and_writes_
         (
             (
                 'seed = 1\n[object]\nmesh="m.obj"\nlength_m=1\n[scan]\nangular_step_deg=1\n'
+                '[[stage]]\nbase="A"\nmoving="B"\nreveal=[]\nthreshold_mm=1\nhint=""\n'  # 段は正しい(確かめの順に頼らない)
                 '[[scanner]]\nname="A"\nazimuth_deg=0\ndistance_m=3\nheight_m=1\ncolor=[1,2,3]\n'
+                '[[scanner]]\nname="B"\nazimuth_deg=45\ndistance_m=3\nheight_m=1\ncolor=[1,2,3]\n'
                 '[[scanner]]\nname="A"\nazimuth_deg=90\ndistance_m=3\nheight_m=1\ncolor=[1,2,3]\n'
             ),
-            r"scanner\[1\]\.name.*重なって",  # 名前が重なる
+            r"scanner\[2\]\.name.*重なって",  # 名前が重なる
         ),
     ],
 )
@@ -307,59 +309,81 @@ def test_cli_reports_a_model_error_with_the_offending_item(tmp_path, capsys):
 
 # ---- 書き出し(合成した箱) ----
 
-EXPORT_MARKERS = [  # 本物 a(B と C に写る)と、ダミー b(B だけ)。色は別々
-    {"name": "a", "shape": "circle", "center": [0, 0, 0], "radius_m": 0.1, "direction_deg": 0, "depth_m": 0.1}
-    | {"color": [1, 2, 3], "visible_in": ["B", "C"]},
-    {"name": "b", "shape": "circle", "center": [0, 1, 0], "radius_m": 0.1, "direction_deg": 0, "depth_m": 0.1}
-    | {"color": [9, 9, 9], "dummy": True, "visible_in": ["B"]},
+def export_marker(name, color, visible_in, *, dummy=False):
+    return {"name": name, "shape": "circle", "center": [0, 0, 0], "radius_m": 0.1, "direction_deg": 0, "depth_m": 0.1} | {
+        "color": color,
+        "visible_in": visible_in,
+        "dummy": dummy,
+    }
+
+
+# スキャナ B、C が基準と動かす。a は本物で B と C に写る。b はダミーで B だけ。
+# c は本物だが B だけに写る(組にならない)。d はダミーだが B と C の両方に写る(本物ではないので組にならない)。
+EXPORT_MARKERS = [
+    export_marker("a", [1, 2, 3], ["B", "C"]),
+    export_marker("b", [9, 9, 9], ["B"], dummy=True),
+    export_marker("c", [4, 5, 6], ["B"]),
+    export_marker("d", [7, 8, 9], ["B", "C"], dummy=True),
 ]
-# 中心の点(スキャナ座標)。a は B で x が大きい側、b は B で x が小さい側にあるので、座標の順は b、a になる。
+# 中心の点(スキャナ座標)。B の座標の順は b、a、d、c、C の順は a、d(設定の順と違う)。
 EXPORT_CENTERS = {
     "a": {"B": np.array([0.3, 0.0, 0.0]), "C": np.array([0.1, 0.0, 0.0])},
     "b": {"B": np.array([0.2, 0.5, 0.0])},
+    "c": {"B": np.array([0.5, 0.0, 0.0])},
+    "d": {"B": np.array([0.4, 1.0, 0.0]), "C": np.array([0.6, 1.0, 0.0])},
 }
-EXPORT_COUNTS = {"a": {"A": 0, "B": 30, "C": 25}, "b": {"A": 0, "B": 14, "C": 0}}
+EXPORT_COUNTS = {
+    "a": {"A": 0, "B": 30, "C": 25},
+    "b": {"A": 0, "B": 14, "C": 0},
+    "c": {"A": 0, "B": 20, "C": 0},
+    "d": {"A": 0, "B": 15, "C": 15},
+}
 
 
 def export_config(tmp_path):
-    """スキャナ A、B、C、段 B→C(A が現れる)、印 a(本物)と b(ダミー)の設定。"""
+    """スキャナ A、B、C、段 B→C(A が現れる)、印 a、b、c、d の設定。"""
     data = {**CUBE_CONFIG, "marker": EXPORT_MARKERS, "viewer": {"center_point_scale": 2.5}}
     data["stage"] = [{"base": "B", "moving": "C", "reveal": ["A"], "threshold_mm": 20.0, "hint": "選ぶ"}]
     return parse_config(data, tmp_path)
 
 
-def test_manifest_has_stages_point_scale_and_centers_in_coordinate_order(tmp_path, cube_scans):
-    # FR4.2、FR15: 段と大きさは設定のまま。中心の点はスキャンごとに、座標の順(設定の順ではない)で持つ。
+def test_manifest_has_stages_point_scale_and_centers_in_coordinate_order_without_saying_which_is_real(
+    tmp_path, cube_scans
+):
+    # FR4.2、FR4.3、FR15、NFR2: 段と大きさは設定のまま。中心の点はスキャンごとに、座標の順(設定の順ではない)で持つ。
+    # 本物にもダミーにも同じ形の中心の点が付き、本物かダミーか、印の名前は、キーにも値にも出ない。
     write_scans(cube_scans, tmp_path, export_config(tmp_path), EXPORT_CENTERS)
-    manifest = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
+    text = (tmp_path / "manifest.json").read_text(encoding="utf-8")
+    manifest = json.loads(text)
+    assert set(manifest) == {"scans", "stages", "center_point_scale"}
     assert manifest["stages"] == [{"base": "B", "moving": "C", "reveal": ["A"], "threshold_mm": 20.0, "hint": "選ぶ"}]
     assert manifest["center_point_scale"] == 2.5
+    assert all(set(s) == {"name", "file", "count", "offsets", "centers"} for s in manifest["scans"])
+    assert all(set(c) == {"position", "color"} for s in manifest["scans"] for c in s["centers"])
+    assert not re.search(r"dummy|real|本物|ダミー", text)
     centers = {s["name"]: s["centers"] for s in manifest["scans"]}
     assert centers["A"] == []
     assert centers["B"] == [
         {"position": [0.2, 0.5, 0.0], "color": [9, 9, 9]},
         {"position": [0.3, 0.0, 0.0], "color": [1, 2, 3]},
+        {"position": [0.4, 1.0, 0.0], "color": [7, 8, 9]},
+        {"position": [0.5, 0.0, 0.0], "color": [4, 5, 6]},
     ]
-    assert centers["C"] == [{"position": [0.1, 0.0, 0.0], "color": [1, 2, 3]}]
-
-
-def test_manifest_does_not_say_which_marker_is_real(tmp_path, cube_scans):
-    # NFR2、FR4.3: 本物にもダミーにも同じ形の中心の点が付き、本物かダミーかは書かない。
-    write_scans(cube_scans, tmp_path, export_config(tmp_path), EXPORT_CENTERS)
-    text = (tmp_path / "manifest.json").read_text(encoding="utf-8")
-    manifest = json.loads(text)
-    assert all(set(c) == {"position", "color"} for s in manifest["scans"] for c in s["centers"])
-    assert not re.search(r"dummy|real|本物|ダミー|\"a\"|\"b\"", text)  # 印の名前も出さない
+    assert centers["C"] == [
+        {"position": [0.1, 0.0, 0.0], "color": [1, 2, 3]},
+        {"position": [0.6, 1.0, 0.0], "color": [7, 8, 9]},
+    ]
 
 
 def test_ground_truth_has_markers_with_painted_counts_and_the_real_pairs_of_each_stage(tmp_path, cube_scans):
-    # FR5、FR5.1: 印ごとに本物かダミーか・塗った点数・中心の点。段ごとに本物の印の名前(基準と動かすの両方に写る印)。
+    # FR5、FR5.1: 印ごとに本物かダミーか・塗った点数・中心の点。段ごとに、基準と動かすの両方に写る本物の印の名前だけ
+    # (片方にだけ写る本物 c と、両方に写るダミー d は、組にならない)。
     path = tmp_path / "out" / "ground_truth.json"
     write_ground_truth(cube_scans, export_config(tmp_path), EXPORT_COUNTS, EXPORT_CENTERS, path)
     truth = json.loads(path.read_text(encoding="utf-8"))
     markers = {m["name"]: m for m in truth["markers"]}
-    assert list(markers) == ["a", "b"]
-    assert (markers["a"]["dummy"], markers["b"]["dummy"]) == (False, True)
+    assert list(markers) == ["a", "b", "c", "d"]
+    assert [m["dummy"] for m in markers.values()] == [False, True, False, True]
     assert markers["a"]["painted"] == {"A": 0, "B": 30, "C": 25} and markers["a"]["visible_in"] == ["B", "C"]
     assert markers["a"]["centers"] == {"B": [0.3, 0.0, 0.0], "C": [0.1, 0.0, 0.0]}
     assert markers["b"]["centers"] == {"B": [0.2, 0.5, 0.0]} and markers["b"]["color"] == [9, 9, 9]
@@ -379,7 +403,7 @@ def test_binary_and_manifest_match_the_documented_layout_and_excluded_files_use_
     target = two_boxes_target()
     result = scan(build_scene(target), target, pose((0.0, 0.5, 5.0), name="Red"), 1.0, 0.0, np.random.default_rng(0))
     kept, excluded = split_by_objects(result, target.object_ids(["front"]))
-    write_scans([kept], tmp_path / "site", export_config(tmp_path), {})
+    write_scans([kept], tmp_path / "site", export_config(tmp_path), EXPORT_CENTERS)
     write_excluded([excluded], tmp_path / "out")
     for directory, manifest_name, expected, file_name in (
         (tmp_path / "site", "manifest.json", kept, "scan_Red.bin"),
@@ -409,12 +433,11 @@ def test_write_reports_an_unwritable_destination(tmp_path):
     result = scan(build_scene(target), target, pose((0.0, 0.5, 3.0), name="Red"), 5.0, 0.0, np.random.default_rng(0))
     blocker = tmp_path / "file"
     blocker.write_text("x")
+    config = export_config(tmp_path)
     with pytest.raises(ExportError, match="書き出せません"):
-        write_scans([result], blocker / "sub", export_config(tmp_path), {})
+        write_scans([result], blocker / "sub", config, EXPORT_CENTERS)
     with pytest.raises(ExportError, match="書き出せません"):
-        write_ground_truth(
-            [result], dataclasses.replace(export_config(tmp_path), markers=()), {}, {}, blocker / "t.json"
-        )
+        write_ground_truth([result], config, EXPORT_COUNTS, EXPORT_CENTERS, blocker / "t.json")
     with pytest.raises(ExportError, match="書き出せません"):
         write_excluded([result], blocker / "sub")
 

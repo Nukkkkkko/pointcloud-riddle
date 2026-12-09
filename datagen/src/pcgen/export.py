@@ -69,7 +69,7 @@ def _scan_centers(config: Config, centers: Centers, scan: ScanResult) -> list[di
     found = [
         {"position": centers[m.name][scan.name].tolist(), "color": list(m.color)}
         for m in config.markers
-        if scan.name in centers.get(m.name, {})
+        if scan.name in centers[m.name]
     ]
     return sorted(found, key=lambda c: c["position"])
 
