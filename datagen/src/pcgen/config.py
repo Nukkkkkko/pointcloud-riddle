@@ -35,6 +35,33 @@ class ScannerSpec:
 
 
 @dataclass(frozen=True)
+class MarkerSpec:
+    """印1つの設定。決めた方向から、円の形に型抜きして塗る。"""
+
+    name: str
+    shape: str
+    center: tuple[float, float, float]  # 共通座標
+    radius_m: float
+    # 型抜きの方角。スキャナの azimuth_deg と同じ測り方で、この方角から原点の縦軸へ向かう水平の向きに型抜きする。
+    direction_deg: float
+    depth_m: float  # 中心から前後にこの範囲の点だけ塗る
+    color: tuple[int, int, int]
+    dummy: bool
+    visible_in: tuple[str, ...]  # 写るはずのスキャン(期待値。塗る相手は絞らない)
+
+
+@dataclass(frozen=True)
+class StageSpec:
+    """段1つの設定。base に moving を合わせ、判定が通ると reveal が現れる。"""
+
+    base: str
+    moving: str
+    reveal: tuple[str, ...]
+    threshold_mm: float
+    hint: str
+
+
+@dataclass(frozen=True)
 class Config:
     seed: int
     mesh_path: Path
@@ -45,9 +72,13 @@ class Config:
     noise_sigma_m: float
     # レイの角度に足す乱数の幅(度)。水平・垂直それぞれ ±この値。
     jitter_deg: float
-    # None のときは、印を置かない。
-    marker_radius_m: float | None
     scanners: tuple[ScannerSpec, ...]
+    stages: tuple[StageSpec, ...]
+    markers: tuple[MarkerSpec, ...] = ()
+    # 印が「写る」とみなす、塗った点の最低数。
+    marker_min_points: int = 12
+    # 中心の点の大きさ(ほかの点の何倍か)。
+    center_point_scale: float = 2.0
     # 位置の基準にする物の名前(OBJ の o の名前)。None のときはモデル全体。
     anchor: str | None = None
     # スキャンの点から外す物の名前。
@@ -111,6 +142,84 @@ def _parse_scanner(index: int, table: dict) -> ScannerSpec:
     )
 
 
+def _required(table: dict, key: str, where: str):
+    if key not in table:
+        raise ConfigError(f"{where}.{key}: 必須の項目がありません")
+    return table[key]
+
+
+def _scanner_names(table: dict, key: str, where: str, known: set[str], *, single: bool = False):
+    """スキャンの名前(設定にあるもの)の配列。single のときは、名前1つ。"""
+    value = _required(table, key, where)
+    names = [value] if single else value
+    if not isinstance(names, list) or not all(isinstance(v, str) for v in names):
+        raise ConfigError(
+            f"{where}.{key}: スキャンの名前(文字列){'' if single else 'の配列'}である必要があります(値: {value!r})"
+        )
+    for v in names:
+        if v not in known:
+            raise ConfigError(f"{where}.{key}: 設定にないスキャン名です(値: {v!r}。あるのは {sorted(known)})")
+    return names[0] if single else tuple(names)
+
+
+def _parse_marker(index: int, table: dict, known: set[str]) -> MarkerSpec:
+    where = f"marker[{index}]"
+    if not isinstance(table, dict):
+        raise ConfigError(f"{where}: テーブルである必要があります")
+    name = _required(table, "name", where)
+    if not isinstance(name, str) or not name:
+        raise ConfigError(f"{where}.name: 空でない文字列である必要があります(値: {name!r})")
+    shape = _required(table, "shape", where)
+    if shape != "circle":
+        raise ConfigError(f'{where}.shape: いまは "circle" だけです(値: {shape!r})')
+    center = _required(table, "center", where)
+    if (
+        not isinstance(center, list)
+        or len(center) != 3
+        or not all(isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c) for c in center)
+    ):
+        raise ConfigError(f"{where}.center: 有限の数3つ(x, y, z)の配列である必要があります(値: {center!r})")
+    dummy = table.get("dummy", False)
+    if not isinstance(dummy, bool):
+        raise ConfigError(f"{where}.dummy: true か false である必要があります(値: {dummy!r})")
+    _required(table, "color", where)
+    visible_in = _scanner_names(table, "visible_in", where, known)
+    if not visible_in:
+        raise ConfigError(f"{where}.visible_in: 写るスキャンが1つ以上要ります")
+    return MarkerSpec(
+        name=name,
+        shape=shape,
+        center=(float(center[0]), float(center[1]), float(center[2])),
+        radius_m=_positive(table, "radius_m", where),
+        direction_deg=_number(table, "direction_deg", where),
+        depth_m=_positive(table, "depth_m", where),
+        color=_parse_color(table, where),
+        dummy=dummy,
+        visible_in=visible_in,
+    )
+
+
+def _parse_stage(index: int, table: dict, known: set[str]) -> StageSpec:
+    where = f"stage[{index}]"
+    if not isinstance(table, dict):
+        raise ConfigError(f"{where}: テーブルである必要があります")
+    base = _scanner_names(table, "base", where, known, single=True)
+    moving = _scanner_names(table, "moving", where, known, single=True)
+    reveal = _scanner_names(table, "reveal", where, known)
+    seen = {base}
+    for key, group in (("moving", [moving]), ("reveal", reveal)):
+        for name in group:
+            if name in seen:
+                raise ConfigError(
+                    f"{where}.{key}: base、moving、reveal は、すべて違うスキャンである必要があります({name!r} が重なっています)"
+                )
+            seen.add(name)
+    hint = _required(table, "hint", where)
+    if not isinstance(hint, str):
+        raise ConfigError(f"{where}.hint: 文字列である必要があります(値: {hint!r})")
+    return StageSpec(base, moving, reveal, _positive(table, "threshold_mm", where), hint)
+
+
 def _parse_object_names(obj: dict, key: str) -> tuple[str, ...]:
     value = obj.get(key, [])
     if not isinstance(value, list) or not all(isinstance(v, str) and v for v in value):
@@ -122,11 +231,18 @@ def parse_config(data: dict, base_dir: Path) -> Config:
     """読み込み済みの設定(辞書)を検証して Config にする。"""
     obj = data.get("object", {})
     scan = data.get("scan", {})
-    marker = data.get("marker")
+    markers = data.get("marker", [])
+    stages = data.get("stage", [])
     scanners = data.get("scanner", [])
 
-    if marker is not None and not isinstance(marker, dict):
-        raise ConfigError("marker: テーブルである必要があります")
+    if isinstance(markers, dict):
+        raise ConfigError(
+            "marker: 印は [[marker]] で1つずつ書きます([marker] と radius_m は使えません)。書き直してください"
+        )
+    if not isinstance(markers, list):
+        raise ConfigError(f"marker: [[marker]] の配列である必要があります(値: {markers!r})")
+    if not isinstance(stages, list) or not stages:
+        raise ConfigError("stage: 段が1つ以上要ります([[stage]] で書きます)")
     if not isinstance(scanners, list) or len(scanners) < MIN_SCANNERS:
         count = len(scanners) if isinstance(scanners, list) else 0
         raise ConfigError(f"scanner: スキャナは{MIN_SCANNERS}台以上必要です(今は{count}台)")
@@ -169,6 +285,15 @@ def parse_config(data: dict, base_dir: Path) -> Config:
         for i, spec in enumerate(parsed_scanners):
             if spec.color is None:
                 raise ConfigError(f"scanner[{i}].color: object.texture がないので、ベース色が必要です")
+    scanner_names = {spec.name for spec in parsed_scanners}
+    parsed_markers = tuple(_parse_marker(i, t, scanner_names) for i, t in enumerate(markers))
+    marker_names = [m.name for m in parsed_markers]
+    for i, name in enumerate(marker_names):
+        if name in marker_names[:i]:
+            raise ConfigError(f"marker[{i}].name: marker[{marker_names.index(name)}] と重なっています(値: {name!r})")
+    min_points = data.get("marker_min_points", 12)
+    if isinstance(min_points, bool) or not isinstance(min_points, int) or min_points < 1:
+        raise ConfigError(f"marker_min_points: 1以上の整数である必要があります(値: {min_points!r})")
 
     return Config(
         seed=seed,
@@ -178,8 +303,11 @@ def parse_config(data: dict, base_dir: Path) -> Config:
         angular_step_deg=step,
         noise_sigma_m=noise,
         jitter_deg=jitter,
-        marker_radius_m=None if marker is None else _positive(marker, "radius_m", "marker"),
         scanners=parsed_scanners,
+        stages=tuple(_parse_stage(i, t, scanner_names) for i, t in enumerate(stages)),
+        markers=parsed_markers,
+        marker_min_points=min_points,
+        center_point_scale=_positive(data.get("viewer", {}), "center_point_scale", "viewer", default=2.0),
         anchor=anchor,
         exclude=exclude,
     )

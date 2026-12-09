@@ -183,10 +183,11 @@ def test_scanner_name_outside_the_rule_is_rejected(tmp_path, name):
 
 
 def test_scanner_name_at_the_limits_is_accepted(tmp_path):
-    config = parse_config(with_scanner(0, name="a" * 16), tmp_path)
-    assert config.scanners[0].name == "a" * 16
-    assert parse_config(with_scanner(0, name="x"), tmp_path).scanners[0].name == "x"
-    assert parse_config(with_scanner(0, name="Blue_2-b"), tmp_path).scanners[0].name == "Blue_2-b"
+    for name in ("a" * 16, "x", "Blue_2-b"):
+        data = with_scanner(0, name=name)
+        data["marker"][0]["visible_in"] = [name]  # 印と段は、スキャンの名前で指す
+        data["stage"][0]["base"] = name
+        assert parse_config(data, tmp_path).scanners[0].name == name
 
 
 def test_missing_and_duplicate_scanner_names_are_rejected(tmp_path):
@@ -255,7 +256,7 @@ def test_markers_stages_and_viewer_values_are_parsed_with_defaults(tmp_path):
     assert (stage.base, stage.moving, stage.reveal, stage.threshold_mm) == ("Red", "Green", (), 20.0)
     assert stage.hint == "同じ色の印を選ぶ"
     assert config.center_point_scale == 2.0 and config.marker_min_points == 12
-    data = modified(**{"viewer": {"center_point_scale": 3.0}, "marker_min_points": 5})
+    data = modified(viewer={"center_point_scale": 3.0}, marker_min_points=5)
     data["marker"][0]["dummy"] = True
     config = parse_config(data, tmp_path)
     assert config.center_point_scale == 3.0 and config.marker_min_points == 5 and config.markers[0].dummy
