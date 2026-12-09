@@ -309,8 +309,16 @@ def test_cli_reports_a_model_error_with_the_offending_item(tmp_path, capsys):
 
 # ---- 書き出し(合成した箱) ----
 
+
 def export_marker(name, color, visible_in, *, dummy=False):
-    return {"name": name, "shape": "circle", "center": [0, 0, 0], "radius_m": 0.1, "direction_deg": 0, "depth_m": 0.1} | {
+    return {
+        "name": name,
+        "shape": "circle",
+        "center": [0, 0, 0],
+        "radius_m": 0.1,
+        "direction_deg": 0,
+        "depth_m": 0.1,
+    } | {
         "color": color,
         "visible_in": visible_in,
         "dummy": dummy,
@@ -476,6 +484,58 @@ def test_generate_stops_when_excluding_leaves_no_points(tmp_path):
     data["scanner"] = CUBE_CONFIG["scanner"][1:]  # 方角45°と90°(壁の前)
     with pytest.raises(RuntimeError, match="スキャン B: 外す物を除くと、点が1つも残りません"):
         generate(parse_config(data, tmp_path))
+
+
+def write_cube_config(tmp_path, visible_in):
+    """立方体の +x の面に印1つを置く設定ファイル。印はスキャナ A(0°)と B(45°)に写り、C(90°。面の裏側)には写らない。"""
+    (tmp_path / "cube.obj").write_text(box_obj("cube", (1.0, 1.0, 1.0), (-0.5, 0.0, -0.5), 1), encoding="utf-8")
+    scanners = "".join(
+        f'[[scanner]]\nname="{name}"\nazimuth_deg={azimuth}\ndistance_m=3\nheight_m=0.5\ncolor=[200,200,200]\n'
+        for name, azimuth in (("A", 0), ("B", 45), ("C", 90))
+    )
+    path = tmp_path / "config.toml"
+    path.write_text(
+        'seed = 3\n[object]\nmesh = "cube.obj"\nlength_m = 1.0\n[scan]\nangular_step_deg = 0.5\njitter_deg = 0.0\n'
+        '[[stage]]\nbase = "B"\nmoving = "C"\nreveal = []\nthreshold_mm = 20.0\nhint = ""\n'
+        '[[marker]]\nname = "red"\nshape = "circle"\ncenter = [0.5, 0.5, 0.0]\nradius_m = 0.1\n'
+        f"direction_deg = 0.0\ndepth_m = 0.05\ncolor = [230, 25, 75]\nvisible_in = {json.dumps(visible_in)}\n{scanners}",
+        encoding="utf-8",
+    )
+    return path
+
+
+@pytest.mark.parametrize(
+    ("visible_in", "scan_name"),
+    [
+        (["A", "B", "C"], "C"),
+        (["A"], "B"),
+    ],  # 写らないスキャン C が写るはずになっている / 写る B が写らないはずになっている
+)
+def test_generate_and_cli_stop_when_a_marker_shows_differently_from_visible_in(tmp_path, capsys, visible_in, scan_name):
+    # FR3.4: 期待が合わない印があると、generate は止まり、コマンドは1を返して何も書かない。
+    path = write_cube_config(tmp_path, visible_in)
+    with pytest.raises(MarkerPlacementError, match=rf"red.*{scan_name}"):
+        generate(load_config(path))
+    argv = ["--config", str(path), "--out", str(tmp_path / "site"), "--ground-truth", str(tmp_path / "out" / "t.json")]
+    assert main(argv) == 1
+    assert re.search(rf"エラー.*red.*{scan_name}", capsys.readouterr().err)
+    assert not (tmp_path / "site").exists() and not (tmp_path / "out").exists()
+
+
+def test_cli_writes_center_points_and_marker_color_when_visibility_matches(tmp_path):
+    # FR3.4、FR4.2: 期待が合う印は、manifest にスキャンごとの中心の点が入り、バイナリに印の色が入る。
+    path = write_cube_config(tmp_path, ["A", "B"])
+    code = main(
+        ["--config", str(path), "--out", str(tmp_path / "site"), "--ground-truth", str(tmp_path / "out" / "t.json")]
+    )
+    assert code == 0
+    manifest = json.loads((tmp_path / "site" / "manifest.json").read_text(encoding="utf-8"))
+    centers = {s["name"]: s["centers"] for s in manifest["scans"]}
+    assert [len(centers[n]) for n in "ABC"] == [1, 1, 0]
+    assert centers["A"][0]["color"] == [230, 25, 75]
+    scans = read_scans(tmp_path / "site", "manifest.json")
+    painted = {n: int(np.all(scans[n]["colors"] == (230, 25, 75), axis=1).sum()) for n in "ABC"}
+    assert painted["A"] >= 12 and painted["B"] >= 12 and painted["C"] == 0
 
 
 FACE_MARKER = MarkerSpec(  # 立方体の +x の面(x = 0.5)に、方角0°(+x の側)から見て円を型抜きする
