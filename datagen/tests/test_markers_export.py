@@ -27,28 +27,29 @@ from pcgen.scanner import build_scene, scan, split_by_objects, yaw_matrix
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config.toml"
 # NFR1:ツリーの点数の範囲(スキャンの名前 → (下限, 上限))。仮の位置・刻みでの試作から決めた値。
 POINT_RANGES = {"Red": (10_016, 15_022), "Green": (13_335, 20_001), "Blue": (13_157, 19_735)}
-# 段2・段3で印を置く場所(共通の座標)。datagen/trials/it2_discs.py の出力。星、スート、ダミーのスートの順。
+# 段2・段3で印を置く場所(共通の座標)。星1、スート9、ダミーのスート10。
+# 値の出どころは、datagen/trials/it2_discs.py の出力(RESERVED_SPOTS)。
 RESERVED_SPOTS = [
-    (-0.102, 0.461, 0.565),
-    (0.056, 0.878, 0.424),
-    (-0.091, 1.684, 0.173),
-    (-0.003, 1.262, 0.325),
-    (-0.353, 0.924, 0.270),
-    (-0.400, 0.471, 0.445),
-    (0.004, 2.086, 0.065),
-    (-0.264, 1.214, 0.056),
-    (0.250, 0.497, 0.517),
-    (-0.566, 0.487, 0.123),
-    (-0.473, 0.513, -0.348),
-    (-0.158, 1.383, -0.291),
-    (-0.168, 0.887, -0.383),
-    (-0.079, 0.116, -0.129),
-    (-0.082, 0.478, -0.580),
-    (-0.362, 0.755, -0.105),
-    (-0.042, 1.724, -0.183),
-    (0.173, 0.777, -0.329),
-    (0.103, 1.132, -0.266),
-    (0.487, 0.546, 0.184),
+    (-0.102, 0.461, 0.565),  # 星
+    (0.056, 0.878, 0.424),  # スート
+    (-0.091, 1.684, 0.173),  # スート
+    (-0.003, 1.262, 0.325),  # スート
+    (-0.353, 0.924, 0.270),  # スート
+    (-0.400, 0.471, 0.445),  # スート
+    (0.004, 2.086, 0.065),  # スート
+    (-0.264, 1.214, 0.056),  # スート
+    (0.250, 0.497, 0.517),  # スート
+    (-0.566, 0.487, 0.123),  # スート
+    (-0.473, 0.513, -0.348),  # ダミーのスート
+    (-0.158, 1.383, -0.291),  # ダミーのスート
+    (-0.168, 0.887, -0.383),  # ダミーのスート
+    (-0.079, 0.116, -0.129),  # ダミーのスート
+    (-0.082, 0.478, -0.580),  # ダミーのスート
+    (-0.362, 0.755, -0.105),  # ダミーのスート
+    (-0.042, 1.724, -0.183),  # ダミーのスート
+    (0.173, 0.777, -0.329),  # ダミーのスート
+    (0.103, 1.132, -0.266),  # ダミーのスート
+    (0.487, 0.546, 0.184),  # ダミーのスート
 ]
 
 
@@ -88,6 +89,13 @@ def distance_to(mesh_triangles_mask, target, points):
 @pytest.fixture(scope="module")
 def config():
     return load_config(DEFAULT_CONFIG)
+
+
+@pytest.fixture(scope="module")
+def roles(config):
+    """段1の、基準(T)、動かす(S)、つながると現れる(A)のスキャンの名前。"""
+    stage = config.stages[0]
+    return stage.base, stage.moving, stage.reveal[0]
 
 
 @pytest.fixture(scope="module")
@@ -221,21 +229,23 @@ def painted_counts(config, scans):
     }
 
 
-def test_real_discs_show_in_both_scans_and_dummies_in_one_and_none_in_the_third(config, scans):
+def test_real_discs_show_in_both_scans_and_dummies_in_one_and_none_in_the_third(config, scans, roles):
     # FR3.1〜FR3.3: 本物はTとSで12点以上、ダミーは写るはずの1つで12点以上でもう片方は0点、色の丸はどれもAで0点。
     # 点数は、書き出したバイナリの印の色から数える(生成の中の数え方に頼らない)。
-    counts = painted_counts(config, scans)
-    low = config.marker_min_points
-    assert {name: [n >= low for n in c.values()] for name, c in counts.items()} == {
-        # 順は Red(A)、Green(S)、Blue(T)
-        "red": [False, True, True],
-        "yellow": [False, True, True],
-        "white": [False, True, True],
-        "pink": [False, False, True],
-        "black": [False, True, False],
+    # 見え方は、"ok"(12点以上)、"0"(0点)、それ以外はその点数(期待に合わず、失敗の表示に出る)。
+    T, S, A = roles
+
+    def seen(n):
+        return "ok" if n >= config.marker_min_points else "0" if n == 0 else n
+
+    shown = {name: {scan: seen(n) for scan, n in c.items()} for name, c in painted_counts(config, scans).items()}
+    assert shown == {
+        "red": {T: "ok", S: "ok", A: "0"},
+        "yellow": {T: "ok", S: "ok", A: "0"},
+        "white": {T: "ok", S: "ok", A: "0"},
+        "pink": {T: "ok", S: "0", A: "0"},
+        "black": {T: "0", S: "ok", A: "0"},
     }
-    assert all(c["Red"] == 0 for c in counts.values())
-    assert counts["pink"]["Green"] == 0 and counts["black"]["Blue"] == 0
 
 
 def test_discs_are_at_least_34_cm_apart_and_22_cm_from_the_spots_of_stage_2_and_3(truth):
@@ -276,29 +286,35 @@ def test_every_wrong_way_of_pairing_is_far_over_the_threshold_and_the_real_pairi
     assert min(wrong) >= 2 * stage.threshold_mm
 
 
-def test_center_points_are_within_5_cm_of_the_painted_points_in_every_scan(config, scans, truth):
+def test_center_points_are_the_marker_centers_in_scanner_coordinates_and_within_5_cm_of_the_painted_points(
+    config, scans, truth
+):
+    # FR4.1: 中心の点は、印の中心(共通の座標)を、正解の変換の逆でそのスキャンの座標に直したもの(1e-6 以内)。
     # FR9.1、R-12: 中心の点が選べるように、各スキャンで、中心の点からいちばん近い塗った点までが5cm以内。
     # スキャンの点はスキャナ座標(書き出したバイナリ)で、中心の点も正解ファイルのスキャナ座標。
-    data, _ = truth
+    data, transforms = truth
     checked = 0
     for marker in data["markers"]:
         color = next(m.color for m in config.markers if m.name == marker["name"])
         for name, center in marker["centers"].items():
+            rotation, translation = np.array(transforms[name]["rotation"]), np.array(transforms[name]["translation"])
+            assert np.allclose(center, rotation.T @ (np.array(marker["center"]) - translation), atol=1e-6)
             points = scans[name]["points"][np.all(scans[name]["colors"] == color, axis=1)]
             assert np.linalg.norm(points - center, axis=1).min() <= 0.05, (marker["name"], name)
             checked += 1
     assert checked == 8  # 本物3つ × 2つのスキャン、ダミー2つ × 1つ
 
 
-def test_manifest_gives_every_painted_disc_a_center_point_and_never_says_which_is_real(built, truth):
+def test_manifest_gives_every_painted_disc_a_center_point_and_never_says_which_is_real(built, truth, roles):
     # NFR2: 中心の点は、ダミーにも本物と同じ形で付く(スキャンごとに、写った印すべて)。本物かダミーかは、manifest に出ない。
+    T, S, A = roles
     manifest_path = built[0] / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     centers = {s["name"]: s["centers"] for s in manifest["scans"]}
-    assert [len(centers[n]) for n in ("Red", "Green", "Blue")] == [0, 4, 4]
+    assert {name: len(c) for name, c in centers.items()} == {A: 0, S: 4, T: 4}
     assert all(set(c) == {"position", "color"} for s in centers.values() for c in s)
     assert not re.search(r"dummy|real|本物|ダミー", manifest_path.read_text(encoding="utf-8"))
-    for name in ("Green", "Blue"):  # 位置と色は、正解ファイルの中心の点と同じ(座標の順に並ぶだけ)
+    for name in (S, T):  # 位置と色は、正解ファイルの中心の点と同じ(座標の順に並ぶだけ)
         expected = sorted((m["centers"][name], list(m["color"])) for m in truth[0]["markers"] if name in m["centers"])
         assert [(c["position"], c["color"]) for c in centers[name]] == expected
 
