@@ -10,7 +10,7 @@ import numpy as np
 
 from .config import Config, ConfigError, ScannerSpec, load_config
 from .export import ExportError, write_excluded, write_ground_truth, write_scans
-from .markers import Marker, MarkerPlacementError, place_markers
+from .markers import MarkerPlacementError
 from .mesh import MeshError, load_target
 from .scanner import ScannerPose, ScanResult, build_scene, scan, split_by_objects
 
@@ -67,9 +67,7 @@ def generate(config: Config) -> tuple[list[ScanResult], list[ScanResult], list[M
             raise RuntimeError(f"スキャン {spec.name}: 外す物を除くと、点が1つも残りません(位置を確認してください)")
         kept.append(kept_points)
         excluded.append(excluded_points)
-    markers: list[Marker] = []
-    if config.marker_radius_m is not None:
-        markers = place_markers(scene, kept, config.length_m, config.marker_radius_m, marker_rng)
+    markers: list = []  # Step 7 で、塗る→確かめる→中心の点の順に直す
     return kept, excluded, markers
 
 
