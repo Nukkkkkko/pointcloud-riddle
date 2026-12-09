@@ -336,6 +336,11 @@ def test_duplicate_marker_names_and_old_marker_table_are_rejected(tmp_path):
         ("hint", None),
         ("hint", "{Blue}と{moving}を選ぶ"),  # 置き換えの名前は base と moving だけ。スキャン名を直接書くとここで止まる
         ("hint", "{reveal}が現れる"),
+        (
+            "hint",
+            "{}を選ぶ",
+        ),  # 空の {} や、{ base } のように空白の入った名前も断る(ビューアが入れ替えるのは {base}、{moving} だけ)
+        ("hint", "{ base }を選ぶ"),
         ("base", None),
     ],
 )
