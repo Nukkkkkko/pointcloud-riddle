@@ -23,9 +23,13 @@ class MarkerPlacementError(RuntimeError):
 
 
 def paint_markers(specs: tuple[MarkerSpec, ...], scans: list[ScanResult]) -> Counts:
-    """全スキャンの色を塗り替え、印ごと・スキャンごとの塗った点数を返す。"""
+    """全スキャンの色を塗り替え、印ごと・スキャンごとの塗った点数を返す。
+
+    1つの点を2つの印が塗ろうとしたら、MarkerPlacementError で止める(あとの印が上書きすると、数と中心の点が食い違う)。
+    """
     counts: Counts = {}
-    for spec in specs:
+    painted_by = {scan.name: np.full(len(scan.points), -1) for scan in scans}  # 点を塗った印の番号。-1 は塗っていない
+    for index, spec in enumerate(specs):
         # 型抜きの向きは、方角 direction_deg の位置から、原点の縦軸へ向かう水平の向き。
         angle = np.radians(spec.direction_deg)
         depth_axis = np.array([-np.cos(angle), 0.0, -np.sin(angle)])
@@ -36,6 +40,14 @@ def paint_markers(specs: tuple[MarkerSpec, ...], scans: list[ScanResult]) -> Cou
             inside = (np.abs(offset @ depth_axis) <= spec.depth_m) & (
                 (offset @ side_axis) ** 2 + offset[:, 1] ** 2 <= spec.radius_m**2
             )
+            owner = painted_by[scan.name]
+            clash = inside & (owner >= 0)
+            if clash.any():
+                raise MarkerPlacementError(
+                    f"印 {specs[owner[clash][0]].name} と印 {spec.name}:スキャン {scan.name} で同じ点を塗ろうとしています"
+                    "(直し方:印の場所を離すか、半径を小さくする)"
+                )
+            owner[inside] = index
             scan.colors[inside] = spec.color
             counts[spec.name][scan.name] = int(inside.sum())
     return counts
