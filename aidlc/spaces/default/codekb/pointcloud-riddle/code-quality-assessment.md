@@ -1,67 +1,56 @@
 # Code Quality Assessment
 
-## 概観
+## 概要の評価
 
 | 観点 | 評価 | 根拠 |
 |---|---|---|
-| 命名の分かりやすさ | good | 日本語の docstring と、意味のある名前、定数に名前 |
-| 関数の大きさ | good | `scanner.scan`(約45行)が最長級。ほかは小さい。trials のスクリプトだけ長い(260行台の逐次スクリプト) |
-| エラー処理 | good | モジュールごとの例外、入出力の境界で検査、`cli.main` で1か所で捕まえる。ビューアは `LoadError` と赤い帯 |
-| テストの有無 | good(データ生成、ビューアの計算) / fair(画面) | 下の「テスト」。`main.js`、`viewer.js` の描画部分にテストなし |
-| 重複 | fair | `trials/twr_layout.py` と `twr_marksplan.py` の冒頭約80行がほぼ同じ。星・スートの式も両方にある(使い捨てのため許容) |
-| 不要なコード | good | `TODO`/`FIXME`/`noqa`/`eslint-disable` は0件 |
+| 命名の明確さ | good | 日本語の docstring とコメントで意図と要件番号を書く。名前は具体的 |
+| 関数の大きさ | fair | 多くは30行以内。`scanner.scan`(約50行)、`markers._place_junction`、`main.js` の `start()`(約140行)は長い |
+| エラー処理 | good | 用途別の例外、項目名と値を含む文、境界(ファイル、manifest、書き出し先)で検査。`cli.main` が受けて終了コード1 |
+| テストの質 | good(`main.js`、`viewer.js` を除く) | 要件番号つき、境界・異常系あり、`assert True` のようなものなし |
+| 重複 | fair | manifest の約束が `export.py` と `loader.js` で二重(意図的) |
+| ドキュメント | good | README、`docs/concept.md`、`docs/progress.md`、ソースの docstring。変更後の同期は人が行う |
 
 ## テスト
 
-- **データ生成**(`datagen/tests/`、pytest 9.2.0、28のテスト関数):`test_scanner.py`(10)は合成の立方体・平面でスキャンの座標系、点数、反射強度、色、ノイズを検証。`test_mesh_config.py`(拡大、読み込み、設定検証)。`test_markers_export.py`(11)は印、正解、書き出し、コマンド。
-- **ビューア**(`tests/viewer/`、`node:test`):`align`(8)、`session`(10)、`loader`(6)。`main.js`、`viewer.js`(Three.js の描画、当たり判定)のテストはなく、実際のブラウザでの確認は手作業。
-- **カバレッジ計測の設定はない**。
-- **ビューアとデータ生成をつなぐテストはない**(バイナリ形式は、書く側と読む側で別々に検証)。
+- **Python**(pytest 9.2.0):`test_scanner.py` 20、`test_mesh_config.py` 23、`test_markers_export.py` 22。実行は `uv run --project datagen pytest datagen/tests`。`test_markers_export.py` の既定の設定の部分は、本物のモデル(約1,632三角形)で1回だけ生成して共有する。印の配置は合成した箱(`cube_scans`、`CUBE_CONFIG`)で確かめる。
+- **JavaScript**(`node:test`):`align.test.js` 8、`session.test.js` 10、`loader.test.js` 6。生成データには頼らず、固定の正解変換(`tests/viewer/helpers.js`)から対応点を作る。
+- **ない部分**:`main.js`(画面の組み立て、タップの処理)と `viewer.js`(描画、`pickPoint`、タッチ)の自動テストがない。WebGL と DOM が要るため。スマホのタッチ選択は、依頼者がブラウザの開発者ツールで手で確かめる。
+- **カバレッジ**:計測の設定はない(`pytest-cov`、`c8` なし)。`org.md` の poc の既定(新規テストの下限なし、既存のテストは通す)に沿う。
+- **再現性**:同じ設定と種で同じバイト列になることを、テストが確かめている(`test_same_config_gives_identical_bytes_and_logs_the_counts`、揺らしの再現性、束の大きさに依存しないこと)。
 
-### 既定の設定(Spot・4台)に頼るテスト
+## 検査と整形
 
-`datagen/tests/test_markers_export.py`(`DEFAULT_CONFIG = datagen/config.toml`、`config` と `spot_run` はモジュールスコープのフィクスチャで、`generate(config)` を実際に走らせる):
+| 道具 | 設定 | CI |
+|---|---|---|
+| Ruff(検査と整形) | `datagen/pyproject.toml`(行の長さ120) | `ruff check datagen`、`ruff format --check datagen` |
+| ESLint | `eslint.config.js`(`@eslint/js` の推奨) | `npm run lint` |
+| Prettier | `.prettierrc.json`(単引用符、120桁)、`.prettierignore` | `npm run format:check` |
 
-| テスト | 頼っているもの |
-|---|---|
-| `test_four_scans_get_three_junctions_of_three_distinct_markers` | 名前が A〜D の4台、印9個、接合部 A-B/B-C/C-D |
-| `test_three_markers_of_a_junction_are_apart_and_not_collinear` | 接合部 A-B/B-C/C-D の印、`config.length_m`(15% の間隔) |
-| `test_ground_truth_transform_overlaps_same_colored_markers_within_1cm` | 印9個、印の中心が1cm以内に重なる(`place_markers` が呼ばれること) |
-| `test_scan_count_follows_the_scanner_list_and_positions_change_the_result` | 先頭3台で印6個(`place_markers` が呼ばれること)、先頭のスキャナの方位を動かすと点数が変わる |
-| `test_same_seed_gives_same_result` | 同じ設定を2回生成して一致(印の一覧を使うが、空でも通る) |
-| `test_five_scans_use_all_twelve_colors_and_six_scans_are_refused` | `config.scanners[0]` を複製して5台・6台、印12個、`PALETTE` の12色、6台目で `E-F` のエラー |
-| `test_binary_and_manifest_match_the_documented_layout` | manifest の名前が `["A","B","C","D"]`(バイナリの並びの検証は一般的) |
-| `test_cli_writes_files_and_prints_counts` | `scan_D.bin` が出ること、標準出力に `スキャン A`、`A-B` |
-
-既定の設定に頼らない:`test_scanner.py` 全部、`test_mesh_config.py` 全部(`GOOD` の辞書、`tmp_path`)、`helpers.py`、`test_markers_export.py` の `test_no_common_visible_surface_*`、`test_too_many_scans_for_the_palette_*`(立方体)、`test_cli_reports_errors_without_traceback`。
-
-`pages.yml` も既定の設定で `pcgen` を実行する。既定の設定を替えると、上の8テストと CI の生成が同時に影響を受ける。
-
-ビューアのテスト(`tests/viewer/`)は、固定の名前 A〜D と固定の正解変換を使い、生成データにも `datagen/config.toml` にも頼らない。
-
-## 静的解析・整形
-
-ruff、black、eslint、prettier などの設定はない。CI にも組み込まれていない。
+型検査(mypy など)はない。Python は型ヒントを書いている。
 
 ## CI/CD
 
-`.github/workflows/pages.yml`:データ生成のテスト、ビューアのテスト、既定の設定でのデータ生成、公開用の束づくり。デプロイは main への push のみ。`develop` と PR は確かめるだけ。`actions/checkout@v4` などは Node.js 20 向けで、非推奨の警告が出ている(`docs/progress.md` の「作り込みで直すこと」)。
+`.github/workflows/pages.yml`:検査 → テスト → データ生成 → 束づくり → (main のみ)公開。権限は `contents: read`、公開ジョブだけ `pages: write` と `id-token: write`。秘密情報は使わない。
 
-## ドキュメント
+## 技術的負債と、イテレーション2に関わる指摘
 
-`README.md`(構成、動かし方、テスト、公開の流れ、モデルの出典)、`docs/concept.md`(企画、決めた理由)、`docs/progress.md`(進め方、試しの結果、作り込みで直すこと)、`SOURCE.md`(モデルごと)。コードの先頭に目的と座標系の説明がある。`README.md` は「データ生成の既定の設定は、まだSpotのまま」と書く。
+イテレーション2(段1)が触る面を先に挙げる。根拠の場所は括弧内。
 
-## 技術的負債のしるし
+1. **印を設定で1つずつ指定できない**(`config.py` の `marker_radius_m`、`markers.py` の `place_markers`):接合部ごとに3か所を乱数で探す自動配置で、場所・形・大きさ・色・本物かダミーか、型抜きの方向、反射強度だけで見せるかを書けない。色の丸以外の形(スート、星)も `pcgen` にない(`painted` と型抜き関数は `datagen/trials/twr_marksplan.py` にだけある)。
+2. **中心の点を、公開の形式で運べない**(`export.manifest_entry`、`loader.checkEntry`/`loadOne`):`manifest.json` にも、バイナリ(1点16バイトで固定、全体のバイト数も検査)にも、中心の点の項目がない。`checkEntry` は余分なキーを拒否しないので、`manifest.json` に足すことは読み込みを壊さない。バイナリのレイアウトを変えるなら、`offsets` の検査と `loader.test.js` と `test_markers_export.py` を同時に直す。
+3. **正解ファイルに本物/ダミーの区別がない**(`export.write_ground_truth`):`markers` は `junction`、`index`、`color`、`center` だけ。公開する `manifest.json` に本物/ダミーを入れると答えが漏れるので、区別は正解ファイル側にだけ持つ必要がある。
+4. **印の色塗りが色を上書きする**(`markers._paint`):印の色は `ScanResult.colors` を直接書き換える。印のあるスキャンでは「全点がベース色」にならないので、`test_every_point_has_the_scanner_base_color` が既定の設定に印を足すと合わなくなる。
+5. **既定の設定が印を持たないことを、テストが固定している**(`test_default_config_values_match_the_requirements` の `marker_radius_m is None`、`test_no_markers_are_placed_by_the_default_config`)。点数の範囲 `POINT_RANGES`(NFR1)も、印を足した後の値で確かめ直す必要がある。
+6. **位置合わせに判定がない**(`session.js` の `#apply`):6点そろうと、ずれの大きさに関係なく変換を確定し、`errorMm` を返すだけ。境の値との比較、失敗したときの選んだ組・スキャンの位置の扱いは未実装(要件の段階で決める)。
+7. **段の流れを持たない**(`session.js`、`main.js`):基準と動かすスキャンを読者が選ぶ前提(`base-select`、`moving-select`)。最初はTとSだけ表示、つながったらAを出す、という流れはない。`main.js` は全スキャンを表示し、一覧の行も全員分作る(`main.js:74-101`)。TとSがつながるまでAの行を出さない、という要件は、一覧の組み立てを変える必要がある。
+8. **点の選択が、中心の点を優先しない**(`viewer.js` の `pickPoint`):当たり判定の中で、一番手前から5cm以内の最も近い頂点を返す。`docs/progress.md` の「作り込みで直すこと」と同じ指摘(スマホで指の中心から離れた点が選ばれる可能性。コードからの推測で、未検証)。中心の点を選ぶ処理は、この関数か、その呼び出し側(`main.js` の `onTap`)に足す。反射強度でだけ見える印の中心は、RGB 表示では吸い付けない(段2以降)。
+9. **`main.js` と `viewer.js` が自動テストの外にある**:段の流れや当たり判定をここに足すと、確かめる手段は手で見ることになる。描画に依存しない規則(判定、段の状態)を `session.js` 側か新しいモジュールに置けば、Node のテストで確かめられる。
 
-| しるし | 場所 |
-|---|---|
-| Spot 前提の文言が残る | `datagen/pyproject.toml`(description)、`datagen/src/pcgen/__init__.py`(docstring)、`cli.py`(argparse の説明)、`test_markers_export.py` の冒頭の docstring |
-| 物の区別を持たない | `ScanResult`、`mesh.Target`、`markers.place_markers` |
-| スキャナ名が設定から取れない | `config._scanner_name` |
-| 印を置かない設定にできない | `cli.generate`(`place_markers` が無条件) |
-| 基準の座標がモデル全体の外枠の中心 | `mesh.fit_to_scale`、`cli.scanner_pose` |
-| 暗黙の数値の結合 | `scanner.REFLECTANCE`(0.8)と `viewer.INTENSITY_FULL_SCALE`(204) |
-| 使い捨てのスクリプト(テストなし、引数を直読み、重複) | `datagen/trials/` |
-| 整形・静的解析なし | リポジトリ全体 |
-| 点を選ぶ当たり判定の値が仮(`PICK_RADIUS_PX`、`PICK_DEPTH_BAND_M`) | `site/js/viewer.js` |
-| Three.js を CDN から読む(オフライン不可) | `site/index.html` |
+その他の負債:
+- **`datagen/trials/`**:テストなし、引数を直接読む使い捨て。`it1_views.read_scan` が、書き出しの形式の読み方を重複して持つ(形式を変えたら直す)。
+- **仮の値が定数として残るもの**:`markers.py` の条件(入射角70°、間隔15%、最小の角20°、重心のずれ4mm など)、`viewer.js` の当たり判定(10/14/28px、5cm)、`INTENSITY_FULL_SCALE = 204`。設定ファイルの値にする決まり(「仮の値は設定ファイルに」)は、スキャナ・色・種・揺らし・ノイズでは守られているが、これらの定数は守られていない(`docs/progress.md` の「試作で仮に決めた値の調整」に既出)。
+- **GitHub Actions の版**:`checkout@v4`、`upload-pages-artifact@v3` は Node.js 20 向けで警告が出る。
+- **旧い試作の残り**:`datagen/assets/spot/` はいまの既定では使わない。
+- **ライセンス未定**(`docs/progress.md`、保留中)。
+- **Three.js の完全性ハッシュなし**(`site/index.html`)。

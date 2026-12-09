@@ -1,52 +1,54 @@
 # Dependencies
 
-## 外部の依存
+外部ライブラリの一覧と版は [technology-stack.md](technology-stack.md) にある。ここでは、依存の向きと、部品どうしの約束を記す。
 
-| 依存 | 使う場所 | 用途 |
-|---|---|---|
-| numpy | `scanner`、`markers`、`mesh`、`export`、`cli`、テスト、trials | 配列計算、乱数(`default_rng`、`SeedSequence`) |
-| open3d | `mesh`、`scanner`、`markers`、テスト、trials | OBJ の読み込み、`RaycastingScene` のレイ当て、`TriangleMesh` |
-| pillow | `mesh`、テスト、trials | テクスチャ PNG の読み込み |
-| pytest(dev) | `datagen/tests/` | テスト |
-| Three.js 0.170.0(CDN) | `viewer.js` | 描画、`OrbitControls`、`Raycaster` |
-| Node.js(`nodejs-wheel`、テスト時のみ) | `tests/viewer/` | `node --test` の実行 |
+## 内部の依存(Python、`pcgen`)
 
-版は [technology-stack.md](technology-stack.md)。標準ライブラリ:`tomllib`、`argparse`、`dataclasses`、`json`、`pathlib`、`math`。
-
-## 内部の依存(`pcgen` のモジュール)
-
-```
-cli     -> config, export, markers, mesh, scanner
-export  -> markers (Marker 型), scanner (ScanResult 型)
-markers -> scanner (ScanResult 型)
-scanner -> mesh (Target 型)
-mesh    -> (外部のみ)
-config  -> (外部のみ)
+```text
+cli      -> config, export, markers, mesh, scanner
+export   -> markers (Marker), scanner (ScanResult)
+markers  -> scanner (ScanResult)
+scanner  -> mesh (Target)
+mesh     -> (外部のみ)
+config   -> (標準ライブラリのみ)
 ```
 
-循環はない。`export` は `markers.Marker` を型としてだけ使うため、印を置かなくても動く(markers が空の一覧)。
+- 循環はない。`cli` だけが全体を組み立てる。
+- 外部:`numpy`(全部)、`open3d`(`mesh`、`scanner`、`markers`)、`pillow`(`mesh`)。`config.py` は標準ライブラリ(`tomllib`、`dataclasses`、`re`、`math`)だけ。
 
-## 内部の依存(ビューア)
+## 内部の依存(JavaScript、`site/js/`)
 
+```text
+main     -> loader, session, viewer
+session  -> align
+viewer   -> three, three/addons/controls/OrbitControls.js   (CDN)
+loader   -> (なし)
+align    -> (なし)
 ```
-main    -> loader, session, viewer
-session -> align
-viewer  -> three (外部)
-align   -> (なし)
-loader  -> (なし)
-```
 
-循環はない。`align.js`、`session.js`、`loader.js` は Three.js に依存しない。
+- 循環はない。`session` と `align` と `loader` は、描画にも DOM にも依存しない(Node で直接テストできる)。
+- `viewer.js` だけが Three.js に依存する。`main.js` は DOM(`document.getElementById`)に依存し、読み込み時に `main()` を実行する。
 
-## 層をまたぐ依存(約束)
+## 部品どうしの約束(ファイル経由)
 
-- **バイナリ形式と manifest**:`export.py`(書く)と `loader.js`(読む)が、名前・個数・バイト位置を共有する。どちらかを変えると、もう一方も変える。テストは別々(`test_binary_and_manifest_*` と `loader.test.js`)で、両者をつなぐテストはない。
-- **反射強度の最大値**:`scanner.py` の `REFLECTANCE = 0.8`(最大 0.8×255 = 204)と、`viewer.js` の `INTENSITY_FULL_SCALE = 204`。
-- **データの置き場**:`site/js/main.js` の `DATA_URL = 'data'` と、CI の `--out site/data`、`pages.yml` の公開対象 `site`。
-- **設定とテスト・CI**:`datagen/config.toml` が、`test_markers_export.py` と `pages.yml` の両方から既定として読まれる。
-- **スキャン名**:`config._scanner_name`(A、B、C…)→ manifest の `name` → `loader.js` の名前の規則 → `main.js` の画面の部品名・`data-testid`。
-- **ドキュメント**:`datagen/assets/holiday/SOURCE.md` の倍率・回転・移動と、`trials/twr_stats.py`(値の出どころ)。
+| 書く側 | 読む側 | 約束 | 二重に持つ場所 |
+|---|---|---|---|
+| `pcgen.export`(`site/data/`) | `viewer.loader` | バイナリのレイアウト(位置→色→反射強度、1点16バイト)、`manifest.json` の項目、スキャン名の規則 | `export.py` と `loader.js` が別々に実装し、`tests/viewer/loader.test.js` と `datagen/tests/test_markers_export.py` が別々に確かめる |
+| `pcgen.export`(`datagen/out/`) | `datagen/trials/it1_views.py`、`it1_view3d.py`(確かめ用) | 同じバイナリのレイアウトと `ground_truth.json` | `it1_views.read_scan`(`it1_view3d.py` が再利用) |
+| `config.toml` | `pcgen.config`、`datagen/tests/test_markers_export.py`、`pages-workflow` | 項目名と既定の値 | テストが既定の値を直接検査している(点数の範囲 `POINT_RANGES`、`marker_radius_m is None`、スキャナの値) |
+| スキャン名の規則 `[A-Za-z0-9_-]{1,16}` | `config.py`、`loader.js` | 画面の部品名、`data-testid`、ファイル名に使うため | 2か所 |
 
-## 実行時の外部通信
+## 実行時の外部依存
 
-ビューアは jsdelivr(Three.js)と、自分のサイトの `data/` だけに通信する。データ生成は通信しない。
+- ビューアの実行時:`cdn.jsdelivr.net`(Three.js 0.170.0)。通信ができないと、`site/index.html` の通常のスクリプトが赤い帯を出す。
+- データ生成の実行時:システムのライブラリ(open3d 用。CI は `libegl1`、`libgl1`、`libgomp1` を apt で入れる)。
+
+## 開発・CI の依存
+
+- uv(Python と依存を用意)、`nodejs-wheel`(uv 経由の Node)、npm(`npm ci`)。
+- GitHub Actions の各アクション([technology-stack.md](technology-stack.md))。`checkout@v4` と `upload-pages-artifact@v3` は Node.js 20 向けで警告が出る(`docs/progress.md` に既出)。
+
+## 注意(セキュリティの観点)
+
+- `uv.lock`(`--locked`)と `package-lock.json`(`npm ci`)で版を固定している。Three.js は CDN から版固定で読み込むが、完全性のハッシュ(`integrity`)は付けていない(`site/index.html` の import map)。
+- 依存の脆弱性の自動検査(Dependabot など)の設定はない。
