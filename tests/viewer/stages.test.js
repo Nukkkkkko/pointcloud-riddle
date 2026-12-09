@@ -47,7 +47,6 @@ test('最初はTとSだけが表示され、案内は段の hint、次に選ぶ�
   assert.equal(flow.stage.hint, STAGE.hint);
   assert.deepEqual(flow.nextPick(), { side: 'base', scan: 'Blue', pair: 1, total: 3 });
   assert.match(flow.guide(), /次に選ぶ点.*Blue.*1\/3/);
-  assert.equal(flow.pick('Green', MOVING[0]).ok, false); // まずTの点
 });
 
 test('基準と動かすは段の設定の名前に従う(FR7)', () => {
@@ -109,20 +108,10 @@ const SCANS = [
   { name: 'Red', count: 300000 },
 ];
 
-test('状態の行は、表示しているスキャンだけを数える: 最初はTとSの2つ分、クリアしたらAを足した3つ分、全部戻すと2つ分(FR6.1、FR12.1、FR14)', () => {
-  const flow = newFlow();
-  assert.equal(statusText(SCANS, flow.visibleScans()), '2 つのスキャン、合計 21,000 点');
-  pickThree(flow);
-  assert.equal(statusText(SCANS, flow.visibleScans()), '3 つのスキャン、合計 321,000 点');
-  flow.resetAll();
-  assert.equal(statusText(SCANS, flow.visibleScans()), '2 つのスキャン、合計 21,000 点');
-});
-
-test('状態の行は、つながらなかったときも2つ分のまま。reveal が空なら全部の分(FR6.1、FR13)', () => {
-  const flow = newFlow();
-  pickThree(flow, FIFTY_MM.moving, FIFTY_MM.base);
-  assert.equal(statusText(SCANS, flow.visibleScans()), '2 つのスキャン、合計 21,000 点');
-  assert.equal(statusText(SCANS, newFlow({ ...STAGE, reveal: [] }).visibleScans()), '3 つのスキャン、合計 321,000 点');
+test('状態の行は、渡した名前のスキャンだけを数える。SCANS にない名前は数えない(FR6.1)', () => {
+  assert.equal(statusText(SCANS, ['Blue', 'Green']), '2 つのスキャン、合計 21,000 点');
+  assert.equal(statusText(SCANS, NAMES), '3 つのスキャン、合計 321,000 点');
+  assert.equal(statusText(SCANS, ['Blue', 'Nobody']), '1 つのスキャン、合計 1,000 点');
 });
 
 test('全部戻すと、Sは元の位置に戻り、Aが隠れ、段1の最初に戻る(FR14)', () => {

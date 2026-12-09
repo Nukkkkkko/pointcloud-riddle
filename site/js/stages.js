@@ -65,7 +65,6 @@ export class StageFlow {
   }
 
   #start() {
-    this.session.selectBase(this.stage.base);
-    this.session.selectMoving(this.stage.moving);
+    this.session.select(this.stage.base, this.stage.moving);
   }
 }

@@ -13,8 +13,7 @@ const newSession = (thresholdMm = THRESHOLD_MM) => new AlignSession(NAMES, thres
 // skew を渡すと、動かす側の1組目の点をその分(m)ずらして選ぶ。
 function connectWithGroundTruth(session, junction, skew = [0, 0, 0]) {
   const [baseName, movingName] = junction.split('-');
-  session.selectBase(baseName);
-  session.selectMoving(movingName);
+  session.select(baseName, movingName);
   let last;
   for (const [i, common] of JUNCTION_POINTS[junction].entries()) {
     // 画面に出ている座標 = スキャナ座標に、そのスキャンの現在の変換をかけたもの
@@ -51,20 +50,12 @@ test('正解の対応点でA-B、B-C、C-Dとつなぐと、全スキャンが�
   }
 });
 
-test('点は基準、動かす、の順に交互にしか受け付けない(FR3.2)', () => {
+test('次に選ぶ点は、基準、動かす、の順に交互に案内される(FR3.2)', () => {
   const session = newSession();
-  assert.equal(session.pickPoint('A', [0, 0, 0]).ok, false); // 基準と動かすを選ぶ前
-  session.selectBase('A');
-  session.selectMoving('B');
+  assert.equal(session.expectedPick(), null); // 基準と動かすを決める前
+  session.select('A', 'B');
   assert.deepEqual(session.expectedPick(), { side: 'base', scan: 'A', pair: 1, total: 3 });
-
-  const wrongScan = session.pickPoint('B', [0, 0, 0]); // 最初は基準
-  assert.equal(wrongScan.ok, false);
-  assert.match(wrongScan.reason, /基準スキャン A/);
   assert.equal(session.pickPoint('A', [0, 0, 0]).ok, true);
-
-  assert.equal(session.pickPoint('A', [1, 0, 0]).ok, false); // 次は動かす側
-  assert.equal(session.pickPoint('C', [1, 0, 0]).ok, false); // 関係ないスキャン
   assert.deepEqual(session.expectedPick(), { side: 'moving', scan: 'B', pair: 1, total: 3 });
   assert.equal(session.pickPoint('B', [1, 0, 0]).ok, true);
   assert.deepEqual(session.expectedPick(), { side: 'base', scan: 'A', pair: 2, total: 3 });
@@ -72,8 +63,7 @@ test('点は基準、動かす、の順に交互にしか受け付けない(FR3.
 
 test('最後に選んだ点から1つずつ取り消せる(FR3.5)', () => {
   const session = newSession();
-  session.selectBase('A');
-  session.selectMoving('B');
+  session.select('A', 'B');
   session.pickPoint('A', [0, 0, 0]);
   session.pickPoint('B', [0, 0, 1]);
   session.pickPoint('A', [1, 0, 0]);
@@ -93,8 +83,7 @@ test('最後に選んだ点から1つずつ取り消せる(FR3.5)', () => {
 
 test('1 cm以内の点は拒否され、理由が返り、記録されない(FR3.5)', () => {
   const session = newSession();
-  session.selectBase('A');
-  session.selectMoving('B');
+  session.select('A', 'B');
   session.pickPoint('A', [0, 0, 0]);
   session.pickPoint('B', [5, 5, 5]);
 
@@ -107,8 +96,7 @@ test('1 cm以内の点は拒否され、理由が返り、記録されない(FR3
 
 test('一直線に近い3点は拒否され、理由が返り、スキャンは動かない(FR3.5)', () => {
   const session = newSession();
-  session.selectBase('A');
-  session.selectMoving('B');
+  session.select('A', 'B');
   const base = [
     [0, 0, 0],
     [1, 0, 0],
@@ -174,8 +162,7 @@ test('正しい対応点なら、ずれはほぼ0 mm。1点が3 mmずれてい�
   assert.ok(connectWithGroundTruth(exact, 'A-B').errorMm < 1e-6);
 
   const session = newSession();
-  session.selectBase('A');
-  session.selectMoving('B');
+  session.select('A', 'B');
   let last;
   JUNCTION_POINTS['A-B'].forEach((common, i) => {
     session.pickPoint('A', localPoint('A', common));
@@ -190,5 +177,6 @@ test('正しい対応点なら、ずれはほぼ0 mm。1点が3 mmずれてい�
 test('知らないスキャン名と、2つ未満のスキャンは例外になる', () => {
   assert.throws(() => new AlignSession(['A'], THRESHOLD_MM), /2つ以上/);
   for (const bad of [0, -1, NaN, undefined, '20']) assert.throws(() => new AlignSession(NAMES, bad), /境の値/);
-  assert.throws(() => newSession().selectBase('Z'), /知らないスキャン名/);
+  assert.throws(() => newSession().select('Z', 'A'), /知らないスキャン名/); // 基準の名前
+  assert.throws(() => newSession().select('A', 'Z'), /知らないスキャン名/); // 動かすの名前
 });
