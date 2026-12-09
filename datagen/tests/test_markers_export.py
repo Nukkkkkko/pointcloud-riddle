@@ -109,7 +109,10 @@ def test_default_config_values_match_the_requirements(config):
     assert config.length_m == 2.29 and config.angular_step_deg == 0.15
     assert config.jitter_deg == pytest.approx(0.075)
     assert config.anchor == "tree-decorated-snow" and config.exclude == ("reindeer",)
-    assert config.marker_radius_m is None
+    assert config.markers == ()  # 印は Step 10 で足す
+    assert (config.marker_min_points, config.center_point_scale) == (12, 2.0)
+    (stage,) = config.stages
+    assert (stage.base, stage.moving, stage.reveal, stage.threshold_mm) == ("Blue", "Green", ("Red",), 20.0)
     scanners = {s.name: s for s in config.scanners}
     assert list(scanners) == ["Red", "Green", "Blue"]
     assert [scanners[n].color for n in scanners] == [(235, 110, 110), (110, 215, 120), (90, 150, 235)]
