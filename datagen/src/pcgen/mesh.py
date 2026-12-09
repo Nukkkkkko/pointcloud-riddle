@@ -33,11 +33,8 @@ class Target:
     object_names: tuple[str, ...] = field(default=("",))
 
     def __post_init__(self) -> None:
-        count = len(self.mesh.triangles)
         if self.triangle_objects is None:
-            self.triangle_objects = np.zeros(count, dtype=np.int64)
-        elif len(self.triangle_objects) != count:
-            raise MeshError(f"物の番号の数({len(self.triangle_objects)})が三角形の数({count})と合いません")
+            self.triangle_objects = np.zeros(len(self.mesh.triangles), dtype=np.int64)
 
     def object_ids(self, names: Iterable[str], where: str = "object") -> list[int]:
         """物の名前を番号にする。モデルにない名前は MeshError。"""
@@ -53,9 +50,7 @@ class Target:
 def read_object_layout(obj_path: Path) -> tuple[tuple[str, ...], np.ndarray]:
     """OBJ の o と f の行を読み、物の名前の一覧と、三角形ごとの物の番号を返す。
 
-    三角形の面だけのモデルを使える。四角形以上の面があると、Open3D が読んだ三角形の数と合わず止まる
-    (load_target)。そのときは、モデルを三角形に分けて書き出し直す。
-    o の行がないモデルは、名前のない1つの物として扱う。
+    面は三角形だけを使える(ほかの面があれば止める)。o の行がないモデルは、名前のない1つの物として扱う。
     """
     names: list[str] = []
     triangle_objects: list[int] = []
@@ -72,12 +67,15 @@ def read_object_layout(obj_path: Path) -> tuple[tuple[str, ...], np.ndarray]:
             current = names.index(name)
         elif line.startswith("f "):
             vertex_count = len(line.split()) - 1
-            if vertex_count < 3:
-                raise MeshError(f"面の頂点が3つ未満です: {line!r}({obj_path})")
+            if vertex_count != 3:
+                raise MeshError(
+                    f"三角形でない面があります(頂点{vertex_count}つ): {line!r}({obj_path})。"
+                    "モデルを三角形に分けて書き出し直してください"
+                )
             if current is None:
                 names.append("")
                 current = len(names) - 1
-            triangle_objects.extend([current] * (vertex_count - 2))
+            triangle_objects.append(current)
     return tuple(names) or ("",), np.asarray(triangle_objects, dtype=np.int64)
 
 
@@ -134,7 +132,6 @@ def load_target(
         raise MeshError(
             f"OBJ の面から数えた三角形の数({len(triangle_objects)})が、"
             f"読み込んだ三角形の数({len(mesh.triangles)})と合いません: {mesh_path}"
-            "(三角形の面だけのモデルを使えます。四角形以上の面があるときは、三角形に分けて書き出し直してください)"
         )
     texture = None
     if texture_path is not None:

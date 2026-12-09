@@ -303,29 +303,25 @@ def test_model_without_object_lines_is_one_unnamed_object(tmp_path):
         ({"anchor": "forest"}, r"object\.anchor.*'forest'"),  # モデルにない名前
         ({"exclude": ["forest"]}, r"object\.exclude.*'forest'"),
         ({"exclude": ["tree", "deer"]}, r"object\.exclude.*すべて"),  # 全部を外す
+        ({"anchor": "empty"}, r"object\.anchor: 物 'empty' に三角形がありません"),
     ],
 )
 def test_names_that_do_not_work_for_the_model_stop_with_the_offending_item(tmp_path, kwargs, message):
-    obj = write_obj(tmp_path, TWO_OBJECTS)
+    obj = write_obj(tmp_path, TWO_OBJECTS + "o empty\n")
     with pytest.raises(MeshError, match=message):
         load_target(obj, None, 6.0, **kwargs)
 
 
-def test_anchor_on_an_object_without_triangles_is_refused(tmp_path):
-    obj = write_obj(tmp_path, TWO_OBJECTS + "o empty\n")
-    with pytest.raises(MeshError, match=r"object\.anchor: 物 'empty' に三角形がありません"):
-        load_target(obj, None, 6.0, anchor="empty")
+@pytest.mark.parametrize(("face", "count"), [("f 1 2 3 4", 4), ("f 1 2", 2)])
+def test_face_that_is_not_a_triangle_is_refused(tmp_path, face, count):
+    # R-02: 三角形でない面(四角形、頂点2つ)があると、直し方を示して止まる。
+    obj = write_obj(tmp_path, f"o a\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\nf 1 2 3\n{face}\n")
+    with pytest.raises(MeshError, match=rf"三角形でない面があります\(頂点{count}つ\).*三角形に分けて書き出し直して"):
+        load_target(obj, None, 1.0)
 
 
 def test_obj_whose_face_count_differs_from_open3d_is_refused(tmp_path):
-    # 四角形の面は Open3D が読まない(三角形として数えない)ので、数が合わず止まる。
-    obj = write_obj(tmp_path, "o a\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\nf 1 2 3\nf 1 2 3 4\n")
-    with pytest.raises(MeshError, match="三角形の数") as error:
-        load_target(obj, None, 1.0)
-    assert "三角形に分けて書き出し直して" in str(error.value)  # R-02: 直し方が分かる文言
-
-
-def test_face_with_fewer_than_three_vertices_is_refused(tmp_path):
-    obj = write_obj(tmp_path, "o a\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\nf 1 2\n")
-    with pytest.raises(MeshError, match="3つ未満"):
+    # R-02: f の行から数えた三角形と Open3D が読んだ三角形の数が違うと止まる(f の後ろがタブの行は数えない)。
+    obj = write_obj(tmp_path, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf\t1 2 3\n")
+    with pytest.raises(MeshError, match=r"三角形の数\(0\)が、読み込んだ三角形の数\(1\)と合いません"):
         load_target(obj, None, 1.0)
