@@ -127,7 +127,7 @@
 | どの3つの中心の点を選んでも、三角形の最小の角が15°以上(ビューアの一直線の境10°に余裕を足した値) | `it2_discs.py` の引数 `--min-pick-angle` と、テストの定数 `MIN_PICK_ANGLE_DEG`(場所を選ぶときの条件で、設定の値にはしていない) |
 | 段2・段3の場所(20か所) | `datagen/tests/test_markers_export.py` の `RESERVED_SPOTS`(`it2_discs.py` の出力) |
 
-点を選ぶ当たり判定の画面上の幅(マウス2 px、ペン4 px、指8 px)は、操作の感触で、`viewer.js` の先頭の名前つきの定数にある(下の「依頼者の手での確かめを受けた直し」。ペンと指は実機で確かめていない仮の値)。
+点を選ぶ当たり判定の画面上の幅(マウス6 px、ペン8 px、指14 px)と、面からの奥行きの幅(5 cm)は、設定 `[viewer]` の `pick_*` にある(下の「依頼者の手での確かめを受けた直し」。ペンと指は実機で確かめていない仮の値)。
 
 ## 依頼者の手での確かめを受けた直し
 
@@ -144,6 +144,10 @@
   - 外れた点(0.7 m で 8 点)は、印の縁で、すぐ手前の別の色の点が先に当たったもの。遠く(3 m)ほど、印が小さく見えて、縁の点が増える。
   - ベース色の点(印の中心から 8 cm 以上離れた 6377 点)を狙うと、3つの距離とも 6377/6377 が null で、印を選んでしまったことは0回。
   - 依頼どおりの 10 px の幅では、同じ確かめで 147/150、112/151、69/152(0.7 m、1.5 m、3 m)にとどまった(離れるほど幅が世界で広がり、縁のベース色の点が手前に混ざる)。2 px にした理由。
+- **当たりを甘くした(3回目の手での確かめ)**:依頼者が「段差にかぶっている所や、点群がまばらな所がまだ少し押しづらい」と言ったので、`choosePick(ray, pointHits, centers, { pxWorld, minWidthM, frontBandM })` を2つの幅で決める形にした。面は、押した所を覆う点(レイから描かれた点の半径まで)のうちいちばん手前、覆う点がなければレイにいちばん近い点の奥行き。当たりの幅(px)の中で、面から `frontBandM` までに印の色の点があれば、レイにいちばん近いものの色の中心の点。値は設定 `[viewer]` の `pick_band_m`(0.05)、`pick_px_mouse`(6)、`pick_px_pen`(8)、`pick_px_touch`(14)で、manifest の `pick` を通す。
+  - 実際の `site/data` で、上と同じ形の使い捨てのスクリプトで比べた(視野角50°、画面の高さ 800 px、点サイズ 0.02。カメラは狙う点からスキャナの向きへ離した)。印の点を真上から狙うと、直す前(2 px、面は手前の点だけ)の 97〜99% から、マウスで 99〜100%。狙いを 1 cm ずらしたとき(まばらな所や縁を押したときの代わり)は、1.5 m で Blue 69%→99%、Green 60%→90%、3 m で Blue 90%→99%、Green 78%→95%。0.7 m では 1 cm のずれは 6 px の外なので、マウスではほぼ変わらず(指では 94〜99%)。別の印を選んだことは0回。
+  - 試しに「当たりの幅を広げ、面はいちばん手前の点」の形にすると、Green の 3 m で 46〜76% に下がった(幅の中に入った手前の葉が面になり、印を隠す)。覆う点で面を決める形にした理由。
+  - 甘くした分、印のすぐ外(当たりの幅の中に印の点がある所)のベース色の点を押しても、印が選ばれる(マウスで、ベース色の点の0〜2%。どれも印の縁のそば)。
 - **最初の配置**:`layout.js`(新)の `scanBounds`、`placeScans`、`placementOf`、`displayTransform`(どれも純粋な関数。テストを先に書いた)。TとSは外形(箱)の横の端と端が `scan_gap_m` あいて並び、底が床にそろう。Aは、Tの外形の中心に重ねる。`placementOf` は、つなぎ先を1段しかたどらない(段1の形。つなぎ先がさらにつながる段ができたら、根までたどる)。表示の変換は「置き場所 × 位置合わせの変換」で、つないだSはTの置き場所に置かれる。位置合わせの計算と、選んだ点の座標はスキャナ座標のまま(`viewer.js` が、当たった点から置き場所を引いて返す)。実際の `site/data` で、つないだあとのSの印の位置がTの印と一致することを `node -e` で確かめた。
 - **迷子の対策**:「見る」(行ごと)と「全体を見る」で、`viewer.focus(names)` が視点を戻す(全体は、表示の欄のチェックが付いているスキャンだけ。全部外れていれば何もしない)。寄りは `OrbitControls` の `zoomToCursor`(ホイールがマウスの位置に向かう)。足元(y = 0)に `GridHelper`。背景の色は変えていない。
 - **ダブルクリックをやめた(依頼者の決定)**:いったん、ダブルクリック・ダブルタップした所を回転の中心にし、`taps.js` の `TapFilter` でシングルタップと分けていたが、やめた。消したもの:`taps.js`、`taps.test.js`(5件)、`viewer.js` の `TapFilter` の使い方と `#setPivot` と `#aim` の分け方、待ち時間の定数(`DOUBLE_TAP_MS`、`DOUBLE_TAP_MAX_MOVE_PX`)、`index.html` の「ダブルクリックした所が…」の説明(ホイールの説明に替えた)。シングルタップはすぐに `onTap` を呼ぶ(前の形)。これで、レビューの「待つ間に視点が動くと選ぶ場所がずれる」「待ち時間がコードにある」もなくなった。`zoomToCursor` は残した。
@@ -156,13 +160,13 @@
 | `grid_step_m`:格子の刻み(m。一辺以下) | 0.5 | `grid.step_m` | `grid.stepM` |
 | `grid_color`:格子の色(RGB) | [48, 54, 61](背景より少し明るい暗い色) | `grid.color` | `grid.color` |
 
-  当たり判定の画面上の幅(マウス2 px、ペン4 px、指8 px)は、タップとみなす移動量(8 px)と同じく、`viewer.js` の先頭の名前つきの定数にした(操作の感触で、データの形や見た目の仮の値ではないため)。格子の色・大きさ・刻みは、色や大きさの仮の値なので、決まりどおり設定の値にした。
+  当たり判定の画面上の幅は、はじめ `viewer.js` の先頭の定数にしたが、当たりを甘くしたときに、手で確かめて決める仮の値なので、面からの奥行きの幅とあわせて設定の値(`pick_*`)にした。タップとみなす移動量(8 px)は `viewer.js` の定数のまま。格子の色・大きさ・刻みは、色や大きさの仮の値なので、決まりどおり設定の値にした。
 - **レビューの指摘の直し**:
   - code-review:「全体を見る」は、表示の欄のチェックを外したスキャンを含めない。`placementOf` は1段しかたどらないことをコメントに書いた(段1だけで足りる)。古いコメント(`viewer.js` の `setScans` と `entries`、`stages.js` の `pick`、`session.js`)を、置き場所を入れたあとの座標の説明に直した。計画の「外形の中心が `scan_gap_m` あいて並ぶ」を、実装(外形の端と端のあき)と `config.toml` のコメントに合わせた。計画に、要件から変わった4つを書いた。
   - ponytail:一直線のテストの二重(`narrow` と `VIEWER_LINE_ANGLE_DEG`)を消した(「どの3つの中心の点も一直線に近くない」のテストが確かめている)。`layout.test.js` のあきの2つのテストを1つにまとめ、重なっていた変換の確かめを消した。通しのテストの manifest の確かめから、`scan_gap_m` と格子の重なり(設定と書き出しの例が確かめている)を消した。`it2_discs.py` の `--keep-real` を消した。`pick.test.js` の使っていない `distanceToRay` は、作り直しでなくなった。`test_mesh_config.py` で、格子のテストに入り込んでいた「viewer がテーブルでない」「marker_min_points」の確かめを、元のテスト(`test_config_needs_at_least_one_stage_and_positive_viewer_values`)に戻した。
   - test-review:`helpers.py` の `min_triangle_angle_deg` を、知っている値(直角二等辺三角形で45°、正三角形で60°、ほぼ一直線で1°未満)で確かめるテストを足した。loader の格子の刻みが一辺ちょうど(`step_m == size_m`)を受け入れることを確かめるテストを足した(ビューアは、もともと一辺より大きいときだけ断っていて、Python 側の「等しいのはよい」と同じ)。段の説明文の `{}` と `{ base }` は、設定で断ると決め、1行ずつのテストにした(ビューアが入れ替えるのは `{base}`、`{moving}` だけ)。
 - **変えたファイル**:`datagen/config.toml`、`datagen/src/pcgen/config.py`(`scan_gap_m`、`grid_*`、`_parse_color` に項目名を渡せるようにした。`pick_depth_band_m` を消した)、`export.py`(`scan_gap_m`、`grid`。`pick_depth_band_m` を消した)、`site/js/pick.js`(作り直し)、`layout.js`(新)、`loader.js`、`viewer.js`、`main.js`、`site/index.html`、`tests/viewer/pick.test.js`(作り直し)、`layout.test.js`(新)、`loader.test.js`、`datagen/tests/test_mesh_config.py`、`test_markers_export.py`、`datagen/trials/it2_discs.py`。`style.css` は変えていない。`#24` で足した `pick_depth_band_m` は、ここで消した。
-- **テスト**:node は 47 件から 57 件(`pick` 6→10、`layout` 5 を新しく、`loader` は 12→13)。pytest は 161 件から 165 件(格子の確かめ1、一直線の物差し1、説明文の断り2を足し、重なった確かめを整理した)。
+- **テスト**:node は 47 件から 57 件、当たりを甘くして 61 件(`pick` 6→10→14、`layout` 5 を新しく、`loader` は 12→13)。pytest は 161 件から 165 件(格子の確かめ1、一直線の物差し1、説明文の断り2を足し、重なった確かめを整理した)。
 - **決めたこと**:`memory.md` の Interpretations に残した。
 
 ## 手で確かめる項目(依頼者がまだ確かめていない)
@@ -213,7 +217,7 @@
 | 確認 | 結果 |
 |---|---|
 | `uv run --project datagen pytest datagen/tests` | 165 件通過(`test_mesh_config.py` 97、`test_markers_export.py` 46、`test_scanner.py` 22。パラメータ違いを別々に数えた件数。依頼者の手での確かめを受けた直しの前は 161 件) |
-| `uv run --no-project --with nodejs-wheel node --test 'tests/viewer/*.test.js'` | 57 件通過(`loader` 13、`session` 10、`align` 9、`stages` 10、`pick` 10、`layout` 5)。直しの前は 47 件 |
+| `uv run --no-project --with nodejs-wheel node --test 'tests/viewer/*.test.js'` | 61 件通過(`loader` 13、`session` 10、`align` 9、`stages` 10、`pick` 14、`layout` 5)。直しの前は 47 件、当たりを甘くする前は 57 件 |
 | `uv run --project datagen ruff check datagen` | 指摘なし |
 | `uv run --project datagen ruff format --check datagen` | 19 ファイルとも整形済み |
 | `uv run --no-project --with nodejs-wheel npm run lint`(ESLint) | 指摘なし |
