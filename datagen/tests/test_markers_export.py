@@ -7,6 +7,7 @@ import dataclasses
 import json
 import math
 import re
+import tomllib
 from pathlib import Path
 
 import numpy as np
@@ -107,12 +108,23 @@ def test_default_config_values_match_the_requirements(config):
     assert config.length_m == 2.29 and config.angular_step_deg == 0.15
     assert config.jitter_deg == pytest.approx(0.075)
     assert config.anchor == "tree-decorated-snow" and config.exclude == ("reindeer",)
+    assert config.markers == ()  # 印は、あとの変更で足す
+    assert (config.marker_min_points, config.center_point_scale) == (12, 2.0)
+    (stage,) = config.stages
+    assert (stage.base, stage.moving, stage.reveal, stage.threshold_mm) == ("Blue", "Green", ("Red",), 20.0)
     scanners = {s.name: s for s in config.scanners}
     assert list(scanners) == ["Red", "Green", "Blue"]
     assert [scanners[n].color for n in scanners] == [(235, 110, 110), (110, 215, 120), (90, 150, 235)]
     assert [scanners[n].yaw_deg for n in scanners] == [25, 140, 290]
     assert [scanners[n].azimuth_deg for n in scanners] == [90, 135, 225]
     assert all(s.distance_m == 3.5 and s.height_m == 1.0 for s in scanners.values())
+
+
+def test_default_config_file_writes_marker_min_points_at_the_top_level():
+    # 見出し [scan] の後ろに書くと scan.marker_min_points になり、読まれずに既定値が使われる。
+    data = tomllib.loads(DEFAULT_CONFIG.read_text(encoding="utf-8"))
+    assert "marker_min_points" in data
+    assert "marker_min_points" not in data["scan"]
 
 
 def test_ground_truth_rotations_are_the_configured_yaw_around_the_vertical_axis(config, truth):
@@ -255,10 +267,12 @@ def test_cli_refuses_a_ground_truth_folder_that_is_the_viewer_output_and_writes_
         (
             (
                 'seed = 1\n[object]\nmesh="m.obj"\nlength_m=1\n[scan]\nangular_step_deg=1\n'
+                '[[stage]]\nbase="A"\nmoving="B"\nreveal=[]\nthreshold_mm=1\nhint=""\n'  # 段は正しい(確かめの順に頼らない)
                 '[[scanner]]\nname="A"\nazimuth_deg=0\ndistance_m=3\nheight_m=1\ncolor=[1,2,3]\n'
+                '[[scanner]]\nname="B"\nazimuth_deg=45\ndistance_m=3\nheight_m=1\ncolor=[1,2,3]\n'
                 '[[scanner]]\nname="A"\nazimuth_deg=90\ndistance_m=3\nheight_m=1\ncolor=[1,2,3]\n'
             ),
-            r"scanner\[1\]\.name.*重なって",  # 名前が重なる
+            r"scanner\[2\]\.name.*重なって",  # 名前が重なる
         ),
     ],
 )
@@ -338,6 +352,7 @@ CUBE_CONFIG = {
     "seed": 3,
     "object": {"mesh": "cube.obj", "length_m": 1.0},
     "scan": {"angular_step_deg": 0.25, "jitter_deg": 0.0},
+    "stage": [{"base": "B", "moving": "C", "reveal": [], "threshold_mm": 20.0, "hint": ""}],
     "scanner": [
         {"name": "A", "azimuth_deg": 0, "distance_m": 3.0, "height_m": 0.5, "color": [200, 200, 200]},
         {"name": "B", "azimuth_deg": 45, "distance_m": 3.0, "height_m": 0.5, "color": [200, 200, 200]},
