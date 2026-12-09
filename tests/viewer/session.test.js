@@ -13,9 +13,8 @@ const newSession = (thresholdMm = THRESHOLD_MM) => new AlignSession(NAMES, thres
 // skew を渡すと、動かす側の1組目の点をその分(m)ずらして選ぶ。
 function connectWithGroundTruth(session, junction, skew = [0, 0, 0]) {
   const [baseName, movingName] = junction.split('-');
-  assert.deepEqual(session.selectBase(baseName), { ok: true });
-  const m = session.selectMoving(movingName);
-  assert.equal(m.ok, true, m.reason);
+  session.selectBase(baseName);
+  session.selectMoving(movingName);
   let last;
   for (const [i, common] of JUNCTION_POINTS[junction].entries()) {
     // 画面に出ている座標 = スキャナ座標に、そのスキャンの現在の変換をかけたもの
@@ -138,20 +137,6 @@ test('一直線に近い3点は拒否され、理由が返り、スキャンは�
   assert.equal(session.isConnected('B'), false);
 });
 
-test('つないであるスキャンは動かすスキャンに選べない(FR3.1)', () => {
-  const session = newSession();
-  connectWithGroundTruth(session, 'A-B');
-  for (const name of ['A', 'B']) {
-    const r = session.selectMoving(name);
-    assert.equal(r.ok, false);
-    assert.match(r.reason, /すでにつないである/);
-  }
-  assert.equal(session.selectBase('B').ok, true); // 基準はつないだスキャンでもよい
-  assert.equal(session.selectMoving('C').ok, true);
-  assert.equal(session.selectMoving('B').ok, false);
-  assert.equal(session.selectBase('C').ok, false); // 基準と動かすは別
-});
-
 test('全部戻すと、つないだスキャンがすべて元の位置と未接続に戻る(FR14)', () => {
   const session = newSession();
   connectChain(session);
@@ -199,7 +184,7 @@ test('正しい対応点なら、ずれはほぼ0 mm。1点が3 mmずれてい�
   });
   assert.equal(last.applied, true);
   assert.ok(last.errorMm > 0.1 && last.errorMm < 3.5, `ずれ ${last.errorMm} mm`);
-  assert.equal(session.getConnection('B').errorMm, last.errorMm);
+  assert.equal(session.connections[0].errorMm, last.errorMm);
 });
 
 test('知らないスキャン名と、2つ未満のスキャンは例外になる', () => {

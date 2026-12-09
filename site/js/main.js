@@ -1,17 +1,16 @@
-// 画面の組み立て。読み込み、パネルの操作、ビューアとセッション(位置合わせのルール)の結びつけ。
+// 画面の組み立て。読み込み、パネルの操作、ビューアと StageFlow(段の流れ)の結びつけ。
 
 import { LoadError, loadScans } from './loader.js';
-import { AlignSession } from './session.js';
-import { resultMessage } from './stages.js';
+import { StageFlow, statusText } from './stages.js';
 import { PointViewer } from './viewer.js';
 
 const DATA_URL = 'data';
 const $ = (id) => document.getElementById(id);
 
-function showBanner(text, statusText) {
+function showBanner(text, status) {
   $('load-error').textContent = text;
   $('load-error').hidden = false;
-  $('status').textContent = statusText;
+  $('status').textContent = status;
 }
 
 function showLoadError(error) {
@@ -19,14 +18,12 @@ function showLoadError(error) {
   showBanner(text, '読み込めませんでした。');
 }
 
-// 畳んだパネルの見出しの行に出す1行。「次に選ぶ点」と、最後のメッセージ・ずれ。
+// 畳んだパネルの見出しの行に出す1行。「次に選ぶ点」と、最後のメッセージ。
 let lastMessage = { text: '', kind: '' };
 
 function renderSummary() {
   const el = $('panel-summary');
-  el.textContent = [$('next-pick').textContent, lastMessage.text, $('align-result').textContent]
-    .filter(Boolean)
-    .join(' / ');
+  el.textContent = [$('next-pick').textContent, lastMessage.text].filter(Boolean).join(' / ');
   el.className = `panel-summary ${lastMessage.kind}`.trim();
 }
 
@@ -65,71 +62,45 @@ function main() {
 }
 
 function start(viewer, { scans, stages, centerPointScale, pickDepthBandM }) {
-  const names = scans.map((s) => s.name);
-  const session = new AlignSession(names, stages[0].thresholdMm);
+  const flow = new StageFlow(
+    scans.map((s) => s.name),
+    stages,
+  );
+  const { session } = flow;
   viewer.setScans(scans, centerPointScale, pickDepthBandM);
-  $('status').textContent =
-    `${names.length} つのスキャン、合計 ${scans.reduce((s, x) => s + x.count, 0).toLocaleString('ja-JP')} 点`;
+  $('stage-hint').textContent = flow.stage.hint;
 
-  const testId = (prefix, name) => `${prefix}-${name.toLowerCase()}`;
+  // 表示の欄の行は全部のスキャン分を作り、いま表示してよいものだけを見せる(FR6)。
   const scanRows = new Map();
-  for (const name of names) {
+  for (const { name } of scans) {
     const li = document.createElement('li');
     // スキャン名は manifest.json 由来なので、innerHTML ではなく textContent / setAttribute で組み立てる。
     const checkbox = document.createElement('input');
     checkbox.type = 'checkbox';
     checkbox.checked = true;
     checkbox.setAttribute('aria-label', `スキャン ${name} を表示`);
-    checkbox.setAttribute('data-testid', testId('scan-visible', name));
+    checkbox.setAttribute('data-testid', `scan-visible-${name.toLowerCase()}`);
     const label = document.createElement('span');
     label.className = 'scan-name';
     label.textContent = `スキャン ${name}`;
-    const state = document.createElement('span');
-    state.className = 'scan-state';
-    li.append(checkbox, label, state);
+    li.append(checkbox, label);
     checkbox.addEventListener('change', (e) => viewer.setVisible(name, e.target.checked));
     $('scan-list').appendChild(li);
-    scanRows.set(name, li);
-  }
-
-  let lastResult = '';
-
-  function fillSelect(select, current, isDisabled) {
-    select.replaceChildren(new Option('(選択なし)', ''));
-    for (const name of names) {
-      const option = new Option(`スキャン ${name}`, name);
-      option.disabled = isDisabled(name);
-      select.appendChild(option);
-    }
-    select.value = current ?? '';
-  }
-
-  function scanStateText(name) {
-    const connection = session.getConnection(name);
-    if (connection) return `${connection.base} につなぎ済み(ずれ ${connection.errorMm.toFixed(2)} mm)`;
-    return session.isConnected(name) ? '基準としてつなぎ済み' : '未接続';
-  }
-
-  function nextPickText() {
-    if (session.connections.length === names.length - 1) return 'すべてのスキャンがつながりました。';
-    const expected = session.expectedPick();
-    if (!expected) return '基準と動かすスキャンを選んでください。';
-    const side = expected.side === 'base' ? '基準' : '動かす';
-    return `次に選ぶ点:${side}の点 ${expected.pair}/${expected.total}(スキャン ${expected.scan})`;
+    scanRows.set(name, { li, checkbox });
   }
 
   function refresh() {
-    fillSelect($('base-select'), session.base, (n) => n === session.moving);
-    fillSelect($('moving-select'), session.moving, (n) => session.isConnected(n) || n === session.base);
-    $('next-pick').textContent = nextPickText();
-    $('align-result').textContent = lastResult;
+    const visible = flow.visibleScans();
+    for (const [name, { li, checkbox }] of scanRows) {
+      li.hidden = !visible.includes(name);
+      viewer.setVisible(name, !li.hidden && checkbox.checked);
+      viewer.setTransform(name, session.getTransform(name));
+    }
+    $('status').textContent = statusText(scans, visible);
+    $('next-pick').textContent = flow.guide();
     renderSummary();
     $('undo-button').disabled = session.picks.length === 0;
     $('reset-all-button').disabled = session.connections.length === 0;
-    for (const [name, li] of scanRows) {
-      li.querySelector('.scan-state').textContent = scanStateText(name);
-      viewer.setTransform(name, session.getTransform(name));
-    }
     viewer.setPickMarkers(
       session.picks.map((p, i) => ({
         point: p.point,
@@ -139,23 +110,14 @@ function start(viewer, { scans, stages, centerPointScale, pickDepthBandM }) {
     );
   }
 
-  function select(kind, value) {
-    const result = kind === 'base' ? session.selectBase(value || null) : session.selectMoving(value || null);
-    if (!result.ok) setMessage(result.reason, 'error');
-    else setMessage('');
-    refresh();
-  }
-
-  $('base-select').addEventListener('change', (e) => select('base', e.target.value));
-  $('moving-select').addEventListener('change', (e) => select('moving', e.target.value));
   $('undo-button').addEventListener('click', () => {
     const result = session.undo();
     setMessage(result.ok ? '最後に選んだ点を取り消しました。' : result.reason, result.ok ? '' : 'error');
     refresh();
   });
   $('reset-all-button').addEventListener('click', () => {
-    session.resetAll();
-    lastResult = '';
+    flow.resetAll();
+    for (const { checkbox } of scanRows.values()) checkbox.checked = true; // Aが次に現れるときも表示で出す
     setMessage('すべて元の位置に戻しました。');
     refresh();
   });
@@ -174,11 +136,8 @@ function start(viewer, { scans, stages, centerPointScale, pickDepthBandM }) {
   updateSize();
 
   viewer.onTap = ({ clientX, clientY, pointerType }) => {
-    const expected = session.expectedPick();
-    if (!expected) {
-      setMessage('先に基準のスキャンと動かすスキャンを選んでください。', 'warn');
-      return;
-    }
+    const expected = flow.nextPick();
+    if (!expected) return; // クリア後は、何も選ばず何も出さない(FR12.2)
     if (!viewer.isVisible(expected.scan)) {
       setMessage(`スキャン ${expected.scan} が非表示です。表示にチェックを入れてください。`, 'warn');
       return;
@@ -188,14 +147,9 @@ function start(viewer, { scans, stages, centerPointScale, pickDepthBandM }) {
       setMessage(`スキャン ${expected.scan} の点に当たりませんでした。点の近くをもう一度選んでください。`, 'warn');
       return;
     }
-    const result = session.pickPoint(expected.scan, point);
+    const result = flow.pick(expected.scan, point);
     if (!result.ok) setMessage(result.reason, 'error');
-    else if (result.applied) {
-      lastResult = `ずれ ${result.errorMm.toFixed(2)} mm(スキャン ${result.moving} を ${result.base} にくっつけました)`;
-      setMessage('くっつけました。', 'ok');
-    } else if (result.rejected)
-      setMessage(resultMessage(result), 'error'); // つなぎのコード。Step 18 で StageFlow に替える
-    else setMessage('');
+    else setMessage(result.message ?? '', result.applied ? 'ok' : result.rejected ? 'error' : '');
     refresh();
   };
 

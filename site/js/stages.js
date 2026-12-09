@@ -6,7 +6,7 @@ import { AlignSession } from './session.js';
 const CLEARED_TEXT = '段1クリア。続きの段は、まだありません。';
 
 // 判定の結果(applied か rejected)の文言。
-export function resultMessage({ applied, errorMm }) {
+function resultMessage({ applied, errorMm }) {
   const mm = errorMm.toFixed(1);
   return applied ? `つながりました(ずれ ${mm} mm)。` : `つながりませんでした(ずれ ${mm} mm)。点を選び直してください。`;
 }

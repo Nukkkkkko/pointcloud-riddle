@@ -68,27 +68,13 @@
 
         <section aria-labelledby="align-heading">
           <h2 id="align-heading">位置合わせ</h2>
-          <p class="hint">
-            基準と動かすスキャンを選び、同じ場所の点を「基準、動かす」の順に3組、クリック(タップ)で選びます。
-          </p>
-          <div class="row">
-            <label
-              >基準
-              <select id="base-select" data-testid="base-select"></select>
-            </label>
-            <label
-              >動かす
-              <select id="moving-select" data-testid="moving-select"></select>
-            </label>
-          </div>
+          <p id="stage-hint" class="hint" data-testid="stage-hint"></p>
           <p id="next-pick" class="next-pick" data-testid="next-pick"></p>
           <div class="row">
             <button id="undo-button" type="button" data-testid="undo-button">1つ取り消す</button>
             <button id="reset-all-button" type="button" data-testid="reset-all-button">全部戻す</button>
           </div>
-          <p id="align-result" class="result" data-testid="align-result"></p>
           <p id="align-message" class="message" role="status" data-testid="align-message"></p>
-          <p id="align-stuck" class="message warn" hidden data-testid="align-stuck"></p>
         </section>
       </div>
     </aside>

@@ -37,34 +37,17 @@ export class AlignSession {
     return this.connections.some((c) => c.base === name || c.moving === name);
   }
 
-  // 後からつないだ側(動かしたスキャン)のつなぎ情報。なければ null。
-  getConnection(name) {
-    return this.connections.find((c) => c.moving === name) ?? null;
-  }
-
+  // 基準と動かすスキャンを決める(選びかけの点は消える)。2つが別の名前であることは、呼ぶ側(段の設定)が保つ。
   selectBase(name) {
-    if (name !== null) {
-      this.#assertKnown(name);
-      if (name === this.moving) return reject('基準と動かすスキャンは別のスキャンにしてください。');
-    }
+    this.#assertKnown(name);
     this.base = name;
     this.picks = [];
-    return { ok: true };
   }
 
   selectMoving(name) {
-    if (name !== null) {
-      this.#assertKnown(name);
-      if (this.isConnected(name)) {
-        return reject(
-          `スキャン ${name} はすでにつないであるので、動かすスキャンには選べません。元に戻して別の順番でつないでください。`,
-        );
-      }
-      if (name === this.base) return reject('基準と動かすスキャンは別のスキャンにしてください。');
-    }
+    this.#assertKnown(name);
     this.moving = name;
     this.picks = [];
-    return { ok: true };
   }
 
   // いま選ぶ点の案内。基準と動かすスキャンが決まっていないときは null。
