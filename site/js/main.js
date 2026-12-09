@@ -1,5 +1,6 @@
 // 画面の組み立て。読み込み、パネルの操作、ビューアと StageFlow(段の流れ)の結びつけ。
 
+import { displayTransform, placeScans, placementOf, scanBounds } from './layout.js';
 import { LoadError, loadScans } from './loader.js';
 import { StageFlow, statusText } from './stages.js';
 import { PointViewer } from './viewer.js';
@@ -61,12 +62,14 @@ function main() {
     .catch(showLoadError);
 }
 
-function start(viewer, { scans, stages, centerPointScale }) {
+function start(viewer, { scans, stages, centerPointScale, scanGapM }) {
   const flow = new StageFlow(
     scans.map((s) => s.name),
     stages,
   );
   const { session } = flow;
+  // 最初の置き場所。点はスキャナ座標のまま、画面に出すときだけ置き場所を足す(つなぐとSはTの置き場所に重なる)。
+  const placements = placeScans(new Map(scans.map((s) => [s.name, scanBounds(s.positions)])), flow.stage, scanGapM);
   viewer.setScans(scans, centerPointScale);
   $('stage-hint').textContent = flow.hint();
 
@@ -94,7 +97,8 @@ function start(viewer, { scans, stages, centerPointScale }) {
     for (const [name, { li, checkbox }] of scanRows) {
       li.hidden = !visible.includes(name);
       viewer.setVisible(name, !li.hidden && checkbox.checked);
-      viewer.setTransform(name, session.getTransform(name));
+      const placement = placementOf(name, placements, session.connections);
+      viewer.setTransform(name, displayTransform(placement, session.getTransform(name)), placement);
     }
     $('status').textContent = statusText(scans, visible);
     $('next-pick').textContent = flow.guide();
@@ -103,6 +107,7 @@ function start(viewer, { scans, stages, centerPointScale }) {
     $('reset-all-button').disabled = session.connections.length === 0;
     viewer.setPickMarkers(
       session.picks.map((p, i) => ({
+        scan: p.scan,
         point: p.point,
         number: Math.floor(i / 2) + 1,
         side: i % 2 === 0 ? 'base' : 'moving',
@@ -157,6 +162,7 @@ function start(viewer, { scans, stages, centerPointScale }) {
   };
 
   refresh();
+  viewer.focus(flow.visibleScans());
 }
 
 main();

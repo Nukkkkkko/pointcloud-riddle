@@ -70,7 +70,8 @@ function makePoints(position, color, size) {
 export class PointViewer {
   constructor(container) {
     this.container = container;
-    this.entries = new Map(); // name -> { group, points, centers, rgb, intensity }
+    // name -> { group, points, centers, centerSpecs: 当たりの判定用の中心の点、rgb, intensity: 色の切り替え用、placement: 置き場所 [x, y, z] }
+    this.entries = new Map();
     this.pickMarkers = [];
     this.needsRender = true;
     this.pointSize = DEFAULT_POINT_SIZE;
@@ -101,7 +102,7 @@ export class PointViewer {
     this.needsRender = true;
   }
 
-  // scans: loader.js の戻り値(scans)。座標は保存されたまま(スキャナ座標)で表示する。
+  // scans: loader.js の戻り値(scans)。座標は保存されたまま(スキャナ座標)で持つ。画面に出す位置は setTransform で決める。
   // centerPointScale: 中心の点の大きさ。点サイズの何倍か(loader.js の戻り値の centerPointScale)。
   setScans(scans, centerPointScale) {
     this.centerPointScale = centerPointScale;
@@ -121,9 +122,8 @@ export class PointViewer {
       group.add(points, centers);
       this.scene.add(group);
       const centerSpecs = scan.centers.map((c) => ({ local: new THREE.Vector3(...c.position), color: c.color }));
-      this.entries.set(scan.name, { group, points, centers, centerSpecs, rgb, intensity });
+      this.entries.set(scan.name, { group, points, centers, centerSpecs, rgb, intensity, placement: [0, 0, 0] });
     }
-    this.#frameAll();
     this.setColorMode(this.colorMode);
   }
 
@@ -155,15 +155,18 @@ export class PointViewer {
     this.requestRender();
   }
 
-  // transform: { rotation, translation }(スキャナ座標 → 画面の座標)
-  setTransform(name, transform) {
-    const { group } = this.#entry(name);
-    group.matrix.copy(toMatrix4(transform));
-    group.matrixWorldNeedsUpdate = true;
+  // transform: { rotation, translation }(スキャナ座標 → 画面の座標。layout.js の displayTransform)
+  // placement: その中の置き場所 [x, y, z]。選ぶ点の座標は、これを引いた、位置合わせ(スキャナ座標)の座標で扱う。
+  setTransform(name, transform, placement) {
+    const entry = this.#entry(name);
+    entry.placement = placement;
+    entry.group.matrix.copy(toMatrix4(transform));
+    entry.group.matrixWorldNeedsUpdate = true;
     this.requestRender();
   }
 
-  // 選んだ点に番号付きの小さな球を出す。markers: [{ point, number, side: 'base' | 'moving' }]
+  // 選んだ点に番号付きの小さな球を出す。markers: [{ scan, point, number, side: 'base' | 'moving' }]
+  // point は位置合わせの座標(選んだスキャン scan の置き場所を足した所に出す)。
   setPickMarkers(markers) {
     for (const m of this.pickMarkers) {
       this.scene.remove(m);
@@ -173,9 +176,9 @@ export class PointViewer {
         o.material?.dispose();
       });
     }
-    this.pickMarkers = markers.map(({ point, number, side }) => {
+    this.pickMarkers = markers.map(({ scan, point, number, side }) => {
       const group = new THREE.Group();
-      group.position.set(...point);
+      group.position.set(...point.map((v, i) => v + this.#entry(scan).placement[i]));
       const sphere = new THREE.Mesh(
         new THREE.SphereGeometry(0.012, 16, 12),
         new THREE.MeshBasicMaterial({ color: PICK_COLORS[side], depthTest: false }),
@@ -194,7 +197,7 @@ export class PointViewer {
     this.requestRender();
   }
 
-  // 画面上の位置から、スキャン name の印の中心の点を1つ選び、いま画面に出ている座標 [x, y, z] を返す(pick.js)。
+  // 画面上の位置から、スキャン name の印の中心の点を1つ選び、位置合わせの座標(いまの変換をかけた、置き場所を除く座標)[x, y, z] を返す(pick.js)。
   // 押した所でいちばん手前の点が印の色でなければ null。
   pickPoint(name, clientX, clientY, pointerType = 'mouse') {
     const entry = this.#entry(name);
@@ -225,7 +228,7 @@ export class PointViewer {
     const { origin, direction } = this.raycaster.ray;
     const ray = { origin: origin.toArray(), direction: direction.toArray() };
     const best = choosePick(ray, hits, centers, { pxWorld, minWidthM });
-    return best?.position ?? null;
+    return best ? best.position.map((v, i) => v - entry.placement[i]) : null;
   }
 
   #entry(name) {
@@ -234,12 +237,12 @@ export class PointViewer {
     return entry;
   }
 
-  #frameAll() {
+  // 名前のスキャン(いまの置き場所のもの)が画面に収まる位置へ、視点を戻す。
+  focus(names) {
+    this.scene.updateMatrixWorld(true);
     const sphere = new THREE.Sphere();
     const box = new THREE.Box3();
-    for (const { points } of this.entries.values()) {
-      box.union(new THREE.Box3().setFromBufferAttribute(points.geometry.getAttribute('position')));
-    }
+    for (const name of names) box.union(new THREE.Box3().setFromObject(this.#entry(name).points));
     box.getBoundingSphere(sphere);
     this.controls.target.copy(sphere.center);
     const distance = (sphere.radius / Math.sin((this.camera.fov * Math.PI) / 360)) * 1.1;
@@ -247,6 +250,7 @@ export class PointViewer {
     this.camera.far = Math.max(200, distance * 10);
     this.camera.updateProjectionMatrix();
     this.controls.update();
+    this.requestRender();
   }
 
   // 動かさずに離した(タップ・クリック)ときだけ onTap を呼ぶ。回転や拡大のドラッグは選択にならない。
