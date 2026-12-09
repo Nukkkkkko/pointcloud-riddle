@@ -46,24 +46,13 @@ function makeNumberTexture(number, cssColor) {
   return new THREE.CanvasTexture(canvas);
 }
 
+// prettier-ignore
 function toMatrix4({ rotation: r, translation: t }) {
   return new THREE.Matrix4().set(
-    r[0][0],
-    r[0][1],
-    r[0][2],
-    t[0],
-    r[1][0],
-    r[1][1],
-    r[1][2],
-    t[1],
-    r[2][0],
-    r[2][1],
-    r[2][2],
-    t[2],
-    0,
-    0,
-    0,
-    1,
+    r[0][0], r[0][1], r[0][2], t[0],
+    r[1][0], r[1][1], r[1][2], t[1],
+    r[2][0], r[2][1], r[2][2], t[2],
+    0, 0, 0, 1,
   );
 }
 
