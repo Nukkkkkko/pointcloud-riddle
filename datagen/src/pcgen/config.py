@@ -241,8 +241,6 @@ def parse_config(data: dict, base_dir: Path) -> Config:
         )
     if not isinstance(markers, list):
         raise ConfigError(f"marker: [[marker]] の配列である必要があります(値: {markers!r})")
-    if not isinstance(stages, list) or not stages:
-        raise ConfigError("stage: 段が1つ以上要ります([[stage]] で書きます)")
     if not isinstance(scanners, list) or len(scanners) < MIN_SCANNERS:
         count = len(scanners) if isinstance(scanners, list) else 0
         raise ConfigError(f"scanner: スキャナは{MIN_SCANNERS}台以上必要です(今は{count}台)")
@@ -286,6 +284,8 @@ def parse_config(data: dict, base_dir: Path) -> Config:
             if spec.color is None:
                 raise ConfigError(f"scanner[{i}].color: object.texture がないので、ベース色が必要です")
     scanner_names = {spec.name for spec in parsed_scanners}
+    if not isinstance(stages, list) or not stages:
+        raise ConfigError("stage: 段が1つ以上要ります([[stage]] で書きます)")
     parsed_markers = tuple(_parse_marker(i, t, scanner_names) for i, t in enumerate(markers))
     marker_names = [m.name for m in parsed_markers]
     for i, name in enumerate(marker_names):
