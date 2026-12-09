@@ -88,7 +88,7 @@ def build_scene(target: Target) -> o3d.t.geometry.RaycastingScene:
 
 
 def _angle_rows(step_deg: float, jitter_rad: float = 0.0, jitter_rng: np.random.Generator | None = None):
-    """仰角の段ごとに (方位角 (M,), 仰角 (M,)) をラジアンで順に返す。極は含めない。
+    """仰角の段ごとに、スキャナ座標のレイの方向 (M, 3) を順に返す。極は含めない。
 
     jitter_rad が0より大きいときは、段ごとに、方位角の分、仰角の分の順で ±jitter_rad の一様な乱数を
     jitter_rng から引いて足す(仰角は ±90° の外に出ないように切り詰める)。乱数は段の順に決まった量だけ
@@ -98,28 +98,27 @@ def _angle_rows(step_deg: float, jitter_rad: float = 0.0, jitter_rng: np.random.
     n_azimuth = max(1, round(360.0 / step_deg))
     azimuth = np.radians(np.arange(n_azimuth) * (360.0 / n_azimuth))
     for k in range(n_elevation):
+        row_azimuth = azimuth
         elevation = np.full_like(azimuth, np.radians(-90.0 + (k + 0.5) * (180.0 / n_elevation)))
         if jitter_rad > 0:
             row_azimuth = azimuth + jitter_rng.uniform(-jitter_rad, jitter_rad, size=azimuth.shape)
             elevation = np.clip(
                 elevation + jitter_rng.uniform(-jitter_rad, jitter_rad, size=elevation.shape), -np.pi / 2, np.pi / 2
             )
-            yield row_azimuth, elevation
-        else:
-            yield azimuth, elevation
+        yield _directions(row_azimuth, elevation)
 
 
 def _angle_chunks(step_deg: float, jitter_rad: float = 0.0, jitter_rng: np.random.Generator | None = None):
-    """MAX_RAYS_PER_CHUNK 本ごとに、(方位角, 仰角) の配列の組を返す。段は分けずにまとめる。"""
+    """MAX_RAYS_PER_CHUNK 本ごとに、レイの方向 (M, 3) を返す。段は分けずにまとめる。"""
     rows_per_chunk = max(1, MAX_RAYS_PER_CHUNK // max(1, round(360.0 / step_deg)))
-    batch: list[tuple[np.ndarray, np.ndarray]] = []
+    batch: list[np.ndarray] = []
     for row in _angle_rows(step_deg, jitter_rad, jitter_rng):
         batch.append(row)
         if len(batch) == rows_per_chunk:
-            yield np.concatenate([a for a, _ in batch]), np.concatenate([e for _, e in batch])
+            yield np.concatenate(batch)
             batch = []
     if batch:
-        yield np.concatenate([a for a, _ in batch]), np.concatenate([e for _, e in batch])
+        yield np.concatenate(batch)
 
 
 def _directions(azimuth: np.ndarray, elevation: np.ndarray) -> np.ndarray:
@@ -159,26 +158,22 @@ def scan(
 
     jitter_deg が0より大きいときは、レイごとに水平・垂直の角度へ ±jitter_deg の一様な乱数
     (jitter_rng から)を足す。base_color があれば全部の点をその色にし、なければテクスチャの色にする。
+    jitter_deg と base_color の値の範囲は、設定の読み込み(config.py)で確かめ済みとして扱う。
     """
     if step_deg <= 0:
         raise ValueError(f"step_deg は0より大きい必要があります(値: {step_deg})")
     if noise_sigma_m < 0:
         raise ValueError(f"noise_sigma_m は0以上である必要があります(値: {noise_sigma_m})")
-    if not 0 <= jitter_deg <= step_deg:
-        raise ValueError(f"jitter_deg は0以上、step_deg({step_deg})以下である必要があります(値: {jitter_deg})")
     if jitter_deg > 0 and jitter_rng is None:
         raise ValueError("jitter_deg が0より大きいときは、jitter_rng が必要です")
     if base_color is None and target.texture is None:
         raise ValueError("base_color もテクスチャもないので、点の色を決められません")
-    if base_color is not None and (len(base_color) != 3 or not all(0 <= c <= 255 for c in base_color)):
-        raise ValueError(f"base_color は0〜255の3つの整数である必要があります(値: {base_color})")
     rotation = pose.rotation
     jitter_rad = np.radians(jitter_deg)
     parts: dict[str, list[np.ndarray]] = {
         k: [] for k in ("points", "colors", "intensity", "world", "normals", "objects")
     }
-    for azimuth, elevation in _angle_chunks(step_deg, jitter_rad, jitter_rng):
-        local_dirs = _directions(azimuth, elevation)
+    for local_dirs in _angle_chunks(step_deg, jitter_rad, jitter_rng):
         world_dirs = local_dirs @ rotation.T
         origins = np.broadcast_to(pose.position, world_dirs.shape)
         rays = o3d.core.Tensor(np.hstack([origins, world_dirs]).astype(np.float32))

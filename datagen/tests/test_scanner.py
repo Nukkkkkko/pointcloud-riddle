@@ -92,6 +92,8 @@ def test_scan_rejects_invalid_arguments():
         run_scan(target, pose((0.0, 0.5, 3.0)), step=0.0)
     with pytest.raises(ValueError, match="noise_sigma_m"):
         run_scan(target, pose((0.0, 0.5, 3.0)), noise=-0.1)
+    with pytest.raises(ValueError, match="jitter_rng"):
+        run_scan(target, pose((0.0, 0.5, 3.0)), jitter_deg=0.5)  # 揺らすのに乱数がない
 
 
 def test_scanner_that_hits_nothing_raises():
@@ -108,10 +110,12 @@ def downward_scan(step=1.0, **options):
 
 
 def test_zero_jitter_keeps_the_rays_on_the_grid():
-    # FR3: 揺らす量0は、揺らさない方向(格子)と一致し、乱数を渡しても結果は変わらない。
+    # FR3: 揺らす量0は、揺らさない方向(格子)と一致し、乱数を渡しても結果は変わらず、乱数も進まない。
     plain = downward_scan()
-    zero = downward_scan(jitter_deg=0.0, jitter_rng=np.random.default_rng(5))
+    rng = np.random.default_rng(5)
+    zero = downward_scan(jitter_deg=0.0, jitter_rng=rng)
     assert np.array_equal(plain.points, zero.points)
+    assert rng.random() == np.random.default_rng(5).random()
     azimuth_residual, elevation_residual = grid_residuals(plain.points, 1.0)
     assert np.abs(azimuth_residual).max() < 1e-6
     assert np.abs(elevation_residual).max() < 1e-6
@@ -138,63 +142,30 @@ def test_jitter_is_reproducible_with_the_same_seed_and_differs_with_another():
 
 
 def test_jitter_does_not_depend_on_the_ray_chunk_size(monkeypatch):
-    # R-01、NFR2: まとめて飛ばすレイの束の大きさ(メモリのための定数)を変えても、生成されるデータは変わらない。
+    # NFR2: まとめて飛ばすレイの束の大きさ(メモリのための定数)を変えても、生成されるデータは変わらない。
     # 刻み 2° は1段が180本(90段)。束を 1 段、3 段、1段と少し、全部にして比べる(ノイズもあり)。
+    # 引く乱数の量も束によらないので、同じ乱数を続けて使う次のスキャンも変わらない。
     def result_with_chunk(rays_per_chunk):
         monkeypatch.setattr("pcgen.scanner.MAX_RAYS_PER_CHUNK", rays_per_chunk)
-        return run_scan(
+        jitter_rng = np.random.default_rng(11)
+        result = run_scan(
             two_boxes_target(),
             pose((0.0, 0.5, 5.0)),
             step=2.0,
             noise=0.002,
             seed=3,
             jitter_deg=0.8,
-            jitter_rng=np.random.default_rng(11),
+            jitter_rng=jitter_rng,
         )
+        return result, jitter_rng.random()
 
-    whole = result_with_chunk(180 * 1000)
+    whole, whole_next = result_with_chunk(180 * 1000)
     assert len(whole.points) > 200  # 中身のある結果で比べる
     for rays_per_chunk in (180, 180 * 3, 250):
-        other = result_with_chunk(rays_per_chunk)
+        other, other_next = result_with_chunk(rays_per_chunk)
         assert np.array_equal(whole.points, other.points), rays_per_chunk
         assert np.array_equal(whole.object_ids, other.object_ids), rays_per_chunk
-
-
-def test_jitter_draws_the_same_amount_per_row_so_later_scans_do_not_depend_on_chunking(monkeypatch):
-    # R-01: 1回のスキャンが引く乱数の量は、束の大きさによらず同じ。同じ乱数を続けて使う次のスキャンも変わらない。
-    def next_draw(rays_per_chunk):
-        monkeypatch.setattr("pcgen.scanner.MAX_RAYS_PER_CHUNK", rays_per_chunk)
-        rng = np.random.default_rng(11)
-        run_scan(downward_scan_target(), pose((0.0, 1.0, 0.0)), step=10.0, jitter_deg=3.0, jitter_rng=rng)
-        return rng.random()
-
-    assert next_draw(36) == next_draw(36 * 1000) == next_draw(50)
-
-
-def test_jitter_with_zero_width_draws_nothing_from_the_rng():
-    # R-01: 揺らし幅0の道は乱数を使わない(乱数を渡しても進まない)。
-    rng = np.random.default_rng(11)
-    run_scan(box_target(), pose((0.0, 0.5, 3.0)), jitter_deg=0.0, jitter_rng=rng)
-    assert rng.random() == np.random.default_rng(11).random()
-
-
-def downward_scan_target():
-    return box_target(size=(60.0, 0.01, 60.0))
-
-
-@pytest.mark.parametrize(
-    ("options", "message"),
-    [
-        ({"jitter_deg": -0.1, "jitter_rng": np.random.default_rng(0)}, "jitter_deg"),  # 負
-        ({"jitter_deg": 1.5, "jitter_rng": np.random.default_rng(0)}, "jitter_deg"),  # 刻み(1.0)より大きい
-        ({"jitter_deg": 0.5}, "jitter_rng"),  # 乱数がない
-        ({"base_color": (1, 2)}, "base_color"),
-        ({"base_color": (1, 2, 256)}, "base_color"),
-    ],
-)
-def test_scan_rejects_invalid_jitter_and_color_arguments(options, message):
-    with pytest.raises(ValueError, match=message):
-        run_scan(box_target(), pose((0.0, 0.5, 3.0)), **options)
+        assert whole_next == other_next, rays_per_chunk
 
 
 def test_jitter_equal_to_the_step_moves_rays_up_to_one_step():
