@@ -59,7 +59,7 @@ function main() {
     return;
   }
   loadScans(DATA_URL)
-    .then((scans) => start(viewer, scans))
+    .then(({ scans }) => start(viewer, scans))
     .catch(showLoadError);
 }
 
