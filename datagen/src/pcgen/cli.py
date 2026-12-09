@@ -101,10 +101,10 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     try:
         config = load_config(args.config)
-        scans, excluded, counts, _ = generate(config)  # 中心の点は、書き出しを直す変更で manifest と正解ファイルに渡す
-        write_scans(scans, args.out)
+        scans, excluded, counts, centers = generate(config)
+        write_scans(scans, args.out, config, centers)
         write_excluded(excluded, truth_path.parent)
-        write_ground_truth(scans, truth_path)
+        write_ground_truth(scans, config, counts, centers, truth_path)
     except (ConfigError, MeshError, MarkerPlacementError, ExportError, RuntimeError) as e:
         print(f"エラー: {e}", file=sys.stderr)
         return 1

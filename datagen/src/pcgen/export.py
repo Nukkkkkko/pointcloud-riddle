@@ -6,11 +6,14 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 
 import numpy as np
 
+from .config import Config
+from .markers import Centers, Counts
 from .scanner import ScanResult
 
 
@@ -61,11 +64,25 @@ def _write(path: Path, data: bytes | str) -> None:
         raise ExportError(f"書き出せません: {path}({e})") from e
 
 
-def write_scans(scans: list[ScanResult], out_dir: Path) -> None:
-    """スキャンごとのバイナリと manifest.json を out_dir に書く。"""
+def _scan_centers(config: Config, centers: Centers, scan: ScanResult) -> list[dict]:
+    """スキャンの中心の点(スキャナ座標の位置と印の色)。本物かダミーかは書かず、座標の順に並べる(NFR2)。"""
+    found = [
+        {"position": centers[m.name][scan.name].tolist(), "color": list(m.color)}
+        for m in config.markers
+        if scan.name in centers[m.name]
+    ]
+    return sorted(found, key=lambda c: c["position"])
+
+
+def write_scans(scans: list[ScanResult], out_dir: Path, config: Config, centers: Centers) -> None:
+    """スキャンごとのバイナリと manifest.json(段、中心の点の大きさ、スキャンごとの中心の点を含む)を out_dir に書く。"""
     for scan in scans:
         _write(out_dir / scan_file_name(scan), scan_to_bytes(scan))
-    manifest = {"scans": [manifest_entry(scan) for scan in scans]}
+    manifest = {
+        "scans": [{**manifest_entry(scan), "centers": _scan_centers(config, centers, scan)} for scan in scans],
+        "stages": [dataclasses.asdict(stage) for stage in config.stages],
+        "center_point_scale": config.center_point_scale,
+    }
     _write(out_dir / "manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
 
 
@@ -81,8 +98,8 @@ def write_excluded(excluded: list[ScanResult], out_dir: Path) -> None:
     _write(out_dir / EXCLUDED_MANIFEST_NAME, json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
 
 
-def write_ground_truth(scans: list[ScanResult], path: Path) -> None:
-    """各スキャンの「スキャナ座標→共通座標」(回転と移動)を書く。印は、このあとの変更で足す。"""
+def write_ground_truth(scans: list[ScanResult], config: Config, counts: Counts, centers: Centers, path: Path) -> None:
+    """各スキャンの「スキャナ座標→共通座標」(回転と移動)と、印ごとの情報、段ごとの本物の印を書く。"""
     truth = {
         "scans": [
             {
@@ -91,6 +108,33 @@ def write_ground_truth(scans: list[ScanResult], path: Path) -> None:
                 "translation": scan.pose.position.tolist(),
             }
             for scan in scans
+        ],
+        "markers": [
+            {
+                "name": m.name,
+                "shape": m.shape,
+                "color": list(m.color),
+                "center": list(m.center),
+                "radius_m": m.radius_m,
+                "dummy": m.dummy,
+                "visible_in": list(m.visible_in),
+                "painted": counts[m.name],
+                "centers": {name: p.tolist() for name, p in centers[m.name].items()},
+            }
+            for m in config.markers
+        ],
+        # 本物の組は、その印の、基準と動かすスキャンの中心の点どうし。
+        "stages": [
+            {
+                "base": stage.base,
+                "moving": stage.moving,
+                "real_markers": [
+                    m.name
+                    for m in config.markers
+                    if not m.dummy and {stage.base, stage.moving} <= centers[m.name].keys()
+                ],
+            }
+            for stage in config.stages
         ],
     }
     _write(path, json.dumps(truth, ensure_ascii=False, indent=2) + "\n")
