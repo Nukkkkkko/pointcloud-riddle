@@ -94,7 +94,7 @@ test('三角形の最小の角を度で返す', () => {
 
 test('ずれの計算が、データ生成のテストと共通の正解(tests/fixtures/align-case.json)と合う(R-09)', () => {
   const { cases } = JSON.parse(readFileSync(new URL('../fixtures/align-case.json', import.meta.url), 'utf8'));
-  assert.ok(cases.length >= 2);
+  assert.ok(cases.length >= 3);
   for (const c of cases) {
     const fit = fitRigidTransform(c.moving, c.base);
     assert.ok(Math.abs(meanErrorMm(fit, c.moving, c.base) - c.error_mm) < 1e-6, c.name);
