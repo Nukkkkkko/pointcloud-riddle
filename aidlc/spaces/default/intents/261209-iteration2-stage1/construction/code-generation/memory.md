@@ -19,6 +19,9 @@
 - 2026-12-09T15:00:00Z — `StageFlow(names, stages)` は、段1(`stages[0]`)だけを遊び、`AlignSession` を `session` として持つ。点の選びは `pick(scan, point)`、案内は `guide()`(次に選ぶ点、またはクリアの文言)、manifest の説明は `hint`、表示は `visibleScans()`。クリア後の `pick` は `{ ok: false }`(理由なし)を返し、画面が文言を出さないようにした。ずれの表示は `toFixed(1)`。`nextPick()` は `AlignSession.expectedPick()` の形(`side` を含む)のまま返す。
 - 2026-12-09T15:00:00Z — 計画の「違う色の組も選べる」のテストは作らなかった: `StageFlow` と `AlignSession` は色を入力に持たず、位置だけで判定するので、色の違いを渡す口がなく、ほかのテストと同じ確かめになる。色の取り違えが「つながらない」ことは、データ生成側の NFR4 のテスト(偽の組のずれ40 mm 以上)で確かめている。
 - 2026-12-09T15:00:00Z — `session.js` の消すメソッドを `main.js` が使っていたので、`main.js` を最小限に直した(行ごとの「戻す」ボタンと、行き詰まりの帯の更新を消し、`isComplete` は接続数で置き換え、`AlignSession` に境の値を渡す)。画面は Step 18 で作り直す。
+- 2026-12-09T17:00:00Z — 3つのレビュー(Step 11〜16)の指摘を直したときに決めたこと: `StageFlow` は `cleared` を持たず、動かすスキャンがつながったか(`session.isConnected(stage.moving)`)から求める(段1だけの間の形。段が増えたら見直す)。結果の文言は `resultMessage` の1か所にし、途中の `main.js` も却下のときにこれを出す(Step 18 で `StageFlow` に替える)。`resetAll` の戻り値は使っていなかったので消し、`hint` の getter は `flow.stage.hint` にした。
+- 2026-12-09T17:00:00Z — 文言は要件どおり半角の括弧「(」「)」で全文を比べる。失敗の50 mm は共通の正解(align-case.json の1つ目)の組を使う。ずれの共通の正解に、点ごとのずれが違う3つ目(底辺200 mm・高さ150 mm の三角形の頂点1つだけを90 mm ずらした組、30・30・60 mm で平均40 mm。平均・2乗平均(約42.4)・最大(60)が区別できる)を足した。左右対称なので回転は単位行列になり、手で計算できる。
+- 2026-12-09T17:00:00Z — 段が2つある場合の reveal の規則と、FR6.1 の状態の行の数を純粋な関数にする件、FR10 の手での確かめは、今回の直しに入れていない(後ろの2つは Step 18 の手順に書き足した)。
 - 2026-12-09T16:00:00Z — `choosePick(pointHits, centerHits, depthBand)` の「いちばん手前」は、点の当たりと中心の点の当たりの両方の中の最小の `distance` にした(中心の点だけが当たったときも選べる)。当たりは `{ distance, distanceToRay }` を持つ任意のオブジェクトで、選んだ当たりをそのまま返す(座標への直しは Step 17 の viewer.js がする)。「画面の上でいちばん近い」は、いまの選び方と同じ `distanceToRay` の最小にした。奥行きの幅は引数で受け、`viewer.js` の `PICK_DEPTH_BAND_M` を Step 17 で渡す。`viewer.js` はこのブランチでは変えていない(`pick.js` はまだ使われない)。
 
 ## Deviations
