@@ -14,8 +14,6 @@ export const PAIRS_REQUIRED = 3;
 export const MIN_POINT_SEPARATION_M = 0.01; // 同じスキャンで、これより近い点は選べない(1 cm)
 export const MIN_TRIANGLE_ANGLE_DEG = 10; // 3点でできる三角形の最小の角がこれ未満だと一直線とみなす
 
-const RETRY_HINT = '元に戻して別の順番でつないでください。';
-
 export class AlignSession {
   // names: スキャンの名前の配列。thresholdMm: つながったとみなす、ずれの境の値(mm。manifest の段の設定から渡す)
   constructor(names, thresholdMm) {
@@ -58,7 +56,9 @@ export class AlignSession {
     if (name !== null) {
       this.#assertKnown(name);
       if (this.isConnected(name)) {
-        return reject(`スキャン ${name} はすでにつないであるので、動かすスキャンには選べません。${RETRY_HINT}`);
+        return reject(
+          `スキャン ${name} はすでにつないであるので、動かすスキャンには選べません。元に戻して別の順番でつないでください。`,
+        );
       }
       if (name === this.base) return reject('基準と動かすスキャンは別のスキャンにしてください。');
     }
@@ -105,15 +105,13 @@ export class AlignSession {
     return { ok: true };
   }
 
-  // つないだスキャンをすべて元の位置に戻し、選びかけの点も消す。戻したスキャン名の配列を返す。
+  // つないだスキャンをすべて元の位置に戻し、選びかけの点も消す。
   resetAll() {
-    const targets = this.connections.map((c) => c.moving);
+    for (const { moving } of this.connections) this.transforms.set(moving, identityTransform());
     this.connections = [];
-    for (const name of targets) this.transforms.set(name, identityTransform());
     this.picks = [];
     this.base = null;
     this.moving = null;
-    return targets;
   }
 
   #apply() {
