@@ -45,8 +45,6 @@ class Config:
     noise_sigma_m: float
     # レイの角度に足す乱数の幅(度)。水平・垂直それぞれ ±この値。
     jitter_deg: float
-    # None のときは、印を置かない。
-    marker_radius_m: float | None
     scanners: tuple[ScannerSpec, ...]
     # 位置の基準にする物の名前(OBJ の o の名前)。None のときはモデル全体。
     anchor: str | None = None
@@ -122,11 +120,12 @@ def parse_config(data: dict, base_dir: Path) -> Config:
     """読み込み済みの設定(辞書)を検証して Config にする。"""
     obj = data.get("object", {})
     scan = data.get("scan", {})
-    marker = data.get("marker")
     scanners = data.get("scanner", [])
 
-    if marker is not None and not isinstance(marker, dict):
-        raise ConfigError("marker: テーブルである必要があります")
+    if "marker" in data:
+        raise ConfigError(
+            "marker: 印は [[marker]] で1つずつ書きます([marker] と radius_m は使えません)。書き直してください"
+        )
     if not isinstance(scanners, list) or len(scanners) < MIN_SCANNERS:
         count = len(scanners) if isinstance(scanners, list) else 0
         raise ConfigError(f"scanner: スキャナは{MIN_SCANNERS}台以上必要です(今は{count}台)")
@@ -178,7 +177,6 @@ def parse_config(data: dict, base_dir: Path) -> Config:
         angular_step_deg=step,
         noise_sigma_m=noise,
         jitter_deg=jitter,
-        marker_radius_m=None if marker is None else _positive(marker, "radius_m", "marker"),
         scanners=parsed_scanners,
         anchor=anchor,
         exclude=exclude,

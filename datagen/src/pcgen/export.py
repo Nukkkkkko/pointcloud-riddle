@@ -11,7 +11,6 @@ from pathlib import Path
 
 import numpy as np
 
-from .markers import Marker
 from .scanner import ScanResult
 
 
@@ -82,8 +81,8 @@ def write_excluded(excluded: list[ScanResult], out_dir: Path) -> None:
     _write(out_dir / EXCLUDED_MANIFEST_NAME, json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
 
 
-def write_ground_truth(scans: list[ScanResult], markers: list[Marker], path: Path) -> None:
-    """各スキャンの「スキャナ座標→共通座標」(回転と移動)と、各印の中心の共通座標を書く。"""
+def write_ground_truth(scans: list[ScanResult], path: Path) -> None:
+    """各スキャンの「スキャナ座標→共通座標」(回転と移動)を書く。印は、このあとの変更で足す。"""
     truth = {
         "scans": [
             {
@@ -92,15 +91,6 @@ def write_ground_truth(scans: list[ScanResult], markers: list[Marker], path: Pat
                 "translation": scan.pose.position.tolist(),
             }
             for scan in scans
-        ],
-        "markers": [
-            {
-                "junction": m.junction,
-                "index": m.index,
-                "color": list(m.color),
-                "center": m.center.tolist(),
-            }
-            for m in markers
         ],
     }
     _write(path, json.dumps(truth, ensure_ascii=False, indent=2) + "\n")

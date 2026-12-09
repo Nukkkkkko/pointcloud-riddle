@@ -69,7 +69,7 @@ visible_in = ["Blue", "Green"]  # 写るはずのスキャン(期待値。塗る
 
 ### データ生成
 
-- [ ] **Step 1:テストの走らせ方を確かめる。** `uv run --project datagen pytest datagen/tests` と、`uv run --no-project --with nodejs-wheel node --test 'tests/viewer/*.test.js'` が、いまのコードで通ることを確かめる。(NFR7)
+- [x] **Step 1:テストの走らせ方を確かめる。** `uv run --project datagen pytest datagen/tests` と、`uv run --no-project --with nodejs-wheel node --test 'tests/viewer/*.test.js'` が、いまのコードで通ることを確かめる。(NFR7)
 - [ ] **Step 2:設定のテストを先に書く(`test_mesh_config.py`、Red)。** 正しい設定の読み込みと既定値(dummy、scale、min_points)、項目の誤り(必須の欠け、形、半径0、色、知らないスキャン名、段の名前の重なり、境の値0)、古い `[marker]` の案内、を8つほど書き、いまのコードで失敗することを確かめる。`modified()` を使う。
 - [ ] **Step 3:設定を読む(`config.py`、Green → Refactor)。** Step 2 のテストが通る最小の実装を書き、通ったまま整える。中身:`MarkerSpec`(name、shape、center、radius_m、direction_deg、depth_m、color、dummy、visible_in)、`StageSpec`(base、moving、reveal、threshold_mm、hint)、`Config.markers`、`Config.stages`、`Config.center_point_scale`、`Config.marker_min_points` を足し、`Config.marker_radius_m` を消す。検証:必須の項目、形は circle だけ、正の数、色、`visible_in` と段の名前がスキャナにあること、段の base・moving・reveal がすべて違う名前、`threshold_mm` > 0、印の名前の重なり、古い `[marker]` テーブル。エラーは `marker[i].項目` や `stage[i].項目` を含む。(FR1、FR1.1、FR1.2、FR1.4、FR15、FR15.1〜FR15.3、NFR1)
 - [ ] **Step 4:印のテストを先に書く(`test_markers_export.py` の印の部分、Red)。** 合成の箱(`helpers.py`)で、円の内側だけ塗る、奥行きの外と円の外は塗らない、全スキャンで数える、期待と違うと止まる(多い場合と少ない場合)、中心の点がスキャナ座標で正解の変換に合う、を6つほど書き、失敗を確かめる。古い接合部のテスト(色が足りない、共通の面がない、`[marker]` があるときだけ置く)は消す。

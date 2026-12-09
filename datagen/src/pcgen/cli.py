@@ -10,7 +10,6 @@ import numpy as np
 
 from .config import Config, ConfigError, ScannerSpec, load_config
 from .export import ExportError, write_excluded, write_ground_truth, write_scans
-from .markers import Marker, MarkerPlacementError, place_markers
 from .mesh import MeshError, load_target
 from .scanner import ScannerPose, ScanResult, build_scene, scan, split_by_objects
 
@@ -36,15 +35,13 @@ def make_poses(config: Config) -> list[ScannerPose]:
     ]
 
 
-def generate(config: Config) -> tuple[list[ScanResult], list[ScanResult], list[Marker]]:
-    """設定どおりにスキャンして、(残した点のスキャン、外した物の点のスキャン、印の一覧)を返す。
+def generate(config: Config) -> tuple[list[ScanResult], list[ScanResult]]:
+    """設定どおりにスキャンして、(残した点のスキャン、外した物の点のスキャン)を返す。
 
-    外した物の点は捨てずに、スキャンごとに返す。印は設定に [marker] があるときだけ置く。
-    乱数は、種から4つに分ける(0: 向き、1: ノイズ、2: 印、3: 揺らし)。
+    外した物の点は捨てずに、スキャンごとに返す。
+    乱数は、種から4つに分ける(0: 向き、1: ノイズ、2: 使わない、3: 揺らし)。分け方を変えると、できるデータが変わる。
     """
-    _, noise_rng, marker_rng, jitter_rng = (
-        np.random.default_rng(s) for s in np.random.SeedSequence(config.seed).spawn(4)
-    )
+    _, noise_rng, _, jitter_rng = (np.random.default_rng(s) for s in np.random.SeedSequence(config.seed).spawn(4))
     target = load_target(config.mesh_path, config.texture_path, config.length_m, config.anchor, config.exclude)
     excluded_ids = target.object_ids(config.exclude, "object.exclude")
     scene = build_scene(target)
@@ -67,18 +64,13 @@ def generate(config: Config) -> tuple[list[ScanResult], list[ScanResult], list[M
             raise RuntimeError(f"スキャン {spec.name}: 外す物を除くと、点が1つも残りません(位置を確認してください)")
         kept.append(kept_points)
         excluded.append(excluded_points)
-    markers: list[Marker] = []
-    if config.marker_radius_m is not None:
-        markers = place_markers(scene, kept, config.length_m, config.marker_radius_m, marker_rng)
-    return kept, excluded, markers
+    return kept, excluded
 
 
-def report(scans: list[ScanResult], excluded: list[ScanResult], markers: list[Marker]) -> None:
+def report(scans: list[ScanResult], excluded: list[ScanResult]) -> None:
     for s, e in zip(scans, excluded, strict=True):
         print(f"スキャン {s.name}: {len(s.points):,} 点(外した点: {len(e.points):,} 点)")
     print(f"合計: {sum(len(s.points) for s in scans):,} 点(外した点: {sum(len(e.points) for e in excluded):,} 点)")
-    for m in markers:
-        print(f"接合部 {m.junction} 印{m.index + 1}: RGB{m.color}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -103,14 +95,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     try:
         config = load_config(args.config)
-        scans, excluded, markers = generate(config)
+        scans, excluded = generate(config)
         write_scans(scans, args.out)
         write_excluded(excluded, truth_path.parent)
-        write_ground_truth(scans, markers, truth_path)
-    except (ConfigError, MeshError, MarkerPlacementError, ExportError, RuntimeError) as e:
+        write_ground_truth(scans, truth_path)
+    except (ConfigError, MeshError, ExportError, RuntimeError) as e:
         print(f"エラー: {e}", file=sys.stderr)
         return 1
-    report(scans, excluded, markers)
+    report(scans, excluded)
     return 0
 
 
