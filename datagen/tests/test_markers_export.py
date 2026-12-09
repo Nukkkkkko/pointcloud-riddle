@@ -468,17 +468,28 @@ FACE_MARKER = MarkerSpec(  # 立方体の +x の面(x = 0.5)に、方角0°(+x �
 )
 
 
-@pytest.fixture(scope="module")
-def cube_scans():
-    """立方体を、方角0°(A)、20°(B)、180°(C。裏側)から見たスキャン。ヨーは30°ずつ回してある。"""
+def scan_cube(views):
+    """立方体を、(名前, 方角)ごとに見たスキャン。ヨーは30°ずつ回してある。"""
     target = box_target()
     scene = build_scene(target)
     rng = np.random.default_rng(0)
-    scans = []
-    for name, azimuth in (("A", 0.0), ("B", 20.0), ("C", 180.0)):
-        position = (3 * np.cos(np.radians(azimuth)), 0.5, 3 * np.sin(np.radians(azimuth)))
-        scans.append(scan(scene, target, pose(position, yaw_deg=30.0, name=name), 0.5, 0.0, rng))
-    return scans
+    return [
+        scan(
+            scene,
+            target,
+            pose((3 * np.cos(np.radians(azimuth)), 0.5, 3 * np.sin(np.radians(azimuth))), yaw_deg=30.0, name=name),
+            0.5,
+            0.0,
+            rng,
+        )
+        for name, azimuth in views
+    ]
+
+
+@pytest.fixture(scope="module")
+def cube_scans():
+    """立方体を、方角0°(A)、20°(B)、180°(C。裏側)から見たスキャン。"""
+    return scan_cube((("A", 0.0), ("B", 20.0), ("C", 180.0)))
 
 
 @pytest.fixture
@@ -491,17 +502,44 @@ def painted_mask(scan_result, color):
     return np.all(scan_result.colors == color, axis=1)
 
 
-def test_paint_markers_paints_only_inside_the_circle_and_counts_every_scan(fresh_scans):
-    # FR2.1、FR2.2: 面の上の円の内側だけ塗る。見えるスキャン(A、B)で数え、裏側のC(型抜きの枠に点がない)は0。
-    counts = paint_markers([FACE_MARKER], fresh_scans)
+# 立方体の +z の面(z = 0.5)に、方角90°(+z の側)から見て円を型抜きする。見えるのは D(90°)で、A は面の裏側。
+Z_FACE_MARKER = dataclasses.replace(FACE_MARKER, center=(0.0, 0.5, 0.5), direction_deg=90.0, visible_in=("D",))
+
+
+@pytest.mark.parametrize(
+    ("marker", "views", "seen_by", "hidden_from"),
+    [
+        (FACE_MARKER, (("A", 0.0), ("B", 20.0), ("C", 180.0)), ("A", "B"), "C"),
+        (Z_FACE_MARKER, (("A", 0.0), ("D", 90.0)), ("D",), "A"),
+    ],
+    ids=["+x face", "+z face"],
+)
+def test_paint_markers_paints_only_inside_the_circle_and_counts_every_scan(marker, views, seen_by, hidden_from):
+    # FR2.1、FR2.2: 方角ごとに、面の上の円の内側だけ塗る。見えるスキャンで数え、裏側のスキャン(型抜きの枠に点がない)は0。
+    scans = scan_cube(views)
+    counts = paint_markers([marker], scans)[marker.name]
+    assert counts[hidden_from] == 0 and all(counts[name] > 20 for name in seen_by)
+    for s in scans:
+        painted = painted_mask(s, marker.color)
+        assert painted.sum() == counts[s.name]
+        distance = np.linalg.norm(s.exact_world - marker.center, axis=1)
+        assert (distance[painted] <= marker.radius_m).all()  # 円の外は塗らない
+        assert painted[distance <= 0.95 * marker.radius_m].all()  # 円の内側は塗る(面の上なので3Dの距離でよい)
+
+
+def test_paint_markers_paints_scans_outside_visible_in_too(fresh_scans):
+    # FR2.2: visible_in は期待だけで、塗る相手は絞らない。期待から外れた B にも塗る。
+    counts = paint_markers([dataclasses.replace(FACE_MARKER, visible_in=("A",))], fresh_scans)
     by_name = {s.name: s for s in fresh_scans}
-    assert counts["red"]["C"] == 0 and counts["red"]["A"] > 20 and counts["red"]["B"] > 20
-    for name in ("A", "B"):
-        painted = painted_mask(by_name[name], FACE_MARKER.color)
-        assert painted.sum() == counts["red"][name]
-        distance = np.linalg.norm(by_name[name].exact_world - FACE_MARKER.center, axis=1)
-        assert distance[painted].max() <= FACE_MARKER.radius_m  # 円の外は塗らない
-        assert painted[distance <= 0.95 * FACE_MARKER.radius_m].all()  # 円の内側は塗る(面の上なので3Dの距離でよい)
+    assert counts["red"]["B"] > 20
+    assert painted_mask(by_name["B"], FACE_MARKER.color).sum() == counts["red"]["B"]
+
+
+def test_paint_markers_stops_when_two_markers_paint_the_same_point(fresh_scans):
+    # 重なると、あとの印が点を上書きして、数と中心の点が食い違う。どの印とどの印かを名前で示して止まる。
+    other = dataclasses.replace(FACE_MARKER, name="blue", color=(1, 2, 3))
+    with pytest.raises(MarkerPlacementError, match=r"red.*blue"):
+        paint_markers([FACE_MARKER, other], fresh_scans)
 
 
 def test_paint_markers_skips_points_outside_the_depth_range(fresh_scans):
@@ -518,13 +556,18 @@ def test_check_visibility_accepts_the_expected_scans_and_names_the_mismatch():
     check_visibility([FACE_MARKER], counts, 12)  # 境目:ちょうど12点は写っている
     with pytest.raises(MarkerPlacementError, match=r"red.*B.*11"):  # 少ない
         check_visibility([FACE_MARKER], {"red": {"A": 30, "B": 11, "C": 0}}, 12)
-    with pytest.raises(MarkerPlacementError, match=r"red.*C.*3"):  # 写らないはずのスキャンに写っている
-        check_visibility([FACE_MARKER], {"red": {"A": 30, "B": 12, "C": 3}}, 12)
+    with pytest.raises(MarkerPlacementError, match=r"red.*C に 1 点"):  # 境目:写らないはずのスキャンに1点だけでも止まる
+        check_visibility([FACE_MARKER], {"red": {"A": 30, "B": 12, "C": 1}}, 12)
+    second = dataclasses.replace(FACE_MARKER, name="blue")  # 1つ目が合っていて、2つ目だけ食い違う
+    counts = {"red": {"A": 30, "B": 12, "C": 0}, "blue": {"A": 30, "B": 11, "C": 0}}
+    with pytest.raises(MarkerPlacementError, match=r"blue.*B.*11"):
+        check_visibility([FACE_MARKER, second], counts, 12)
 
 
 def test_center_points_are_in_scanner_coordinates_and_only_for_scans_that_got_paint(cube_scans):
     # FR4.1: 塗られたスキャンだけに、中心を、そのスキャンの座標に直した点を付ける(正解の変換で戻すと中心になる)。
-    counts = {"red": {"A": 30, "B": 30, "C": 0}}
+    # 境目:1点だけ塗られたスキャン(A)も含み、0点のスキャン(C)は含まない。
+    counts = {"red": {"A": 1, "B": 30, "C": 0}}
     centers = center_points([FACE_MARKER], counts, cube_scans)
     assert set(centers["red"]) == {"A", "B"}
     by_name = {s.name: s for s in cube_scans}
