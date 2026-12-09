@@ -11,6 +11,13 @@ export function resultMessage({ applied, errorMm }) {
   return applied ? `つながりました(ずれ ${mm} mm)。` : `つながりませんでした(ずれ ${mm} mm)。点を選び直してください。`;
 }
 
+// 状態の行(FR6.1)。scans のうち visibleNames の分だけを数える。
+export function statusText(scans, visibleNames) {
+  const shown = scans.filter((s) => visibleNames.includes(s.name));
+  const points = shown.reduce((sum, s) => sum + s.count, 0);
+  return `${shown.length} つのスキャン、合計 ${points.toLocaleString('ja-JP')} 点`;
+}
+
 export class StageFlow {
   // names: 全スキャンの名前(表示の順)。stages: 段の設定の配列。段1(stages[0])を遊ぶ。
   constructor(names, stages) {
