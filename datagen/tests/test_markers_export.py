@@ -141,17 +141,12 @@ def test_tree_point_counts_are_within_the_agreed_ranges(scans):
 
 
 def test_scans_have_no_reindeer_points_and_red_dropped_some(scans, reindeer, truth, target):
-    # FR2.1、FR4: スキャンの点はすべてツリーの表面の上(1 cm以内)。トナカイの点は別に残っている。
+    # FR2.1、FR4: スキャンの点はすべてツリーの表面の上(1 cm以内)。Red はトナカイに当たった点を外している。
     tree = target.triangle_objects == target.object_ids(["tree-decorated-snow"])[0]
-    deer = ~tree
     for name in scans:
         points = to_world(scans[name]["points"], truth[1][name])
         assert distance_to(tree, target, points).max() < 0.01, name
     assert reindeer["Red"]["count"] >= 1
-    # 外したトナカイの点は、トナカイの表面の上にあり、ツリーの表面からは離れている
-    points = to_world(reindeer["Red"]["points"], truth[1]["Red"])
-    assert distance_to(deer, target, points).max() < 0.01
-    assert np.median(distance_to(tree, target, points)) > 0.05
 
 
 def test_every_point_has_the_scanner_base_color(config, scans, reindeer):

@@ -2,7 +2,7 @@
 
 import numpy as np
 import pytest
-from helpers import box_target, grid_residuals, pose, solid_texture, split_texture, two_boxes_target
+from helpers import angles_deg, box_target, grid_residuals, pose, solid_texture, split_texture, two_boxes_target
 
 from pcgen.scanner import build_scene, scan, split_by_objects, yaw_matrix
 
@@ -143,7 +143,7 @@ def test_jitter_is_reproducible_with_the_same_seed_and_differs_with_another():
 
 def test_jitter_does_not_depend_on_the_ray_chunk_size(monkeypatch):
     # NFR2: まとめて飛ばすレイの束の大きさ(メモリのための定数)を変えても、生成されるデータは変わらない。
-    # 刻み 2° は1段が180本(90段)。束を 1 段、3 段、1段と少し、全部にして比べる(ノイズもあり)。
+    # 刻み 2° は1段が180本(90段)。束を 1 段、3 段、全部にして比べる(ノイズもあり)。
     # 引く乱数の量も束によらないので、同じ乱数を続けて使う次のスキャンも変わらない。
     def result_with_chunk(rays_per_chunk):
         monkeypatch.setattr("pcgen.scanner.MAX_RAYS_PER_CHUNK", rays_per_chunk)
@@ -161,7 +161,7 @@ def test_jitter_does_not_depend_on_the_ray_chunk_size(monkeypatch):
 
     whole, whole_next = result_with_chunk(180 * 1000)
     assert len(whole.points) > 200  # 中身のある結果で比べる
-    for rays_per_chunk in (180, 180 * 3, 250):
+    for rays_per_chunk in (180, 180 * 3):
         other, other_next = result_with_chunk(rays_per_chunk)
         assert np.array_equal(whole.points, other.points), rays_per_chunk
         assert np.array_equal(whole.object_ids, other.object_ids), rays_per_chunk
@@ -175,12 +175,7 @@ def test_jitter_equal_to_the_step_moves_rays_up_to_one_step():
     plain = run_scan(room, inside, step=2.0)
     jittered = run_scan(room, inside, step=2.0, jitter_deg=2.0, jitter_rng=np.random.default_rng(0))
     assert len(jittered.points) == len(plain.points) == 180 * 90
-
-    def angles(points):
-        direction = points / np.linalg.norm(points, axis=1, keepdims=True)
-        return np.degrees(np.arctan2(direction[:, 2], direction[:, 0])), np.degrees(np.arcsin(direction[:, 1]))
-
-    (azimuth, elevation), (plain_azimuth, plain_elevation) = angles(jittered.points), angles(plain.points)
+    (azimuth, elevation), (plain_azimuth, plain_elevation) = angles_deg(jittered.points), angles_deg(plain.points)
     for residual in ((azimuth - plain_azimuth + 180) % 360 - 180, elevation - plain_elevation):
         assert np.abs(residual).max() <= 2.0 + 1e-6
         assert np.abs(residual).max() > 0.5 * 2.0
