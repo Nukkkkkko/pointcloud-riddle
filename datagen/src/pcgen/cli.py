@@ -93,10 +93,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     truth_path = args.ground_truth or args.config.parent / "out" / "ground_truth.json"
-    if truth_path.parent.resolve() == args.out.resolve():
-        # 正解ファイルとトナカイの点は、公開するビューアの出力先には書かない(NFR3)。何も書かずに止める。
+    if truth_path.parent.resolve().is_relative_to(args.out.resolve()):
+        # 正解ファイルとトナカイの点は、公開するビューアの出力先(その下も)には書かない(NFR3)。何も書かずに止める。
         print(
-            f"エラー: 正解ファイルのフォルダ({truth_path.parent})が --out と同じです。"
+            f"エラー: 正解ファイルのフォルダ({truth_path.parent})が --out と同じか、その中です。"
             "正解ファイルと外した物の点は、ビューアの出力先とは別のフォルダに書いてください",
             file=sys.stderr,
         )

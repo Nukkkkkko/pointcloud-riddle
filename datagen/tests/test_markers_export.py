@@ -236,12 +236,12 @@ def test_cli_prints_counts_and_dropped_counts(tmp_path, capsys):
 
 @pytest.mark.parametrize(
     "truth_spelling",
-    ["same", "dotdot", "default"],
+    ["same", "dotdot", "default", "subdir"],
 )
 def test_cli_refuses_a_ground_truth_folder_that_is_the_viewer_output_and_writes_nothing(
     tmp_path, capsys, truth_spelling
 ):
-    # NFR3、R-05: 正解ファイルのフォルダが --out と同じだと、トナカイの点が公開する場所に入る。何も書かずに止める。
+    # NFR3、R-05: 正解ファイルのフォルダが --out と同じかその中だと、トナカイの点が公開する場所に入る。何も書かずに止める。
     out = tmp_path / "site"
     if truth_spelling == "default":
         # --ground-truth を省くと、設定ファイルと同じフォルダの out/。--out をそこにすると同じになる。
@@ -251,10 +251,14 @@ def test_cli_refuses_a_ground_truth_folder_that_is_the_viewer_output_and_writes_
         config_path.write_text(DEFAULT_CONFIG.read_text(encoding="utf-8"), encoding="utf-8")
         argv = ["--config", str(config_path), "--out", str(out)]
     else:
-        truth = out / "ground_truth.json" if truth_spelling == "same" else tmp_path / "x" / ".." / "site" / "t.json"
+        truth = {
+            "same": out / "ground_truth.json",
+            "dotdot": tmp_path / "x" / ".." / "site" / "t.json",
+            "subdir": out / "secret" / "ground_truth.json",
+        }[truth_spelling]
         argv = ["--config", str(DEFAULT_CONFIG), "--out", str(out), "--ground-truth", str(truth)]
     assert main(argv) == 1
-    assert "同じ" in capsys.readouterr().err
+    assert "--out と同じか、その中" in capsys.readouterr().err
     assert not out.exists()  # 何も書かない(フォルダも作らない)
     assert not (tmp_path / "x").exists()
 
