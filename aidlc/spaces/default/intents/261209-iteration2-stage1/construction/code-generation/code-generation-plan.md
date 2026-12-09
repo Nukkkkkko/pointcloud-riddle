@@ -93,7 +93,7 @@ visible_in = ["Blue", "Green"]  # 写るはずのスキャン(期待値。塗る
 
 ### 文書
 
-- [ ] **Step 19:`code-summary.md` と `traceability.json` を書く。** 変えたファイル、新しい設定の項目、manifest の形、テストの数をまとめる。
+- [x] **Step 19:`code-summary.md` と `traceability.json` を書く。** 変えたファイル、新しい設定の項目、manifest の形、テストの数をまとめる。
 
 ## 要件との対応
 
