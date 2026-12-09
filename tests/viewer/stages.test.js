@@ -44,9 +44,21 @@ const newFlow = (stage = STAGE) => new StageFlow(NAMES, [stage]);
 test('最初はTとSだけが表示され、案内は段の hint、次に選ぶのはTの1組目(FR6、FR7.1)', () => {
   const flow = newFlow();
   assert.deepEqual(flow.visibleScans(), ['Blue', 'Green']);
-  assert.equal(flow.stage.hint, STAGE.hint);
+  assert.equal(flow.hint(), STAGE.hint);
   assert.deepEqual(flow.nextPick(), { side: 'base', scan: 'Blue', pair: 1, total: 3 });
   assert.match(flow.guide(), /次に選ぶ点.*Blue.*1\/3/);
+});
+
+test('説明文の {base} と {moving} は、段の設定のスキャン名に入れ替わる。知らない名前はそのまま残す(FR7.1)', () => {
+  const hint = (text, stage = STAGE) => newFlow({ ...stage, hint: text }).hint();
+  assert.equal(
+    hint('{base}と{moving}の両方にある印を、{base}、{moving}の順に'),
+    'BlueとGreenの両方にある印を、Blue、Greenの順に',
+  );
+  // 設定の名前を変えれば、説明文の名前も変わる
+  assert.equal(hint('{base}→{moving}', { ...STAGE, base: 'Green', moving: 'Blue' }), 'Green→Blue');
+  // 知らない名前、組み込みの名前(constructor)、スキャン名そのものは触らない
+  assert.equal(hint('{reveal}{constructor}{Blue}{}'), '{reveal}{constructor}{Blue}{}');
 });
 
 test('基準と動かすは段の設定の名前に従う(FR7)', () => {

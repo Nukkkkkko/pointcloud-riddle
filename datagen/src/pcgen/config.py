@@ -216,6 +216,10 @@ def _parse_stage(index: int, table: dict, known: set[str]) -> StageSpec:
     hint = _required(table, "hint", where)
     if not isinstance(hint, str):
         raise ConfigError(f"{where}.hint: 文字列である必要があります(値: {hint!r})")
+    # {base}、{moving} は、ビューアが段の設定のスキャン名に入れ替える。ほかの名前は、書き間違いとして止める。
+    unknown = sorted(set(re.findall(r"\{([^{}]*)\}", hint)) - {"base", "moving"})
+    if unknown:
+        raise ConfigError(f"{where}.hint: 使える置き換えは {{base}} と {{moving}} だけです(知らない名前: {unknown})")
     return StageSpec(base, moving, reveal, _positive(table, "threshold_mm", where), hint)
 
 

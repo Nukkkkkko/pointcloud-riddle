@@ -40,12 +40,13 @@ pick_depth_band_m = 0.05
 # 段の設定。上から段1、段2、…。スキャンは名前(下の [[scanner]] の name)で指す。
 # base: 基準、moving: 動かす、reveal: つながると現れる。3つはすべて違うスキャンにする。
 # threshold_mm: つながったと判定する、ずれの境の値(mm)。hint: 位置合わせの欄の上に出す説明(仮の文)。
+# hint の {base}、{moving} は、ビューアが base、moving のスキャン名に入れ替える(ほかの {名前} は書けない)。
 [[stage]]
 base = "Blue"
 moving = "Green"
 reveal = ["Red"]
 threshold_mm = 20.0
-hint = "BlueとGreenの両方にある同じ色の印の中心を、Blue、Greenの順に3組選んでください。"
+hint = "{base}と{moving}の両方にある同じ色の印の中心を、{base}、{moving}の順に3組選んでください。"
 
 # 印は、1つずつ書く。ここにあるのは段1の色の丸(本物は赤・黄・白、ダミーは桃と黒)。場所は仮の値で、
 # datagen/trials/it2_discs.py で選んだ(段2・段3の印の場所を空け、互いに離し、偽の組のずれが境の値の2倍以上になり、
