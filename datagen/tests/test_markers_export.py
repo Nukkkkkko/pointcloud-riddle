@@ -9,6 +9,7 @@ import json
 import math
 import re
 import tomllib
+from itertools import combinations, permutations
 from pathlib import Path
 
 import numpy as np
@@ -26,6 +27,29 @@ from pcgen.scanner import build_scene, scan, split_by_objects, yaw_matrix
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config.toml"
 # NFR1:ツリーの点数の範囲(スキャンの名前 → (下限, 上限))。仮の位置・刻みでの試作から決めた値。
 POINT_RANGES = {"Red": (10_016, 15_022), "Green": (13_335, 20_001), "Blue": (13_157, 19_735)}
+# 段2・段3で印を置く場所(共通の座標)。datagen/trials/it2_discs.py の出力。星、スート、ダミーのスートの順。
+RESERVED_SPOTS = [
+    (-0.102, 0.461, 0.565),
+    (0.056, 0.878, 0.424),
+    (-0.091, 1.684, 0.173),
+    (-0.003, 1.262, 0.325),
+    (-0.353, 0.924, 0.270),
+    (-0.400, 0.471, 0.445),
+    (0.004, 2.086, 0.065),
+    (-0.264, 1.214, 0.056),
+    (0.250, 0.497, 0.517),
+    (-0.566, 0.487, 0.123),
+    (-0.473, 0.513, -0.348),
+    (-0.158, 1.383, -0.291),
+    (-0.168, 0.887, -0.383),
+    (-0.079, 0.116, -0.129),
+    (-0.082, 0.478, -0.580),
+    (-0.362, 0.755, -0.105),
+    (-0.042, 1.724, -0.183),
+    (0.173, 0.777, -0.329),
+    (0.103, 1.132, -0.266),
+    (0.487, 0.546, 0.184),
+]
 
 
 def read_scans(directory: Path, manifest_name: str) -> dict[str, dict]:
@@ -110,7 +134,14 @@ def test_default_config_values_match_the_requirements(config):
     assert config.length_m == 2.29 and config.angular_step_deg == 0.15
     assert config.jitter_deg == pytest.approx(0.075)
     assert config.anchor == "tree-decorated-snow" and config.exclude == ("reindeer",)
-    assert config.markers == ()  # 印は、あとの変更で足す
+    # FR3: 本物3つ(赤、黄、白。TとSに写る)と、ダミー2つ(桃はTだけ、黒はSだけ)。色の丸だけ。
+    assert [(m.name, m.shape, m.dummy, m.visible_in) for m in config.markers] == [
+        ("red", "circle", False, ("Blue", "Green")),
+        ("yellow", "circle", False, ("Blue", "Green")),
+        ("white", "circle", False, ("Blue", "Green")),
+        ("pink", "circle", True, ("Blue",)),
+        ("black", "circle", True, ("Green",)),
+    ]
     assert (config.marker_min_points, config.center_point_scale) == (12, 2.0)
     (stage,) = config.stages
     assert (stage.base, stage.moving, stage.reveal, stage.threshold_mm) == ("Blue", "Green", ("Red",), 20.0)
@@ -140,7 +171,8 @@ def test_ground_truth_rotations_are_the_configured_yaw_around_the_vertical_axis(
 def test_generate_jitters_rays_by_the_configured_amount(config):
     # FR3: generate は設定の揺らし幅でレイを揺らす。ずれは ±刻み/2 に畳んで測るので、刻みを 2° に粗くし、
     # 揺らし幅 0.6° がそのまま測れるようにする(揺らさないと 0 近く、刻みいっぱいだと 1° 近くになる)。
-    kept, *_ = generate(dataclasses.replace(config, angular_step_deg=2.0, jitter_deg=0.6))
+    # 刻みが粗いと印の点が足りなくなるので、印は置かない。
+    kept, *_ = generate(dataclasses.replace(config, angular_step_deg=2.0, jitter_deg=0.6, markers=()))
     for residual in grid_residuals(kept[0].points, 2.0):
         assert 0.4 < np.abs(residual).max() <= 0.6 + 1e-4
 
@@ -160,11 +192,15 @@ def test_scans_have_no_reindeer_points_and_red_dropped_some(scans, reindeer, tru
     assert reindeer["Red"]["count"] >= 1
 
 
-def test_every_point_has_the_scanner_base_color(config, scans, reindeer):
-    # FR5: スキャンの色は、すべてスキャナのベース色。外した点も同じ(ベース色があるので)。
+def test_every_point_has_the_scanner_base_color_except_the_painted_markers(config, scans, reindeer):
+    # FR5: 印を塗った点のほかは、スキャンの色はすべてスキャナのベース色。外した点は印を塗らないので、全部ベース色。
+    marker_colors = [m.color for m in config.markers]
     for spec in config.scanners:
-        for group in (scans, reindeer):
-            assert np.all(group[spec.name]["colors"] == spec.color), spec.name
+        colors = scans[spec.name]["colors"]
+        painted = np.any([np.all(colors == c, axis=1) for c in marker_colors], axis=0)
+        assert np.all(colors[~painted] == spec.color), spec.name
+        assert np.all(reindeer[spec.name]["colors"] == spec.color), spec.name
+    assert any(np.all(scans["Blue"]["colors"] == c, axis=1).any() for c in marker_colors)  # 印は、本当に塗られている
 
 
 def test_ground_truth_scanner_positions_follow_azimuth_distance_and_height(config, truth):
@@ -177,6 +213,105 @@ def test_ground_truth_scanner_positions_follow_azimuth_distance_and_height(confi
         assert z == pytest.approx(spec.distance_m * math.sin(math.radians(spec.azimuth_deg)), abs=0.001)
         assert y == pytest.approx(spec.height_m, abs=0.001)
         assert math.hypot(x, z) == pytest.approx(3.5, abs=0.001)
+
+
+def painted_counts(config, scans):
+    """書き出したバイナリから数えた、印ごと・スキャンごとの、印の色の点の数。"""
+    return {
+        m.name: {n: int(np.all(s["colors"] == m.color, axis=1).sum()) for n, s in scans.items()} for m in config.markers
+    }
+
+
+def test_real_discs_show_in_both_scans_and_dummies_in_one_and_none_in_the_third(config, scans):
+    # FR3.1〜FR3.3: 本物はTとSで12点以上、ダミーは写るはずの1つで12点以上でもう片方は0点、色の丸はどれもAで0点。
+    # 点数は、書き出したバイナリの印の色から数える(生成の中の数え方に頼らない)。
+    counts = painted_counts(config, scans)
+    low = config.marker_min_points
+    assert {name: [n >= low for n in c.values()] for name, c in counts.items()} == {
+        # 順は Red(A)、Green(S)、Blue(T)
+        "red": [False, True, True],
+        "yellow": [False, True, True],
+        "white": [False, True, True],
+        "pink": [False, False, True],
+        "black": [False, True, False],
+    }
+    assert all(c["Red"] == 0 for c in counts.values())
+    assert counts["pink"]["Green"] == 0 and counts["black"]["Blue"] == 0
+
+
+def test_discs_are_at_least_34_cm_apart(truth):
+    # FR3.5: 印どうしの間は34cm以上(ダミーも含めた5つ)。
+    spots = np.array([m["center"] for m in truth[0]["markers"]])
+    assert len(spots) == 5
+    gaps = [np.linalg.norm(spots[i] - spots[j]) for i, j in combinations(range(len(spots)), 2)]
+    assert min(gaps) >= 0.34
+
+
+def test_discs_are_at_least_22_cm_from_the_spots_of_stage_2_and_3(truth):
+    # FR3.5: 段2・段3の印の場所(星、スート、ダミーのスート)から22cm以上。イテレーション3と4の場所を空けておく。
+    spots = np.array([m["center"] for m in truth[0]["markers"]])
+    assert len(spots) == 5
+    assert np.linalg.norm(spots[:, None] - np.array(RESERVED_SPOTS), axis=2).min() >= 0.22
+
+
+def test_the_three_real_discs_make_a_triangle_with_no_small_angle(config, truth):
+    # NFR5: 本物3つの中心がつくる三角形の最小の角が30°以上(ビューアが一直線とみなす10°より十分大きい)。
+    data, _ = truth
+    real = [m.name for m in config.markers if not m.dummy]
+    assert len(real) == 3
+    a, b, c = (np.array(m["center"]) for name in real for m in data["markers"] if m["name"] == name)
+    angles = [
+        np.degrees(np.arccos((q - p) @ (r - p) / np.linalg.norm(q - p) / np.linalg.norm(r - p)))
+        for p, q, r in ((a, b, c), (b, a, c), (c, a, b))
+    ]
+    assert min(angles) >= 30.0
+
+
+def test_every_wrong_way_of_pairing_is_far_over_the_threshold_and_the_real_pairing_is_exact(config, truth):
+    # NFR4: 基準(T)の3つ × 動かす(S)の3つ × 対応のつけ方のうち、本物の3組以外の95通りは、ずれが境の値の2倍以上
+    # (ダミーを含む組み方、色の取り違え)。本物の3組は1mm以下。正解ファイルの中心の点(スキャナ座標)と、設定の境の値で測る。
+    data, _ = truth
+    stage = config.stages[0]
+    real = [m.name for m in config.markers if not m.dummy]
+    base = {m["name"]: m["centers"][stage.base] for m in data["markers"] if stage.base in m["centers"]}
+    moving = {m["name"]: m["centers"][stage.moving] for m in data["markers"] if stage.moving in m["centers"]}
+    right, wrong = [], []
+    for on_base in combinations(base, 3):
+        for chosen in combinations(moving, 3):
+            for order in permutations(chosen):
+                error = mean_error_mm([moving[n] for n in order], [base[n] for n in on_base])
+                is_real = set(on_base) == set(real) and on_base == order
+                (right if is_real else wrong).append(error)
+    assert len(right) == 1 and len(wrong) == 95
+    assert right[0] <= 1.0
+    assert min(wrong) >= 2 * stage.threshold_mm
+
+
+def test_center_points_are_within_5_cm_of_the_painted_points_in_every_scan(config, scans, truth):
+    # FR9.1、R-12: 中心の点が選べるように、各スキャンで、中心の点からいちばん近い塗った点までが5cm以内。
+    # スキャンの点はスキャナ座標(書き出したバイナリ)で、中心の点も正解ファイルのスキャナ座標。
+    data, _ = truth
+    checked = 0
+    for marker in data["markers"]:
+        color = next(m.color for m in config.markers if m.name == marker["name"])
+        for name, center in marker["centers"].items():
+            points = scans[name]["points"][np.all(scans[name]["colors"] == color, axis=1)]
+            assert np.linalg.norm(points - center, axis=1).min() <= 0.05, (marker["name"], name)
+            checked += 1
+    assert checked == 8  # 本物3つ × 2つのスキャン、ダミー2つ × 1つ
+
+
+def test_manifest_gives_every_painted_disc_a_center_point_and_never_says_which_is_real(built, truth):
+    # NFR2: 中心の点は、ダミーにも本物と同じ形で付く(スキャンごとに、写った印すべて)。本物かダミーかは、manifest に出ない。
+    manifest_path = built[0] / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    centers = {s["name"]: s["centers"] for s in manifest["scans"]}
+    assert [len(centers[n]) for n in ("Red", "Green", "Blue")] == [0, 4, 4]
+    assert all(set(c) == {"position", "color"} for s in centers.values() for c in s)
+    assert not re.search(r"dummy|real|本物|ダミー", manifest_path.read_text(encoding="utf-8"))
+    for name in ("Green", "Blue"):  # 位置と色は、正解ファイルの中心の点と同じ(座標の順に並ぶだけ)
+        expected = sorted((m["centers"][name], list(m["color"])) for m in truth[0]["markers"] if name in m["centers"])
+        assert [(c["position"], c["color"]) for c in centers[name]] == expected
 
 
 def test_manifest_has_the_stage_and_point_scale_of_the_config(config, built):
@@ -216,8 +351,8 @@ def test_reindeer_points_land_on_the_reindeer_under_the_ground_truth_transform(r
         assert distance_to(deer, target, points).max() < 0.01, name
 
 
-def test_same_config_gives_identical_bytes_and_logs_the_counts(built, scans, reindeer, tmp_path, capsys):
-    # NFR2: 同じ設定で2回作ると、書き出したバイトが一致する。ログには、スキャンごとの点数と外した点数が出る。
+def test_same_config_gives_identical_bytes_and_logs_the_counts(built, scans, reindeer, truth, tmp_path, capsys):
+    # NFR3: 同じ設定で2回作ると、書き出したバイトが一致する。ログには、スキャンごとの点数と外した点数、印ごとの塗った点数が出る。
     site, out = built
     code = main(
         [
@@ -239,6 +374,10 @@ def test_same_config_gives_identical_bytes_and_logs_the_counts(built, scans, rei
     dropped = {n: reindeer[n]["count"] for n in reindeer}
     expected = [f"スキャン {n}: {kept[n]:,} 点(外した点: {dropped[n]:,} 点)" for n in kept]
     expected.append(f"合計: {sum(kept.values()):,} 点(外した点: {sum(dropped.values()):,} 点)")
+    # 印ごとに、塗った点の数(スキャンの順)も出る
+    for m in truth[0]["markers"]:
+        painted = " ".join(f"{n}={c}" for n, c in m["painted"].items())
+        expected.append(f"印 {m['name']}{'(ダミー)' if m['dummy'] else ''}: 塗った点 {painted}")
     assert capsys.readouterr().out.splitlines()[-len(expected) :] == expected  # 前に Open3D の警告が出ることがある
 
 
