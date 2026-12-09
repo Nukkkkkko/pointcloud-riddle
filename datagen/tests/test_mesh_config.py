@@ -14,7 +14,21 @@ GOOD = {
     "seed": 1,
     "object": {"mesh": "m.obj", "texture": "t.png", "length_m": 1.5},
     "scan": {"angular_step_deg": 0.5, "noise_sigma_m": 0.002},
-    "marker": {"radius_m": 0.03},
+    "marker": [
+        {
+            "name": "red",
+            "shape": "circle",
+            "center": [0.1, 1.2, -0.3],
+            "radius_m": 0.04,
+            "direction_deg": 180.0,
+            "depth_m": 0.12,
+            "color": [230, 25, 75],
+            "visible_in": ["Red", "Green"],
+        }
+    ],
+    "stage": [
+        {"base": "Red", "moving": "Green", "reveal": [], "threshold_mm": 20.0, "hint": "同じ色の印を選ぶ"},
+    ],
     "scanner": [
         {"name": "Red", "azimuth_deg": 0, "distance_m": 2.5, "height_m": 1.0, "color": [235, 110, 110]},
         {"name": "Green", "azimuth_deg": 90, "distance_m": 2.5, "height_m": 1.0, "yaw_deg": 10},
@@ -109,7 +123,7 @@ def test_optional_items_are_read_and_can_be_left_out(tmp_path):
     del data["object"]["texture"]
     data["scanner"][1]["color"] = [1, 2, 3]
     config = parse_config(data, tmp_path)
-    assert config.marker_radius_m is None
+    assert config.markers == ()
     assert config.texture_path is None
     assert config.anchor == "tree" and config.exclude == ("deer",)
     assert config.jitter_deg == 0.1
@@ -124,7 +138,6 @@ def test_optional_items_are_read_and_can_be_left_out(tmp_path):
         ({"scan.angular_step_deg": -0.1}, "scan.angular_step_deg"),
         ({"scan.angular_step_deg": 0}, "scan.angular_step_deg"),
         ({"scan.noise_sigma_m": -1}, "scan.noise_sigma_m"),
-        ({"marker.radius_m": 0}, "marker.radius_m"),
         ({"object.length_m": "1.5"}, "object.length_m"),
         ({"seed": 1.5}, "seed"),
         ({"object.mesh": ""}, "object.mesh"),
@@ -215,6 +228,103 @@ def test_load_config_reports_missing_and_broken_files(tmp_path):
     broken.write_text("seed = [")
     with pytest.raises(ConfigError, match="書式"):
         load_config(broken)
+
+
+# ---- 印と段の設定(FR1、FR15) ----
+
+
+def with_item(table, index=0, **fields):
+    """GOOD の [[marker]] / [[stage]] の index 番目の項目を変えた設定。値が None の項目は取り除く。"""
+    data = modified()
+    for key, value in fields.items():
+        if value is None:
+            del data[table][index][key]
+        else:
+            data[table][index][key] = value
+    return data
+
+
+def test_markers_stages_and_viewer_values_are_parsed_with_defaults(tmp_path):
+    # FR1、FR1.1、FR15、FR15.1、FR15.2: 本物かダミーかの既定は本物。大きさの倍率と最低点数は既定がある。
+    config = parse_config(GOOD, tmp_path)
+    (marker,) = config.markers
+    assert (marker.name, marker.shape, marker.center) == ("red", "circle", (0.1, 1.2, -0.3))
+    assert (marker.radius_m, marker.direction_deg, marker.depth_m) == (0.04, 180.0, 0.12)
+    assert marker.color == (230, 25, 75) and marker.visible_in == ("Red", "Green") and marker.dummy is False
+    (stage,) = config.stages
+    assert (stage.base, stage.moving, stage.reveal, stage.threshold_mm) == ("Red", "Green", (), 20.0)
+    assert stage.hint == "同じ色の印を選ぶ"
+    assert config.center_point_scale == 2.0 and config.marker_min_points == 12
+    data = modified(**{"viewer": {"center_point_scale": 3.0}, "marker_min_points": 5})
+    data["marker"][0]["dummy"] = True
+    config = parse_config(data, tmp_path)
+    assert config.center_point_scale == 3.0 and config.marker_min_points == 5 and config.markers[0].dummy
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("name", ""),
+        ("shape", "star"),  # このイテレーションは circle だけ
+        ("center", [1, 2]),
+        ("center", [1, 2, "3"]),
+        ("radius_m", 0),
+        ("direction_deg", "180"),
+        ("depth_m", -0.1),
+        ("color", [256, 0, 0]),
+        ("dummy", "yes"),
+        ("visible_in", ["Red", "Nowhere"]),  # 知らないスキャン名
+        ("visible_in", []),
+    ],
+)
+def test_invalid_marker_item_names_the_marker_and_the_field(tmp_path, field, value):
+    with pytest.raises(ConfigError, match=rf"marker\[0\]\.{field}"):
+        parse_config(with_item("marker", **{field: value}), tmp_path)
+
+
+@pytest.mark.parametrize("field", ["name", "shape", "center", "radius_m", "direction_deg", "depth_m", "color"])
+def test_missing_marker_item_is_rejected_with_its_name(tmp_path, field):
+    with pytest.raises(ConfigError, match=rf"marker\[0\]\.{field}.*必須"):
+        parse_config(with_item("marker", **{field: None}), tmp_path)
+
+
+def test_duplicate_marker_names_and_old_marker_table_are_rejected(tmp_path):
+    # FR1.2: 名前の重なりは番号つきで。FR1.4: 古い [marker] は、[[marker]] への書き直しを案内する。
+    data = modified()
+    data["marker"].append(dict(data["marker"][0]))
+    with pytest.raises(ConfigError, match=r"marker\[1\]\.name.*重なって"):
+        parse_config(data, tmp_path)
+    with pytest.raises(ConfigError, match=r"\[\[marker\]\]"):
+        parse_config(modified(marker={"radius_m": 0.03}), tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("base", "Nowhere"),  # 知らないスキャン名(FR15.3)
+        ("moving", "Red"),  # base と同じ
+        ("reveal", ["Red"]),  # base と同じ
+        ("reveal", ["Nowhere"]),
+        ("threshold_mm", 0),
+        ("hint", 3),
+        ("hint", None),
+        ("base", None),
+    ],
+)
+def test_invalid_stage_item_names_the_stage_and_the_field(tmp_path, field, value):
+    with pytest.raises(ConfigError, match=rf"stage\[0\]\.{field}"):
+        parse_config(with_item("stage", **{field: value}), tmp_path)
+
+
+def test_config_needs_at_least_one_stage_and_positive_viewer_values(tmp_path):
+    data = modified()
+    del data["stage"]
+    with pytest.raises(ConfigError, match=r"stage"):
+        parse_config(data, tmp_path)
+    with pytest.raises(ConfigError, match=r"viewer\.center_point_scale"):
+        parse_config(modified(viewer={"center_point_scale": 0}), tmp_path)
+    with pytest.raises(ConfigError, match=r"marker_min_points"):
+        parse_config(modified(marker_min_points=0), tmp_path)
 
 
 # ---- 物の名前の読み込みと、基準の物の中心(FR2.1、FR2.2) ----
