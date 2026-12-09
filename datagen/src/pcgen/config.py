@@ -87,11 +87,12 @@ def _parse_color(table: dict, where: str) -> tuple[int, int, int] | None:
     if "color" not in table:
         return None
     value = table["color"]
-    if not isinstance(value, list) or len(value) != 3:
+    if (
+        not isinstance(value, list)
+        or len(value) != 3
+        or not all(isinstance(c, int) and not isinstance(c, bool) and 0 <= c <= 255 for c in value)
+    ):
         raise ConfigError(f"{where}.color: 0〜255の整数3つ(R, G, B)の配列である必要があります(値: {value!r})")
-    for channel in value:
-        if isinstance(channel, bool) or not isinstance(channel, int) or not 0 <= channel <= 255:
-            raise ConfigError(f"{where}.color: 0〜255の整数3つ(R, G, B)の配列である必要があります(値: {value!r})")
     return (value[0], value[1], value[2])
 
 
