@@ -45,19 +45,16 @@ function checkEntry(entry, index) {
   }
   entry.centers.forEach((c, j) => {
     const at = `${where}.centers[${j}]`;
-    if (!Array.isArray(c?.position) || c.position.length !== 3 || !c.position.every(Number.isFinite)) {
+    if (!isTriple(c?.position, Number.isFinite)) {
       throw new LoadError('manifest.json', `${at}.position が有限の数3つではありません`);
     }
-    if (
-      !Array.isArray(c.color) ||
-      c.color.length !== 3 ||
-      !c.color.every((v) => Number.isInteger(v) && v >= 0 && v <= 255)
-    ) {
+    if (!isTriple(c.color, (v) => Number.isInteger(v) && v >= 0 && v <= 255)) {
       throw new LoadError('manifest.json', `${at}.color が0〜255の整数3つではありません`);
     }
   });
 }
 
+const isTriple = (a, isValid) => Array.isArray(a) && a.length === 3 && a.every((v) => isValid(v));
 const isPositive = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0;
 
 // 段の名前が scans にあり、base・moving・reveal がすべて違うことなどを確かめる。
@@ -119,13 +116,7 @@ export async function loadScans(baseUrl, fetchFn = fetch) {
     throw new LoadError('manifest.json', 'center_point_scale が正の数ではありません');
   }
   const scans = await Promise.all(manifest.scans.map((entry) => loadOne(base, entry, fetchFn)));
-  const stages = manifest.stages.map((s) => ({
-    base: s.base,
-    moving: s.moving,
-    reveal: s.reveal,
-    thresholdMm: s.threshold_mm,
-    hint: s.hint,
-  }));
+  const stages = manifest.stages.map(({ threshold_mm, ...s }) => ({ ...s, thresholdMm: threshold_mm }));
   return { scans, stages, centerPointScale: manifest.center_point_scale };
 }
 
