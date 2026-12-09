@@ -21,6 +21,8 @@
 
 - ALWAYS develop へのプルリクエストは、基本的に段階ごとに作る。コードの差分は400行前後を目安にし、超えそうなら分ける。AI-DLC の記録と lock ファイルは .gitattributes で差分を折りたたむ。 (learned 2026-12-08) <!-- cid:261208-iteration1-tree-scans:build-and-test:3d291ed27fc404cb908f924015c440c89f6d1bdef351f3ec50972d0f2a67b006 -->
 
+- ALWAYS コード生成では、計画の手順や要件ごとに、なるべく細かい単位でコミットし、コミットのたびにプッシュまでしておく。 (learned 2026-12-09) <!-- cid:261208-iteration1-tree-scans:build-and-test:04598e6fb782397af530604569cc8ab15eb8c301442d8ee92e1a9df48161d5fd -->
+
 ## Walking Skeleton
 
 <!-- Project-specific specialisation. Example: -->
