@@ -15,6 +15,10 @@
 - 2026-12-09T12:00:00Z — 試しのスクリプトの「本物3つの間の確かめ」の重なりは、本物3つだけを先に確かめる側(乱数を引く前に捨てる)を残し、あとの5つの確かめはダミーとの間だけにした。先の確かめを消すと乱数の引き方が変わり、選ばれる場所が変わるため。
 - 2026-12-09T14:00:00Z — `loadScans` の戻り値を `{ scans, stages, centerPointScale }` にした(スキャンごとに `centers` を持つ)。段の `threshold_mm` は `thresholdMm` にして返す。古い manifest(`stages`、`center_point_scale`、`scans[].centers` のどれかがない、または `stages` が空)は、データを作り直す案内つきの「古い形式です」で `LoadError` にした。ほかの誤りは、`stages[i].項目` や `scans[i].centers[j].項目` を含む `LoadError`。`reveal` は空でもよい(base・moving・reveal の名前が scans にあり、すべて違えばよい)。
 - 2026-12-09T14:00:00Z — loader の戻り値の形が変わったので、`main.js` は `.then(({ scans }) => start(viewer, scans))` の1行だけ直した(`stages` と `centers` は Step 17・18 で使う)。
+- 2026-12-09T15:00:00Z — `AlignSession` は `(names, thresholdMm)` を取り、境の値が正の有限の数でなければ例外にする(既定値は持たない)。ずれが境の値ちょうどならつながり(`>` で超えたときだけ却下)、却下のときは選んだ組を消すだけで、基準と動かすの選びは残す(選び直しが1組目から始まる)。`reset(name)`、`isComplete`、`stuckMessage` と、`#release` は消した(`resetAll` に畳んだ)。
+- 2026-12-09T15:00:00Z — `StageFlow(names, stages)` は、段1(`stages[0]`)だけを遊び、`AlignSession` を `session` として持つ。点の選びは `pick(scan, point)`、案内は `guide()`(次に選ぶ点、またはクリアの文言)、manifest の説明は `hint`、表示は `visibleScans()`。クリア後の `pick` は `{ ok: false }`(理由なし)を返し、画面が文言を出さないようにした。ずれの表示は `toFixed(1)`。`nextPick()` は `AlignSession.expectedPick()` の形(`side` を含む)のまま返す。
+- 2026-12-09T15:00:00Z — 計画の「違う色の組も選べる」のテストは作らなかった: `StageFlow` と `AlignSession` は色を入力に持たず、位置だけで判定するので、色の違いを渡す口がなく、ほかのテストと同じ確かめになる。色の取り違えが「つながらない」ことは、データ生成側の NFR4 のテスト(偽の組のずれ40 mm 以上)で確かめている。
+- 2026-12-09T15:00:00Z — `session.js` の消すメソッドを `main.js` が使っていたので、`main.js` を最小限に直した(行ごとの「戻す」ボタンと、行き詰まりの帯の更新を消し、`isComplete` は接続数で置き換え、`AlignSession` に境の値を渡す)。画面は Step 18 で作り直す。
 
 ## Deviations
 - 2026-12-09T09:30:00Z — 場所選びの試しに、計画にない絞り込みを足した: 塗る点は20点以上(最低数12より余裕を持つ)、塗った点が型抜きの向きに正対した面の上(法線と向きの内積の中央値が0.6以上)、中心の高さは0.25〜2.0m。足す前は、黒が地面際(高さ0.005m)に出たり、黄が段の上の面にあって横に伸びた帯になったりした。足した値はスクリプトの定数で、config.toml には書かない(使い捨ての試しの選び方で、データ生成の仕様ではない)。
