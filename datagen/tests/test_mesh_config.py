@@ -256,10 +256,12 @@ def test_markers_stages_and_viewer_values_are_parsed_with_defaults(tmp_path):
     assert (stage.base, stage.moving, stage.reveal, stage.threshold_mm) == ("Red", "Green", (), 20.0)
     assert stage.hint == "同じ色の印を選ぶ"
     assert config.center_point_scale == 2.0 and config.marker_min_points == 12
-    data = modified(viewer={"center_point_scale": 3.0}, marker_min_points=5)
+    assert config.scan_gap_m == 0.5
+    data = modified(viewer={"center_point_scale": 3.0, "scan_gap_m": 1.5}, marker_min_points=5)
     data["marker"][0]["dummy"] = True
     config = parse_config(data, tmp_path)
     assert config.center_point_scale == 3.0 and config.marker_min_points == 5 and config.markers[0].dummy
+    assert config.scan_gap_m == 1.5
 
 
 @pytest.mark.parametrize(
@@ -351,6 +353,9 @@ def test_config_needs_at_least_one_stage_and_positive_viewer_values(tmp_path):
         parse_config(data, tmp_path)
     with pytest.raises(ConfigError, match=r"viewer\.center_point_scale"):
         parse_config(modified(viewer={"center_point_scale": 0}), tmp_path)
+    for value in (0, -0.05):
+        with pytest.raises(ConfigError, match=r"viewer\.scan_gap_m"):
+            parse_config(modified(viewer={"scan_gap_m": value}), tmp_path)
     with pytest.raises(ConfigError, match=r"viewer: テーブル"):  # テーブルでない
         parse_config(modified(viewer=3), tmp_path)
     with pytest.raises(ConfigError, match=r"marker_min_points"):

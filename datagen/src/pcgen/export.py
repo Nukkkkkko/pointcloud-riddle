@@ -82,6 +82,7 @@ def write_scans(scans: list[ScanResult], out_dir: Path, config: Config, centers:
         "scans": [{**manifest_entry(scan), "centers": _scan_centers(config, centers, scan)} for scan in scans],
         "stages": [dataclasses.asdict(stage) for stage in config.stages],
         "center_point_scale": config.center_point_scale,
+        "scan_gap_m": config.scan_gap_m,
     }
     _write(out_dir / "manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
 
