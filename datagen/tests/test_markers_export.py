@@ -129,7 +129,7 @@ def test_ground_truth_rotations_are_the_configured_yaw_around_the_vertical_axis(
 def test_generate_jitters_rays_by_the_configured_amount(config):
     # FR3: generate は設定の揺らし幅でレイを揺らす。ずれは ±刻み/2 に畳んで測るので、刻みを 2° に粗くし、
     # 揺らし幅 0.6° がそのまま測れるようにする(揺らさないと 0 近く、刻みいっぱいだと 1° 近くになる)。
-    kept, _, _ = generate(dataclasses.replace(config, angular_step_deg=2.0, jitter_deg=0.6))
+    kept, *_ = generate(dataclasses.replace(config, angular_step_deg=2.0, jitter_deg=0.6))
     for residual in grid_residuals(kept[0].points, 2.0):
         assert 0.4 < np.abs(residual).max() <= 0.6 + 1e-4
 

@@ -14,6 +14,8 @@ from .scanner import ScanResult
 UP = np.array([0.0, 1.0, 0.0])
 # 印の名前 → スキャンの名前 → 塗った点の数
 Counts = dict[str, dict[str, int]]
+# 印の名前 → スキャンの名前 → 中心の点(そのスキャンの座標)
+Centers = dict[str, dict[str, np.ndarray]]
 
 
 class MarkerPlacementError(RuntimeError):
@@ -55,9 +57,7 @@ def check_visibility(specs: tuple[MarkerSpec, ...], counts: Counts, min_points: 
                 )
 
 
-def center_points(
-    specs: tuple[MarkerSpec, ...], counts: Counts, scans: list[ScanResult]
-) -> dict[str, dict[str, np.ndarray]]:
+def center_points(specs: tuple[MarkerSpec, ...], counts: Counts, scans: list[ScanResult]) -> Centers:
     """印ごと、1点以上塗られたスキャンごとに、中心をそのスキャンの座標に直した位置。"""
     return {
         spec.name: {
