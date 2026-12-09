@@ -23,6 +23,10 @@
 
 - ALWAYS コード生成では、計画の手順や要件ごとに、なるべく細かい単位でコミットし、コミットのたびにプッシュまでしておく。 (learned 2026-12-09) <!-- cid:261208-iteration1-tree-scans:build-and-test:04598e6fb782397af530604569cc8ab15eb8c301442d8ee92e1a9df48161d5fd -->
 
+- ALWAYS 実装するときと、コードをレビューするときは、ponytail のスキルを使い、コードを減らすように努める。 (learned 2026-12-09) <!-- cid:261208-iteration1-tree-scans:build-and-test:197946994201793943a8b8479f41a2a7428e4a74e3a285fdc5361aec36e6248d -->
+
+- ALWAYS コードのレビューは、実装とテストを別々のエージェントでレビューする。テストのレビューには test-review のスキルを使う。 (learned 2026-12-09) <!-- cid:261208-iteration1-tree-scans:build-and-test:b7324c508ca93ab4e3cfbaa975033041547869ec2c0487119967d3931f2c00f1 -->
+
 ## Walking Skeleton
 
 <!-- Project-specific specialisation. Example: -->
