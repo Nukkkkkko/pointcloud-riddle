@@ -60,14 +60,14 @@ function main() {
     return;
   }
   loadScans(DATA_URL)
-    .then(({ scans, stages, centerPointScale }) => start(viewer, scans, stages[0].thresholdMm, centerPointScale))
+    .then((data) => start(viewer, data))
     .catch(showLoadError);
 }
 
-function start(viewer, scans, thresholdMm, centerPointScale) {
+function start(viewer, { scans, stages, centerPointScale, pickDepthBandM }) {
   const names = scans.map((s) => s.name);
-  const session = new AlignSession(names, thresholdMm);
-  viewer.setScans(scans, centerPointScale);
+  const session = new AlignSession(names, stages[0].thresholdMm);
+  viewer.setScans(scans, centerPointScale, pickDepthBandM);
   $('status').textContent =
     `${names.length} つのスキャン、合計 ${scans.reduce((s, x) => s + x.count, 0).toLocaleString('ja-JP')} 点`;
 
