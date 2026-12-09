@@ -5,6 +5,9 @@
 <!-- example: 2026-05-29T10:14:32Z — chose REST over GraphQL; the consuming team only needs CRUD, revisit if subscriptions land -->
 - 2026-12-09T05:56:14Z — 手で確かめられるずれの正解は、正三角形を1.5倍に広げた対応(50 mm)にした; 計画は「回転なしで1点だけずらす」だったが、最小二乗で回転も動くので、その形は手計算できない。拡大なら回転は単位行列で、どの点も中心から50 mm ずれるので平均が手で出る。ぴったり重なる回転つきの対応(0 mm)も1つ足した。
 - 2026-12-09T05:56:14Z — 印の名前と中心の点の持ち方を、設定の順ではなく名前の辞書にした; `paint_markers` は印名→スキャン名→点数、`center_points` は印名→スキャン名→位置(スキャナ座標)を返す。manifest は書き出しのときに座標の順に並べ直す。
+- 2026-12-09T08:00:00Z — レビューの指摘を直したときに決めたこと(重なり): 1つの点を2つの印が塗ろうとしたら `MarkerPlacementError` で止める(上書きしない)。印の色は、ほかの印の色とも、スキャナのベース色(あるときだけ)とも違うことを、設定の読み込みで `ConfigError` にする。`visible_in` の同じ名前の重複も `ConfigError`。印が離れていれば、どちらも起きない。
+- 2026-12-09T08:00:00Z — `marker_min_points` は `[scan]` の後ろに書かれていて `scan.marker_min_points` として読まれ、効いていなかった(既定値の12と同じだったのでテストが通っていた)。見出しより前に移し、既定の config.toml を tomllib で読んでトップレベルにあることを確かめるテストを足した。値が12のままだと、値を読んだかのテストでは見分けられないため、置き場所を確かめる形にした。
+- 2026-12-09T08:00:00Z — `Config` の `markers`、`marker_min_points`、`center_point_scale`、`anchor`、`exclude` の dataclass の既定値を消し、既定値は `parse_config` の1か所だけにした(`Config` は `parse_config` でしか作らないため)。
 
 ## Deviations
 <!-- example: 2026-05-29T10:14:32Z — skipped the optional caching layer the stage prose suggested; the dataset is small enough that it adds risk -->
