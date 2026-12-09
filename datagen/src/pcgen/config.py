@@ -74,23 +74,27 @@ class Config:
     jitter_deg: float
     scanners: tuple[ScannerSpec, ...]
     stages: tuple[StageSpec, ...]
-    markers: tuple[MarkerSpec, ...] = ()
+    markers: tuple[MarkerSpec, ...]
     # 印が「写る」とみなす、塗った点の最低数。
-    marker_min_points: int = 12
+    marker_min_points: int
     # 中心の点の大きさ(ほかの点の何倍か)。
-    center_point_scale: float = 2.0
+    center_point_scale: float
     # 位置の基準にする物の名前(OBJ の o の名前)。None のときはモデル全体。
-    anchor: str | None = None
+    anchor: str | None
     # スキャンの点から外す物の名前。
-    exclude: tuple[str, ...] = ()
+    exclude: tuple[str, ...]
+
+
+def _required(table: dict, key: str, where: str):
+    if key not in table:
+        raise ConfigError(f"{where}.{key}: 必須の項目がありません")
+    return table[key]
 
 
 def _number(table: dict, key: str, where: str, default=None) -> float:
-    if key not in table:
-        if default is None:
-            raise ConfigError(f"{where}.{key}: 必須の項目がありません")
+    if key not in table and default is not None:
         return default
-    value = table[key]
+    value = _required(table, key, where)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ConfigError(f"{where}.{key}: 数値である必要があります(値: {value!r})")
     if not math.isfinite(value):
@@ -106,9 +110,7 @@ def _positive(table: dict, key: str, where: str, default=None) -> float:
 
 
 def _parse_name(table: dict, where: str) -> str:
-    name = table.get("name")
-    if name is None:
-        raise ConfigError(f"{where}.name: 必須の項目がありません")
+    name = _required(table, "name", where)
     if not isinstance(name, str) or SCANNER_NAME_PATTERN.fullmatch(name) is None:
         raise ConfigError(f"{where}.name: 英数字と _、- の1〜16文字である必要があります(値: {name!r})")
     return name
@@ -140,12 +142,6 @@ def _parse_scanner(index: int, table: dict) -> ScannerSpec:
         yaw_deg=None if math.isnan(yaw) else yaw,
         color=_parse_color(table, where),
     )
-
-
-def _required(table: dict, key: str, where: str):
-    if key not in table:
-        raise ConfigError(f"{where}.{key}: 必須の項目がありません")
-    return table[key]
 
 
 def _scanner_names(table: dict, key: str, where: str, known: set[str], *, single: bool = False):
@@ -186,6 +182,8 @@ def _parse_marker(index: int, table: dict, known: set[str]) -> MarkerSpec:
     visible_in = _scanner_names(table, "visible_in", where, known)
     if not visible_in:
         raise ConfigError(f"{where}.visible_in: 写るスキャンが1つ以上要ります")
+    if len(set(visible_in)) != len(visible_in):
+        raise ConfigError(f"{where}.visible_in: 同じスキャンが2回あります(値: {list(visible_in)})")
     return MarkerSpec(
         name=name,
         shape=shape,
@@ -207,13 +205,12 @@ def _parse_stage(index: int, table: dict, known: set[str]) -> StageSpec:
     moving = _scanner_names(table, "moving", where, known, single=True)
     reveal = _scanner_names(table, "reveal", where, known)
     seen = {base}
-    for key, group in (("moving", [moving]), ("reveal", reveal)):
-        for name in group:
-            if name in seen:
-                raise ConfigError(
-                    f"{where}.{key}: base、moving、reveal は、すべて違うスキャンである必要があります({name!r} が重なっています)"
-                )
-            seen.add(name)
+    for key, name in [("moving", moving), *(("reveal", r) for r in reveal)]:
+        if name in seen:
+            raise ConfigError(
+                f"{where}.{key}: base、moving、reveal は、すべて違うスキャンである必要があります({name!r} が重なっています)"
+            )
+        seen.add(name)
     hint = _required(table, "hint", where)
     if not isinstance(hint, str):
         raise ConfigError(f"{where}.hint: 文字列である必要があります(値: {hint!r})")
@@ -234,7 +231,10 @@ def parse_config(data: dict, base_dir: Path) -> Config:
     markers = data.get("marker", [])
     stages = data.get("stage", [])
     scanners = data.get("scanner", [])
+    viewer = data.get("viewer", {})
 
+    if not isinstance(viewer, dict):
+        raise ConfigError(f"viewer: テーブルである必要があります(値: {viewer!r})")
     if isinstance(markers, dict):
         raise ConfigError(
             "marker: 印は [[marker]] で1つずつ書きます([marker] と radius_m は使えません)。書き直してください"
@@ -291,6 +291,12 @@ def parse_config(data: dict, base_dir: Path) -> Config:
     for i, name in enumerate(marker_names):
         if name in marker_names[:i]:
             raise ConfigError(f"marker[{i}].name: marker[{marker_names.index(name)}] と重なっています(値: {name!r})")
+    # 印の色は、色だけで印を見分けるので、ほかの印とも、スキャナのベース色とも違う色にする。
+    used = {s.color: f"scanner[{i}]" for i, s in enumerate(parsed_scanners) if s.color is not None}
+    for i, m in enumerate(parsed_markers):
+        if m.color in used:
+            raise ConfigError(f"marker[{i}].color: {used[m.color]} と同じ色です(値: {list(m.color)})")
+        used[m.color] = f"marker[{i}]"
     min_points = data.get("marker_min_points", 12)
     if isinstance(min_points, bool) or not isinstance(min_points, int) or min_points < 1:
         raise ConfigError(f"marker_min_points: 1以上の整数である必要があります(値: {min_points!r})")
@@ -307,7 +313,7 @@ def parse_config(data: dict, base_dir: Path) -> Config:
         stages=tuple(_parse_stage(i, t, scanner_names) for i, t in enumerate(stages)),
         markers=parsed_markers,
         marker_min_points=min_points,
-        center_point_scale=_positive(data.get("viewer", {}), "center_point_scale", "viewer", default=2.0),
+        center_point_scale=_positive(viewer, "center_point_scale", "viewer", default=2.0),
         anchor=anchor,
         exclude=exclude,
     )
