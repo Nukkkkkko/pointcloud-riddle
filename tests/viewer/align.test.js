@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import {
   applyTransform,
@@ -89,4 +90,13 @@ test('変換の合成と逆変換が点の動きと合う', () => {
 test('三角形の最小の角を度で返す', () => {
   assert.ok(Math.abs(minTriangleAngleDeg([0, 0, 0], [1, 0, 0], [0, 1, 0]) - 45) < 1e-9);
   assert.ok(minTriangleAngleDeg([0, 0, 0], [1, 0, 0], [2, 0.01, 0]) < 1);
+});
+
+test('ずれの計算が、データ生成のテストと共通の正解(tests/fixtures/align-case.json)と合う(R-09)', () => {
+  const { cases } = JSON.parse(readFileSync(new URL('../fixtures/align-case.json', import.meta.url), 'utf8'));
+  assert.ok(cases.length >= 2);
+  for (const c of cases) {
+    const fit = fitRigidTransform(c.moving, c.base);
+    assert.ok(Math.abs(meanErrorMm(fit, c.moving, c.base) - c.error_mm) < 1e-6, c.name);
+  }
 });
