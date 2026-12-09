@@ -1,7 +1,6 @@
-"""既定の設定での通しの確認(コマンド cli.py)、バイナリと一覧の書き出し(export.py)、印の配置(markers.py)のテスト。
+"""既定の設定での通しの確認(コマンド cli.py)と、バイナリと一覧の書き出し(export.py)のテスト。
 
 既定の設定での通しの確認だけは、本物のツリーとトナカイのモデルで1回データを作る(モジュールで共有)。
-印は既定の設定では置かないので、印の配置は合成した箱で確かめる。
 """
 
 import dataclasses
@@ -18,7 +17,6 @@ from helpers import box_target, grid_residuals, pose, two_boxes_target
 from pcgen.cli import generate, main
 from pcgen.config import load_config, parse_config
 from pcgen.export import ExportError, write_excluded, write_ground_truth, write_scans
-from pcgen.markers import PALETTE, MarkerPlacementError, place_markers
 from pcgen.mesh import load_target
 from pcgen.scanner import build_scene, scan, split_by_objects, yaw_matrix
 
@@ -109,7 +107,6 @@ def test_default_config_values_match_the_requirements(config):
     assert config.length_m == 2.29 and config.angular_step_deg == 0.15
     assert config.jitter_deg == pytest.approx(0.075)
     assert config.anchor == "tree-decorated-snow" and config.exclude == ("reindeer",)
-    assert config.marker_radius_m is None
     scanners = {s.name: s for s in config.scanners}
     assert list(scanners) == ["Red", "Green", "Blue"]
     assert [scanners[n].color for n in scanners] == [(235, 110, 110), (110, 215, 120), (90, 150, 235)]
@@ -129,7 +126,7 @@ def test_ground_truth_rotations_are_the_configured_yaw_around_the_vertical_axis(
 def test_generate_jitters_rays_by_the_configured_amount(config):
     # FR3: generate は設定の揺らし幅でレイを揺らす。ずれは ±刻み/2 に畳んで測るので、刻みを 2° に粗くし、
     # 揺らし幅 0.6° がそのまま測れるようにする(揺らさないと 0 近く、刻みいっぱいだと 1° 近くになる)。
-    kept, _, _ = generate(dataclasses.replace(config, angular_step_deg=2.0, jitter_deg=0.6))
+    kept, *_ = generate(dataclasses.replace(config, angular_step_deg=2.0, jitter_deg=0.6))
     for residual in grid_residuals(kept[0].points, 2.0):
         assert 0.4 < np.abs(residual).max() <= 0.6 + 1e-4
 
@@ -166,11 +163,6 @@ def test_ground_truth_scanner_positions_follow_azimuth_distance_and_height(confi
         assert z == pytest.approx(spec.distance_m * math.sin(math.radians(spec.azimuth_deg)), abs=0.001)
         assert y == pytest.approx(spec.height_m, abs=0.001)
         assert math.hypot(x, z) == pytest.approx(3.5, abs=0.001)
-
-
-def test_no_markers_are_placed_by_the_default_config(truth):
-    # FR8
-    assert truth[0]["markers"] == []
 
 
 def test_reindeer_files_are_beside_the_ground_truth_and_not_in_the_viewer_output(built, reindeer):
@@ -335,42 +327,12 @@ def test_write_reports_an_unwritable_destination(tmp_path):
     with pytest.raises(ExportError, match="書き出せません"):
         write_scans([result], blocker / "sub")
     with pytest.raises(ExportError, match="書き出せません"):
-        write_ground_truth([result], [], blocker / "sub" / "truth.json")
+        write_ground_truth([result], blocker / "sub" / "truth.json")
     with pytest.raises(ExportError, match="書き出せません"):
         write_excluded([result], blocker / "sub")
 
 
-# ---- 印(合成した箱。既定の設定では置かない) ----
-
-
-def cube_scans(count, step=5.0):
-    """立方体を円周上から見たスキャン(印の置けない配置を作るためのもの)。"""
-    target = box_target()
-    scene = build_scene(target)
-    rng = np.random.default_rng(0)
-    scans = []
-    for i in range(count):
-        angle = 2 * np.pi * i / count
-        position = (3 * np.cos(angle), 0.5, 3 * np.sin(angle))
-        scans.append(scan(scene, target, pose(position, name="ABCDEFGH"[i]), step, 0.0, rng))
-    return scene, scans
-
-
-def test_no_common_visible_surface_raises_with_the_junction_name():
-    # 立方体の反対側にいる2台には、共通に見える面がない。
-    scene, scans = cube_scans(2)
-    with pytest.raises(MarkerPlacementError, match="A-B"):
-        place_markers(scene, scans, 1.0, 0.03, np.random.default_rng(0))
-
-
-def test_too_many_scans_for_the_palette_raises_with_the_junction_name():
-    # 色は12色=接合部4つまで。スキャン6つでは E-F で足りなくなる。
-    scene, scans = cube_scans(6)
-    assert len(PALETTE) == 12
-    with pytest.raises(MarkerPlacementError, match="E-F") as error:
-        place_markers(scene, scans, 1.0, 0.03, np.random.default_rng(0))
-    assert "色" in str(error.value)
-
+# ---- 印(合成した箱) ----
 
 CUBE_CONFIG = {
     "seed": 3,
@@ -382,13 +344,6 @@ CUBE_CONFIG = {
         {"name": "C", "azimuth_deg": 90, "distance_m": 3.0, "height_m": 0.5, "color": [200, 200, 200]},
     ],
 }
-
-
-@pytest.fixture
-def cube_dir(tmp_path):
-    cube = o3d.geometry.TriangleMesh.create_box(1.0, 1.0, 1.0)
-    o3d.io.write_triangle_mesh(str(tmp_path / "cube.obj"), cube)
-    return tmp_path
 
 
 def box_obj(name, size, offset, first_vertex):
@@ -410,21 +365,3 @@ def test_generate_stops_when_excluding_leaves_no_points(tmp_path):
     data["scanner"] = CUBE_CONFIG["scanner"][1:]  # 方角45°と90°(壁の前)
     with pytest.raises(RuntimeError, match="スキャン B: 外す物を除くと、点が1つも残りません"):
         generate(parse_config(data, tmp_path))
-
-
-def test_markers_are_placed_only_when_the_config_has_a_marker_section(cube_dir):
-    # R-07: [marker] があれば置く(接合部2つ x 3、色はすべて異なる)。なければ置かず、印の色も塗らない。
-    without = parse_config(CUBE_CONFIG, cube_dir)
-    scans, excluded, markers = generate(without)
-    assert markers == [] and [len(e.points) for e in excluded] == [0, 0, 0]
-    assert all(np.all(s.colors == [200, 200, 200]) for s in scans)
-
-    with_marker = parse_config({**CUBE_CONFIG, "marker": {"radius_m": 0.04}}, cube_dir)
-    scans, _, markers = generate(with_marker)
-    assert len(markers) == 6
-    assert {m.junction for m in markers} == {"A-B", "B-C"}
-    assert len({m.color for m in markers}) == 6
-    by_name = {s.name: s for s in scans}
-    for m in markers:
-        for name in m.junction.split("-"):  # 各印の点が両方のスキャンにある
-            assert np.all(by_name[name].colors == m.color, axis=1).sum() >= 10, (m.junction, m.index, name)

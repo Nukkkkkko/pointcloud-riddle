@@ -14,7 +14,6 @@ GOOD = {
     "seed": 1,
     "object": {"mesh": "m.obj", "texture": "t.png", "length_m": 1.5},
     "scan": {"angular_step_deg": 0.5, "noise_sigma_m": 0.002},
-    "marker": {"radius_m": 0.03},
     "scanner": [
         {"name": "Red", "azimuth_deg": 0, "distance_m": 2.5, "height_m": 1.0, "color": [235, 110, 110]},
         {"name": "Green", "azimuth_deg": 90, "distance_m": 2.5, "height_m": 1.0, "yaw_deg": 10},
@@ -105,11 +104,9 @@ def test_optional_items_are_read_and_can_be_left_out(tmp_path):
             "scan.jitter_deg": 0.1,
         }
     )
-    del data["marker"]
     del data["object"]["texture"]
     data["scanner"][1]["color"] = [1, 2, 3]
     config = parse_config(data, tmp_path)
-    assert config.marker_radius_m is None
     assert config.texture_path is None
     assert config.anchor == "tree" and config.exclude == ("deer",)
     assert config.jitter_deg == 0.1
@@ -124,7 +121,6 @@ def test_optional_items_are_read_and_can_be_left_out(tmp_path):
         ({"scan.angular_step_deg": -0.1}, "scan.angular_step_deg"),
         ({"scan.angular_step_deg": 0}, "scan.angular_step_deg"),
         ({"scan.noise_sigma_m": -1}, "scan.noise_sigma_m"),
-        ({"marker.radius_m": 0}, "marker.radius_m"),
         ({"object.length_m": "1.5"}, "object.length_m"),
         ({"seed": 1.5}, "seed"),
         ({"object.mesh": ""}, "object.mesh"),
@@ -215,6 +211,12 @@ def test_load_config_reports_missing_and_broken_files(tmp_path):
     broken.write_text("seed = [")
     with pytest.raises(ConfigError, match="書式"):
         load_config(broken)
+
+
+def test_old_marker_table_is_rejected_with_the_way_to_rewrite_it(tmp_path):
+    # FR1.4: 古い [marker](radius_m)は、[[marker]] への書き直しを案内して止める。
+    with pytest.raises(ConfigError, match=r"\[\[marker\]\]"):
+        parse_config(modified(marker={"radius_m": 0.03}), tmp_path)
 
 
 # ---- 物の名前の読み込みと、基準の物の中心(FR2.1、FR2.2) ----
