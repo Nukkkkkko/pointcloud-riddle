@@ -63,8 +63,8 @@ hint = "{base}と{moving}の両方にある同じ色の印の中心を、{base}�
 [[marker]]
 name = "red"
 shape = "circle"
-center = [-0.562, 0.493, -0.138]
-radius_m = 0.04
+center = [-0.292, 1.122, -0.205]
+radius_m = 0.05
 direction_deg = 180.0
 depth_m = 0.12
 color = [230, 25, 75]
@@ -74,8 +74,8 @@ visible_in = ["Blue", "Green"]
 [[marker]]
 name = "yellow"
 shape = "circle"
-center = [-0.380, 0.676, 0.112]
-radius_m = 0.04
+center = [-0.401, 0.719, 0.143]
+radius_m = 0.05
 direction_deg = 180.0
 depth_m = 0.12
 color = [255, 225, 25]
@@ -85,8 +85,8 @@ visible_in = ["Blue", "Green"]
 [[marker]]
 name = "white"
 shape = "circle"
-center = [-0.311, 1.085, -0.213]
-radius_m = 0.04
+center = [-0.551, 0.446, -0.122]
+radius_m = 0.05
 direction_deg = 180.0
 depth_m = 0.12
 color = [255, 255, 255]
@@ -98,8 +98,8 @@ visible_in = ["Blue", "Green"]
 [[marker]]
 name = "pink"
 shape = "circle"
-center = [0.219, 1.358, -0.279]
-radius_m = 0.04
+center = [0.166, 0.439, -0.530]
+radius_m = 0.05
 direction_deg = 157.5
 depth_m = 0.12
 color = [255, 150, 210]
@@ -109,8 +109,8 @@ visible_in = ["Blue"]
 [[marker]]
 name = "black"
 shape = "circle"
-center = [-0.216, 0.597, 0.419]
-radius_m = 0.04
+center = [-0.048, 0.255, 0.113]
+radius_m = 0.05
 direction_deg = 157.5
 depth_m = 0.12
 color = [80, 80, 80]

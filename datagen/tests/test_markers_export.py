@@ -156,6 +156,7 @@ def test_default_config_values_match_the_requirements(config):
         ("pink", "circle", True, ("Blue",)),
         ("black", "circle", True, ("Green",)),
     ]
+    assert {m.radius_m for m in config.markers} == {0.05}  # 依頼者がビューアで確かめて決めた半径(5 cm)
     assert (config.marker_min_points, config.center_point_scale, config.pick_depth_band_m) == (12, 2.0, 0.05)
     (stage,) = config.stages
     assert (stage.base, stage.moving, stage.reveal, stage.threshold_mm) == ("Blue", "Green", ("Red",), 20.0)

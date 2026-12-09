@@ -34,7 +34,7 @@ from pcgen.scanner import build_scene
 CONFIG = Path(__file__).resolve().parents[1] / "config.toml"
 UP = np.array([0.0, 1.0, 0.0])
 # 色の丸(試しの値。結果は config.toml に書く)。色は、スキャナのベース色と重ならない値にする。
-RADIUS, DEPTH = 0.04, 0.12
+RADIUS, DEPTH = 0.05, 0.12
 SUIT, STAR, CELL = 0.25, 0.22, 0.025  # twr_marksplan.py と同じ(段2のスート、段3の星、升目)
 SPACING, RESERVED_GAP, NEAREST, MIN_ANGLE, MIN_FALSE_MM = 0.34, 0.22, 0.05, 30.0, 40.0
 # 場所の選び方で求める点数、面の正対の度合い、中心の高さの範囲(地面際とてっぺんを避ける)
