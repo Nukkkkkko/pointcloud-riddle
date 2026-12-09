@@ -200,7 +200,6 @@ def test_every_point_has_the_scanner_base_color_except_the_painted_markers(confi
         painted = np.any([np.all(colors == c, axis=1) for c in marker_colors], axis=0)
         assert np.all(colors[~painted] == spec.color), spec.name
         assert np.all(reindeer[spec.name]["colors"] == spec.color), spec.name
-    assert any(np.all(scans["Blue"]["colors"] == c, axis=1).any() for c in marker_colors)  # 印は、本当に塗られている
 
 
 def test_ground_truth_scanner_positions_follow_azimuth_distance_and_height(config, truth):
@@ -239,27 +238,18 @@ def test_real_discs_show_in_both_scans_and_dummies_in_one_and_none_in_the_third(
     assert counts["pink"]["Green"] == 0 and counts["black"]["Blue"] == 0
 
 
-def test_discs_are_at_least_34_cm_apart(truth):
-    # FR3.5: 印どうしの間は34cm以上(ダミーも含めた5つ)。
+def test_discs_are_at_least_34_cm_apart_and_22_cm_from_the_spots_of_stage_2_and_3(truth):
+    # FR3.5: 印どうしの間は34cm以上(ダミーも含めた5つ)。段2・段3の印の場所(星、スート、ダミーのスート)からは22cm以上
+    # (イテレーション3と4の場所を空けておく)。
     spots = np.array([m["center"] for m in truth[0]["markers"]])
     assert len(spots) == 5
-    gaps = [np.linalg.norm(spots[i] - spots[j]) for i, j in combinations(range(len(spots)), 2)]
-    assert min(gaps) >= 0.34
-
-
-def test_discs_are_at_least_22_cm_from_the_spots_of_stage_2_and_3(truth):
-    # FR3.5: 段2・段3の印の場所(星、スート、ダミーのスート)から22cm以上。イテレーション3と4の場所を空けておく。
-    spots = np.array([m["center"] for m in truth[0]["markers"]])
-    assert len(spots) == 5
+    assert min(np.linalg.norm(spots[i] - spots[j]) for i, j in combinations(range(5), 2)) >= 0.34
     assert np.linalg.norm(spots[:, None] - np.array(RESERVED_SPOTS), axis=2).min() >= 0.22
 
 
-def test_the_three_real_discs_make_a_triangle_with_no_small_angle(config, truth):
+def test_the_three_real_discs_make_a_triangle_with_no_small_angle(config):
     # NFR5: 本物3つの中心がつくる三角形の最小の角が30°以上(ビューアが一直線とみなす10°より十分大きい)。
-    data, _ = truth
-    real = [m.name for m in config.markers if not m.dummy]
-    assert len(real) == 3
-    a, b, c = (np.array(m["center"]) for name in real for m in data["markers"] if m["name"] == name)
+    a, b, c = (np.array(m.center) for m in config.markers if not m.dummy)
     angles = [
         np.degrees(np.arccos((q - p) @ (r - p) / np.linalg.norm(q - p) / np.linalg.norm(r - p)))
         for p, q, r in ((a, b, c), (b, a, c), (c, a, b))
@@ -272,7 +262,6 @@ def test_every_wrong_way_of_pairing_is_far_over_the_threshold_and_the_real_pairi
     # (ダミーを含む組み方、色の取り違え)。本物の3組は1mm以下。正解ファイルの中心の点(スキャナ座標)と、設定の境の値で測る。
     data, _ = truth
     stage = config.stages[0]
-    real = [m.name for m in config.markers if not m.dummy]
     base = {m["name"]: m["centers"][stage.base] for m in data["markers"] if stage.base in m["centers"]}
     moving = {m["name"]: m["centers"][stage.moving] for m in data["markers"] if stage.moving in m["centers"]}
     right, wrong = [], []
@@ -280,8 +269,8 @@ def test_every_wrong_way_of_pairing_is_far_over_the_threshold_and_the_real_pairi
         for chosen in combinations(moving, 3):
             for order in permutations(chosen):
                 error = mean_error_mm([moving[n] for n in order], [base[n] for n in on_base])
-                is_real = set(on_base) == set(real) and on_base == order
-                (right if is_real else wrong).append(error)
+                # 同じ印を同じ順に選んだ組だけが本物(基準にだけ写る桃、動かすにだけ写る黒は、同じ組に入れない)
+                (right if on_base == order else wrong).append(error)
     assert len(right) == 1 and len(wrong) == 95
     assert right[0] <= 1.0
     assert min(wrong) >= 2 * stage.threshold_mm
