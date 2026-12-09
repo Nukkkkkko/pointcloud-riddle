@@ -1,138 +1,148 @@
-# Architecture
+# Architecture Analysis
 
-## Architecture Analysis
+## System Overview
 
-### System Overview
+2つの部分が、ファイルだけでつながっている。
 
-2つの独立した部分が、ファイルを介してつながる。
+1. **`datagen/`(Python、オフラインのバッチ)**:設定(TOML)と3Dモデル(OBJ)から、仮想スキャンで点群データを作る。出力は、公開用(`site/data/`:スキャンごとのバイナリと `manifest.json`)と、非公開(`datagen/out/`:正解ファイル、外したトナカイの点)の2つ。
+2. **`site/`(JavaScript、静的なブラウザのアプリ)**:ビルドなしの ES モジュール。`fetch` で `site/data/` を読み、Three.js で描き、読者が選んだ点から位置合わせを計算する。サーバーはなく、HTTP API もない。
 
-1. **データ生成(`datagen/`、Python)**:設定ファイル(TOML)を読み、対象物のメッシュを仮想スキャンして、点群バイナリ・manifest・正解ファイルを書く。コマンド `pcgen` 1つ。
-2. **ビューア(`site/`、JavaScript)**:ビルドなしの静的サイト。`site/data/` の manifest とバイナリを `fetch` で読み、Three.js で描画し、3組の対応点で位置合わせする。
+間の約束は「バイナリのレイアウトと `manifest.json`」だけで、書く側(`pcgen.export`)と読む側(`viewer.loader`)が別々に持つ([api-documentation.md](api-documentation.md))。
 
-両者の間にあるのは、バイナリ形式と manifest の約束だけ(下の「データの流れ」)。公開は GitHub Actions が `pcgen` を実行してから `site/` を GitHub Pages に出す。点群データと正解ファイルはコミットしない。
+## Architectural Style
 
-### Architectural Style
+- **Monolithic の2つの部品**:Python のバッチ(単一パッケージ `pcgen`)と、静的ブラウザアプリ。サービス間通信なし。根拠:`datagen/pyproject.toml`(エントリ `pcgen.cli:main`)、`site/index.html`(`<script type="module" src="js/main.js">`)。
+- **ビューア内は、描画に依存しない層(`session.js`、`align.js`、`loader.js`)と、依存する層(`viewer.js`、`main.js`)に分かれる**。前者は Node のテストで直接確かめられる。後者はテストがない。
 
-モノリシックな2部構成のオフライン生成 + 静的配信。サーバ、データベース、外部 API はない。`pcgen` はパイプライン(読み込み → スキャン → 印 → 書き出し)で、ビューアは「描画(`viewer.js`)」と「ルール(`session.js`、`align.js`)」を分けた小さなクライアント。
-
-### Component Relationships
+## Component Relationships
 
 ```mermaid
 flowchart LR
-    subgraph datagen["datagen (Python)"]
-        CFG["config.toml"] --> CONF["pcgen.config"]
-        CONF --> CLI["pcgen.cli"]
-        CLI --> MESH["pcgen.mesh"]
-        CLI --> SCAN["pcgen.scanner"]
-        CLI --> MARK["pcgen.markers"]
-        CLI --> EXP["pcgen.export"]
-        MARK --> SCAN
-        EXP --> SCAN
-        EXP --> MARK
-        SCAN --> MESH
-    end
-    ASSET["assets: OBJ and PNG"] --> MESH
-    EXP -->|"scan_X.bin and manifest.json"| DATA["site/data/"]
-    EXP -->|"ground_truth.json"| OUT["datagen/out/"]
-    subgraph site["site (JavaScript)"]
-        LOADER["loader.js"] --> MAIN["main.js"]
-        MAIN --> VIEWER["viewer.js"]
-        MAIN --> SESSION["session.js"]
-        SESSION --> ALIGN["align.js"]
-    end
-    DATA -->|"fetch"| LOADER
+  subgraph datagen["datagen (Python)"]
+    cfg["config.toml"] --> config["pcgen.config"]
+    config --> cli["pcgen.cli"]
+    cli --> mesh["pcgen.mesh"]
+    cli --> scanner["pcgen.scanner"]
+    cli --> markers["pcgen.markers"]
+    cli --> export["pcgen.export"]
+    mesh --> assets["assets (OBJ)"]
+  end
+  export -->|"manifest.json + scan bin"| sitedata[("site/data (not committed)")]
+  export -->|"ground_truth.json + reindeer files"| out[("datagen/out (not committed)")]
+  subgraph site["site (JavaScript)"]
+    main["viewer.main"] --> loader["viewer.loader"]
+    main --> session["viewer.session"]
+    main --> viewer["viewer.viewer"]
+    session --> align["viewer.align"]
+  end
+  sitedata -->|"fetch"| loader
+  pages["pages-workflow"] -.->|"build and publish"| sitedata
 ```
 
-テキストの代替(Mermaid が描けない場合):`config.toml` → `pcgen.config` → `pcgen.cli`。`pcgen.cli` が `mesh`、`scanner`、`markers`、`export` を順に呼ぶ。`export` は `site/data/`(バイナリと manifest)と `datagen/out/`(正解ファイル)に書く。`site/` では `loader.js` が `site/data/` を読み、`main.js` が `viewer.js` と `session.js`(→ `align.js`)を結ぶ。正解ファイルをビューアは読まない。
+テキストでの説明(図が描けない環境向け):`config.toml` を `pcgen.config` が読み、`pcgen.cli` が `pcgen.mesh`(モデルの読み込み)、`pcgen.scanner`(スキャン)、`pcgen.markers`(印)、`pcgen.export`(書き出し)を順に呼ぶ。`pcgen.export` は `site/data/` と `datagen/out/` に書く(どちらもコミットしない)。ビューアでは `viewer.main` が `viewer.loader`(`site/data/` を `fetch`)、`viewer.session`(位置合わせのルール、`viewer.align` を使う)、`viewer.viewer`(Three.js の描画)を結ぶ。`pages-workflow` がデータを作って公開する。
 
-### Data Flow
+## Data Flow
 
-`pcgen.cli.generate(config)`(`cli.py` 37-47行)の流れ:
+1. `pcgen`:`load_config` → `load_target`(OBJ を実寸に拡大、ツリーの外形の中心を原点、底面を高さ0に) → `build_scene`(レイキャストの場面) → スキャナごとに `scan` → `split_by_objects`(トナカイの点を分ける) → `[marker]` があれば `place_markers`(スキャンの色を塗り替える) → `write_scans`、`write_excluded`、`write_ground_truth`。
+2. 座標系は Y が上。各スキャンの点は**スキャナ座標**(スキャナ位置が原点、yaw だけ回った座標)で保存する。共通座標への変換は `共通 = 回転 @ スキャナ座標 + 移動`。その正解の変換が `ground_truth.json` に入る。ビューアは正解を持たない。
+3. ビューア:`loadScans` が全スキャンを読む → `PointViewer.setScans` がスキャナ座標のまま描く(スキャンごとの `group.matrix` が変換) → 読者が点を選ぶ → `AlignSession.pickPoint`(画面に出ている座標、つまり変換後)→ 3組で `fitRigidTransform` → スキャンの変換を更新して `setTransform`。
+4. 乱数:`SeedSequence(seed).spawn(4)` で、向き、ノイズ、印、揺らしの4本に分ける。同じ設定で同じバイト列になる(テストあり)。
 
-1. `load_target`:OBJ とテクスチャ PNG を読む(UV と三角形が必須)。`fit_to_scale` が最長辺を `length_m` に拡大し、**モデル全体の水平の外枠の中心を原点、底面を y=0** にそろえる。
-2. `build_scene`:`RaycastingScene` に三角形を入れる。
-3. `make_poses`:スキャナごとの位置と向き。位置は `[distance·cos(az), height, distance·sin(az)]`(az は x 軸から z 軸の向きに測る。原点は上の外枠の中心)。向き `yaw_deg` を省くと `SeedSequence(seed).spawn(3)[0]` から一様乱数で決める。傾きはなく、Y 軸まわりの yaw だけ。
-4. `scan`:全方位の格子状のレイを撃つ。色は当たった三角形の UV をテクスチャで引く。反射強度は `0.8·cosθ·(2.5 m/距離)²`(0〜255)。距離にノイズ(σ=`noise_sigma_m`)を足す。点はスキャナ座標(スキャナ位置が原点、yaw だけ回った座標)で持つ。ノイズなしの共通座標 `exact_world` と法線 `normals_world` も持つ(印用)。
-5. `place_markers`(`cli.py` 46行で無条件に呼ぶ):隣り合う組(A-B、B-C、…)ごとに3か所を選び、両方のスキャンの `colors` を丸く塗り替える。置けなければ `MarkerPlacementError`。
-6. `write_scans`:`scan_<名前>.bin` と `manifest.json`(出力先は `--out`)。`write_ground_truth`:各スキャンの回転・移動と各印の中心(出力先は `--ground-truth`、省くと `<設定のフォルダ>/out/ground_truth.json`)。
+## Key Design Decisions
 
-ビューア側:`loadScans` が manifest とバイナリを検証して読み、`PointViewer.setScans` が**スキャナ座標のまま**(変換は単位行列)1つの空間に置く。つまり最初は、全スキャンのスキャナ位置が同じ原点に重なって見える。位置合わせの結果は、スキャンごとの変換としてだけ持つ。
+| 決定 | 内容と含意 | 根拠 |
+|---|---|---|
+| 設定駆動 | スキャナ、色、種、揺らし、ノイズ、モデルはすべて `config.toml`。コードに埋め込まない | プロジェクトの決まり、`config.py` の検証 |
+| 公開と非公開の分離 | 正解とトナカイは `--out` の外へ。`cli.main` が書く前に確かめる | `cli.py`(NFR3) |
+| スキャナ座標で保存 | 読者が位置合わせをする意味が出る。正解の変換は別ファイル | `scanner.py` 冒頭、`export.write_ground_truth` |
+| 物ごとの三角形の記録 | OBJ の `o` 行から三角形ごとの物の番号を持ち、点が当たった物を残す。外す物の点は捨てずに返す | `mesh.read_object_layout`、`scanner.split_by_objects` |
+| ビルドなしのビューア | Three.js は CDN の import map(0.170.0)。npm は検査と整形だけ | `site/index.html`、`package.json` |
+| 描画と規則の分離 | `session.js` と `align.js` は Three.js に依存しない | `session.js`、`align.js` 冒頭 |
 
-### Key Design Decisions
+## Improvement Opportunities(このイテレーションに関わるもの)
 
-- **各スキャンはスキャナ座標で書き出す**:ビューアは共通座標を知らない。利用者の位置合わせで共通座標に近づける。正解の変換は `ground_truth.json` に別に出し、テストと答え合わせにだけ使う。
-- **正解ファイルは公開しない**:`datagen/out/` は `site/` の外で、`.gitignore` にもある。
-- **乱数の流れを分ける**:`SeedSequence(seed).spawn(3)` で yaw、ノイズ、印の乱数を分け、台数や設定の一部を変えても他の乱数が動かないようにしている。
-- **印の色はパレット12色、接合部ごとに3色**:最大5台(接合部4つ)。
-- **ビューアは描画とルールを分ける**:`align.js` と `session.js` は Three.js に依存せず、`tests/viewer/` で単体テストできる。
-- **データは公開時に作る**:リポジトリにバイナリを入れず、CI が既定の設定から作る。
-
-### Improvement Opportunities
-
-- 点がどの物(ツリー/トナカイ)のものかを `ScanResult` に残していない(`scan()` は `primitive_ids` を色の計算にしか使わない)。
-- スキャナの位置の基準がモデル全体の外枠の中心で、ツリーの軸から測れない(軸は約0.51mずれる)。
-- スキャナ名が設定から取れず、並び順で A、B、C…に固定(`config._scanner_name`)。
-- `place_markers` を呼ばない設定にできない(`generate()` が無条件に呼ぶ)。
-- 色がテクスチャ由来のみで、スキャンごとのベース色を指定する仕組みがない。
-- 反射率が全面で一定。ビューアの `INTENSITY_FULL_SCALE = 204` は `REFLECTANCE = 0.8` との暗黙の結合。
+- **印の配置が自動の接合部方式で、設定で1つずつ指定できない**。段1〜4の印(色の丸、スート、反射強度だけで見せる印、星、鼻)を同じ書き方で足すには、場所・形・大きさ・色・本物かどうかを持つ設定の単位が要る。([code-quality-assessment.md](code-quality-assessment.md))
+- **中心の点を、公開の形式で運ぶ手段がない**。`manifest.json` かバイナリのどちらに足すかで、`pcgen.export` と `viewer.loader` の両方が変わる。本物/ダミーの区別は、公開側に出してはいけない(答えが漏れる)。
+- **位置合わせの規則が段の流れを知らない**。`AlignSession` は基準・動かすの選択と、3組での確定までを持ち、「ずれの境の値」「つながらなかったときの巻き戻し」「TとSだけ最初に出す」を持たない。段の流れは `session.js` の外(または上)に足す設計になる。
+- **選ぶ点の当たり判定**:いまは最も近い頂点を返す。中心の点があればそれを選ぶ処理が要る。
 
 ## Interaction Diagrams
 
-### データ生成(`pcgen` の1回の実行)
+### 1. データの生成(`pcgen` の実行)
 
 ```mermaid
 sequenceDiagram
-    participant U as User or CI
-    participant C as pcgen.cli
-    participant K as pcgen.config
-    participant M as pcgen.mesh
-    participant S as pcgen.scanner
-    participant P as pcgen.markers
-    participant E as pcgen.export
-    U->>C: pcgen --config --out [--ground-truth]
-    C->>K: load_config(path)
-    K-->>C: Config
-    C->>M: load_target(mesh, texture, length_m)
-    M-->>C: Target (scaled mesh, texture)
-    C->>S: build_scene(target)
-    loop each scanner
-        C->>S: scan(scene, target, pose, step, noise, rng)
-        S-->>C: ScanResult
-    end
-    C->>P: place_markers(scene, scans, length_m, radius, rng)
-    P-->>C: markers (scan colors painted in place)
-    C->>E: write_scans(scans, out)
-    C->>E: write_ground_truth(scans, markers, path)
-    C-->>U: counts report, exit code 0
+  participant U as User or CI
+  participant C as pcgen.cli
+  participant K as pcgen.config
+  participant M as pcgen.mesh
+  participant S as pcgen.scanner
+  participant P as pcgen.markers
+  participant E as pcgen.export
+  U->>C: pcgen --config --out
+  C->>K: load_config
+  K-->>C: Config
+  C->>M: load_target
+  M-->>C: Target
+  loop each scanner
+    C->>S: scan
+    S-->>C: ScanResult
+    C->>S: split_by_objects
+  end
+  opt config has marker section
+    C->>P: place_markers
+    P-->>C: Marker list
+  end
+  C->>E: write_scans to out
+  C->>E: write_excluded to ground truth folder
+  C->>E: write_ground_truth
+  C-->>U: counts on stdout
 ```
 
-テキストの代替:ユーザーまたは CI が `pcgen` を実行 → 設定を読む → メッシュを読んで拡大 → レイの当て先の場面を作る → スキャナごとに `scan` → `place_markers` が色を塗り替える → バイナリと manifest、正解ファイルを書く → 点数と印の色を表示して終了コード0。エラー(`ConfigError`、`MeshError`、`MarkerPlacementError`、`ExportError`、`RuntimeError`)は `エラー: …` を標準エラーに出して終了コード1。
+テキストでの説明:利用者または CI が `pcgen` を実行すると、`cli` が設定を読み、モデルを読み、スキャナごとに `scan` と `split_by_objects` を行う。設定に `[marker]` があるときだけ `place_markers` を呼ぶ。最後に3種類の書き出しをして、点数を標準出力に出す。エラーは `エラー: …` として標準エラーに出し、終了コード1。
 
-### ビューアでの位置合わせ
+### 2. 位置合わせの操作(現在の流れ)
 
 ```mermaid
 sequenceDiagram
-    participant B as Browser
-    participant L as loader.js
-    participant M as main.js
-    participant V as viewer.js
-    participant S as session.js
-    participant A as align.js
-    B->>M: open index.html
-    M->>L: loadScans("data")
-    L-->>M: scans (positions, colors, intensity)
-    M->>V: setScans(scans)
-    M->>S: new AlignSession(names)
-    loop 3 pairs
-        B->>V: tap on a point
-        V->>M: onTap
-        M->>V: pickPoint(scan, x, y)
-        M->>S: pickPoint(scan, point)
-    end
-    S->>A: fitRigidTransform(moving, base)
-    A-->>S: rotation and translation
-    S-->>M: applied, errorMm
-    M->>V: setTransform(name, transform)
+  participant R as Reader
+  participant M as viewer.main
+  participant V as viewer.viewer
+  participant A as viewer.session
+  participant G as viewer.align
+  R->>M: select base and moving scan
+  M->>A: selectBase, selectMoving
+  loop 3 pairs
+    R->>V: tap
+    V->>M: onTap
+    M->>V: pickPoint (nearest vertex)
+    V-->>M: point on screen
+    M->>A: pickPoint
+  end
+  A->>G: fitRigidTransform, meanErrorMm
+  G-->>A: transform and error mm
+  A-->>M: applied
+  M->>V: setTransform and setPickMarkers
 ```
 
-テキストの代替:ブラウザが開く → `loadScans` が manifest とバイナリを読む → `PointViewer` が表示 → `AlignSession` が基準と動かすスキャンの対応点を「基準、動かす」の順に3組受け取る → 3組目で `fitRigidTransform`(Kabsch 法)が回転と移動を求め、ずれ(mm)と変換を返す → `PointViewer.setTransform` で動かす。スキャン名は manifest の並びがそのまま `AlignSession` の名前の並びになる。
+テキストでの説明:読者が基準と動かすスキャンを選び、点を「基準、動かす」の順に3組タップする。`viewer.main` が `viewer.viewer.pickPoint` で最も近い頂点を取り、`AlignSession.pickPoint` に渡す。6点そろうと `fitRigidTransform` で変換を求め、ずれを返し、**ずれの大きさに関係なく確定して**スキャンを動かす。
+
+### 3. ビューアの起動
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant M as viewer.main
+  participant L as viewer.loader
+  participant V as viewer.viewer
+  B->>M: load js/main.js (module)
+  M->>V: new PointViewer
+  M->>L: loadScans data
+  L->>L: fetch manifest.json and check
+  L->>L: fetch each bin and check size
+  L-->>M: scans
+  M->>V: setScans
+  M->>M: build scan rows and AlignSession
+```
+
+テキストでの説明:`main.js` が `PointViewer` を作り(WebGL が使えなければ赤い帯を出して止まる)、`loadScans` で `manifest.json` と各バイナリを読んで検証し、`setScans` で全スキャンを描き、スキャンごとの行と `AlignSession` を作る。読み込みに失敗すると `LoadError` の文を赤い帯に出す。
