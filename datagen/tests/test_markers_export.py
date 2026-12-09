@@ -4,6 +4,7 @@
 印は既定の設定では置かないので、印の配置は合成した箱で確かめる。
 """
 
+import dataclasses
 import json
 import math
 import re
@@ -12,14 +13,14 @@ from pathlib import Path
 import numpy as np
 import open3d as o3d
 import pytest
-from helpers import box_target, pose, two_boxes_target
+from helpers import box_target, grid_residuals, pose, two_boxes_target
 
 from pcgen.cli import generate, main
 from pcgen.config import load_config, parse_config
 from pcgen.export import ExportError, write_excluded, write_ground_truth, write_scans
 from pcgen.markers import PALETTE, MarkerPlacementError, place_markers
 from pcgen.mesh import load_target
-from pcgen.scanner import build_scene, scan, split_by_objects
+from pcgen.scanner import build_scene, scan, split_by_objects, yaw_matrix
 
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config.toml"
 # NFR1:ツリーの点数の範囲(スキャンの名前 → (下限, 上限))。仮の位置・刻みでの試作から決めた値。
@@ -106,7 +107,7 @@ def test_default_config_values_match_the_requirements(config):
     assert config.mesh_path == DEFAULT_CONFIG.parent / "assets" / "holiday" / "tree_with_reindeer.obj"
     assert config.texture_path is None
     assert config.length_m == 2.29 and config.angular_step_deg == 0.15
-    assert config.jitter_deg == pytest.approx(0.075)  # 刻みの半分
+    assert config.jitter_deg == pytest.approx(0.075)
     assert config.anchor == "tree-decorated-snow" and config.exclude == ("reindeer",)
     assert config.marker_radius_m is None
     scanners = {s.name: s for s in config.scanners}
@@ -117,13 +118,20 @@ def test_default_config_values_match_the_requirements(config):
     assert all(s.distance_m == 3.5 and s.height_m == 1.0 for s in scanners.values())
 
 
-def test_ground_truth_rotations_only_turn_around_the_vertical_axis(truth):
-    # FR6: スキャナは傾けない。回転は上下(Y)の軸まわりだけ。
-    for transform in truth[1].values():
-        rotation = np.array(transform["rotation"])
+def test_ground_truth_rotations_are_the_configured_yaw_around_the_vertical_axis(config, truth):
+    # FR1.4、FR6: 正解の回転は、設定の yaw_deg だけ上下(Y)の軸まわりに回したもの。スキャナは傾けない。
+    for spec in config.scanners:
+        rotation = np.array(truth[1][spec.name]["rotation"])
+        assert np.allclose(rotation, yaw_matrix(spec.yaw_deg)), spec.name
         assert np.allclose(rotation[1], [0.0, 1.0, 0.0]) and np.allclose(rotation[:, 1], [0.0, 1.0, 0.0])
-        assert np.allclose(rotation @ rotation.T, np.eye(3))
-        assert np.linalg.det(rotation) == pytest.approx(1.0)
+
+
+def test_generate_jitters_rays_by_the_configured_amount(config):
+    # FR3: generate は設定の揺らし幅でレイを揺らす。ずれは ±刻み/2 に畳んで測るので、刻みを 2° に粗くし、
+    # 揺らし幅 0.6° がそのまま測れるようにする(揺らさないと 0 近く、刻みいっぱいだと 1° 近くになる)。
+    kept, _, _ = generate(dataclasses.replace(config, angular_step_deg=2.0, jitter_deg=0.6))
+    for residual in grid_residuals(kept[0].points, 2.0):
+        assert 0.4 < np.abs(residual).max() <= 0.6 + 1e-4
 
 
 def test_tree_point_counts_are_within_the_agreed_ranges(scans):
@@ -154,8 +162,9 @@ def test_every_point_has_the_scanner_base_color(config, scans, reindeer):
 
 
 def test_ground_truth_scanner_positions_follow_azimuth_distance_and_height(config, truth):
-    # FR2.1: 原点(ツリーの中心)から方角どおり水平3.5 m、高さ1.0 m(1 mm以内)。
+    # FR2.1: 原点(ツリーの中心)から方角どおり水平3.5 m、高さ1.0 m(1 mm以内)。FR11: 変換は Red、Green、Blue の3つ。
     _, transforms = truth
+    assert list(transforms) == ["Red", "Green", "Blue"]
     for spec in config.scanners:
         x, y, z = transforms[spec.name]["translation"]
         assert x == pytest.approx(spec.distance_m * math.cos(math.radians(spec.azimuth_deg)), abs=0.001)
@@ -196,8 +205,8 @@ def test_reindeer_points_land_on_the_reindeer_under_the_ground_truth_transform(r
         assert distance_to(deer, target, points).max() < 0.01, name
 
 
-def test_same_config_gives_identical_bytes(built, tmp_path):
-    # NFR2: 同じ設定で2回作ると、書き出したバイトが一致する。
+def test_same_config_gives_identical_bytes_and_logs_the_counts(built, scans, reindeer, tmp_path, capsys):
+    # NFR2: 同じ設定で2回作ると、書き出したバイトが一致する。ログには、スキャンごとの点数と外した点数が出る。
     site, out = built
     code = main(
         [
@@ -215,23 +224,11 @@ def test_same_config_gives_identical_bytes(built, tmp_path):
         assert names == sorted(p.name for p in second.iterdir())
         for name in names:
             assert (first / name).read_bytes() == (second / name).read_bytes(), name
-
-
-def test_cli_prints_counts_and_dropped_counts(tmp_path, capsys):
-    # 出力のログに、スキャンごとの点数と外した点数が出る。
-    code = main(
-        [
-            "--config",
-            str(DEFAULT_CONFIG),
-            "--out",
-            str(tmp_path / "s"),
-            "--ground-truth",
-            str(tmp_path / "o" / "g.json"),
-        ]
-    )
-    printed = capsys.readouterr().out
-    assert code == 0
-    assert "スキャン Red" in printed and "合計" in printed and "外した点" in printed
+    kept = {n: scans[n]["count"] for n in scans}
+    dropped = {n: reindeer[n]["count"] for n in reindeer}
+    expected = [f"スキャン {n}: {kept[n]:,} 点(外した点: {dropped[n]:,} 点)" for n in kept]
+    expected.append(f"合計: {sum(kept.values()):,} 点(外した点: {sum(dropped.values()):,} 点)")
+    assert capsys.readouterr().out.splitlines()[-len(expected) :] == expected  # 前に Open3D の警告が出ることがある
 
 
 @pytest.mark.parametrize(
@@ -241,7 +238,7 @@ def test_cli_prints_counts_and_dropped_counts(tmp_path, capsys):
 def test_cli_refuses_a_ground_truth_folder_that_is_the_viewer_output_and_writes_nothing(
     tmp_path, capsys, truth_spelling
 ):
-    # NFR3、R-05: 正解ファイルのフォルダが --out と同じかその中だと、トナカイの点が公開する場所に入る。何も書かずに止める。
+    # NFR3: 正解ファイルのフォルダが --out と同じかその中だと、トナカイの点が公開する場所に入る。何も書かずに止める。
     out = tmp_path / "site"
     if truth_spelling == "default":
         # --ground-truth を省くと、設定ファイルと同じフォルダの out/。--out をそこにすると同じになる。
@@ -365,14 +362,14 @@ def cube_scans(count, step=5.0):
 
 
 def test_no_common_visible_surface_raises_with_the_junction_name():
-    # R-11: 立方体の反対側にいる2台には、共通に見える面がない。
+    # 立方体の反対側にいる2台には、共通に見える面がない。
     scene, scans = cube_scans(2)
     with pytest.raises(MarkerPlacementError, match="A-B"):
         place_markers(scene, scans, 1.0, 0.03, np.random.default_rng(0))
 
 
 def test_too_many_scans_for_the_palette_raises_with_the_junction_name():
-    # R-11: 色は12色=接合部4つまで。スキャン6つでは E-F で足りなくなる。
+    # 色は12色=接合部4つまで。スキャン6つでは E-F で足りなくなる。
     scene, scans = cube_scans(6)
     assert len(PALETTE) == 12
     with pytest.raises(MarkerPlacementError, match="E-F") as error:
@@ -397,6 +394,27 @@ def cube_dir(tmp_path):
     cube = o3d.geometry.TriangleMesh.create_box(1.0, 1.0, 1.0)
     o3d.io.write_triangle_mesh(str(tmp_path / "cube.obj"), cube)
     return tmp_path
+
+
+def box_obj(name, size, offset, first_vertex):
+    """直方体を o の行つきの OBJ の文字列にする(頂点の番号は first_vertex から)。"""
+    box = o3d.geometry.TriangleMesh.create_box(*size).translate(offset)
+    lines = [f"o {name}"] + [f"v {x} {y} {z}" for x, y, z in np.asarray(box.vertices)]
+    lines += [f"f {a + first_vertex} {b + first_vertex} {c + first_vertex}" for a, b, c in np.asarray(box.triangles)]
+    return "\n".join(lines) + "\n"
+
+
+def test_generate_stops_when_excluding_leaves_no_points(tmp_path):
+    # FR4: スキャナから見えるのが手前の壁(外す物)だけなら、残る点がないので止まる。
+    # 奥の小さな箱は、高い壁の真後ろに隠れている。いちばん長い辺は4なので、倍率は1。
+    obj = box_obj("back", (0.5, 0.5, 0.5), (-0.25, 0.0, -1.0), 1) + box_obj(
+        "wall", (4.0, 2.0, 0.1), (-2.0, 0.0, 0.0), 9
+    )
+    (tmp_path / "walled.obj").write_text(obj, encoding="utf-8")
+    data = {**CUBE_CONFIG, "object": {"mesh": "walled.obj", "length_m": 4.0, "exclude": ["wall"]}}
+    data["scanner"] = CUBE_CONFIG["scanner"][1:]  # 方角45°と90°(壁の前)
+    with pytest.raises(RuntimeError, match="スキャン B: 外す物を除くと、点が1つも残りません"):
+        generate(parse_config(data, tmp_path))
 
 
 def test_markers_are_placed_only_when_the_config_has_a_marker_section(cube_dir):

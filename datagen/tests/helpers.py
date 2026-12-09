@@ -60,3 +60,17 @@ def two_boxes_target() -> Target:
 
 def pose(position, yaw_deg=0.0, name="A") -> ScannerPose:
     return ScannerPose(name=name, position=np.array(position, dtype=float), yaw_deg=yaw_deg)
+
+
+def grid_residuals(points, step):
+    """点の方向が、格子の角度(度)からどれだけずれているか。(方位角のずれ, 仰角のずれ)を度で返す。
+
+    格子は、方位角が step の倍数、仰角が -90 + (k + 0.5) * step。ずれは ±step/2 に畳む。
+    点はスキャナ座標で渡す(距離のノイズは方向を変えないので、ノイズありの点でもよい)。
+    """
+    direction = points / np.linalg.norm(points, axis=1, keepdims=True)
+    azimuth = np.degrees(np.arctan2(direction[:, 2], direction[:, 0])) % 360.0
+    elevation = np.degrees(np.arcsin(direction[:, 1]))
+    azimuth_residual = (azimuth + step / 2) % step - step / 2
+    elevation_residual = (elevation + 90.0) % step - step / 2
+    return azimuth_residual, elevation_residual
