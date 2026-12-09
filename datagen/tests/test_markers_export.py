@@ -8,6 +8,7 @@ import dataclasses
 import json
 import math
 import re
+import tomllib
 from pathlib import Path
 
 import numpy as np
@@ -119,6 +120,13 @@ def test_default_config_values_match_the_requirements(config):
     assert [scanners[n].yaw_deg for n in scanners] == [25, 140, 290]
     assert [scanners[n].azimuth_deg for n in scanners] == [90, 135, 225]
     assert all(s.distance_m == 3.5 and s.height_m == 1.0 for s in scanners.values())
+
+
+def test_default_config_file_writes_marker_min_points_at_the_top_level():
+    # 見出し [scan] の後ろに書くと scan.marker_min_points になり、読まれずに既定値が使われる。
+    data = tomllib.loads(DEFAULT_CONFIG.read_text(encoding="utf-8"))
+    assert "marker_min_points" in data
+    assert "marker_min_points" not in data["scan"]
 
 
 def test_ground_truth_rotations_are_the_configured_yaw_around_the_vertical_axis(config, truth):
