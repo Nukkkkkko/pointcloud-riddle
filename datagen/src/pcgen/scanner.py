@@ -16,7 +16,7 @@ from dataclasses import dataclass
 import numpy as np
 import open3d as o3d
 
-from .mesh import Target
+from .mesh import Target, texture_colors
 
 # 反射強度 = REFLECTANCE * cosθ * (REFERENCE_DISTANCE_M / 距離)^2 を 0〜1 に切り詰める。
 REFLECTANCE = 0.8
@@ -132,10 +132,7 @@ def _texture_colors(target: Target, primitive_ids: np.ndarray, barycentric: np.n
     triangle_uvs = np.asarray(target.mesh.triangle_uvs).reshape(-1, 3, 2)[primitive_ids]
     u, v = barycentric[:, 0:1], barycentric[:, 1:2]
     uv = (1.0 - u - v) * triangle_uvs[:, 0] + u * triangle_uvs[:, 1] + v * triangle_uvs[:, 2]
-    height, width = target.texture.shape[:2]
-    cols = np.clip(np.floor(uv[:, 0] * width).astype(int), 0, width - 1)
-    rows = np.clip(np.floor((1.0 - uv[:, 1]) * height).astype(int), 0, height - 1)
-    return target.texture[rows, cols]
+    return texture_colors(target.texture, uv)
 
 
 def _intensity(cos_incidence: np.ndarray, distance: np.ndarray) -> np.ndarray:

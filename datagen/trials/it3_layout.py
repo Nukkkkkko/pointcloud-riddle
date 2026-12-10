@@ -54,7 +54,7 @@ def main() -> None:
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     config = load_config(m.CONFIG)
-    kept, _, _, _ = generate(config)
+    kept, _, _, _, _ = generate(config)
     stage = config.stages[0]
     names = {"T": stage.base, "S": stage.moving, "A": stage.reveal[0]}
     scans = {k: next(s for s in kept if s.name == n) for k, n in names.items()}

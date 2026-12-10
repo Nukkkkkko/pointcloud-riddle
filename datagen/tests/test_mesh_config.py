@@ -374,11 +374,23 @@ def with_base_colors(data):
     return data
 
 
-@pytest.mark.parametrize("value", [1, 200, 255])
+@pytest.mark.parametrize("value", [204, 250, 255])
 def test_intensity_only_marker_has_an_intensity_and_no_color(tmp_path, value):
-    # FR3: 反射強度だけの印は intensity(1〜255。境の値も含む)を持ち、色は持たない。
+    # FR3、FR3.3: 反射強度だけの印は intensity(最も明るい色になる値 204 以上、255 以下。境の値も含む)を持ち、色は持たない。
     marker = parse_config(with_base_colors(with_item("marker", color=None, intensity=value)), tmp_path).markers[0]
     assert marker.intensity == value and marker.colors == {}
+
+
+def test_intensity_below_bright_intensity_min_is_rejected_for_a_marker_and_for_the_nose(tmp_path):
+    # FR3.3: 反射強度でだけ見える印と鼻の値は、境の値(省くと204)以上。境目:203は止まり、204は通る。
+    marker = with_base_colors(with_item("marker", color=None, intensity=203))
+    with pytest.raises(ConfigError, match=r"marker\[0\]\.intensity.*204"):
+        parse_config(marker, tmp_path)
+    with pytest.raises(ConfigError, match=r"nose\.intensity.*204"):
+        parse_config(with_nose(intensity=203), tmp_path)
+    assert parse_config(with_nose(intensity=204), tmp_path).nose.intensity == 204
+    # 境の値を変えると、それに従う(203 の印が、境の値 180 では通る)。
+    assert parse_config(marker | {"bright_intensity_min": 180}, tmp_path).markers[0].intensity == 203
 
 
 @pytest.mark.parametrize("value", [0, 256, 1.5, "200", True])
@@ -389,13 +401,13 @@ def test_intensity_outside_1_to_255_or_not_an_integer_is_rejected(tmp_path, valu
 
 def test_intensity_and_color_together_are_rejected(tmp_path):
     with pytest.raises(ConfigError, match=r"marker\[0\]\.intensity.*color"):
-        parse_config(with_item("marker", intensity=200), tmp_path)
+        parse_config(with_item("marker", intensity=250), tmp_path)
 
 
 def test_intensity_only_marker_needs_every_scanner_to_have_a_base_color(tmp_path):
     # 中心の点は、そのスキャンのベース色のまま描くので、ベース色のないスキャナがあると決められない。
     with pytest.raises(ConfigError, match=r"marker\[0\]\.intensity.*Green"):
-        parse_config(with_item("marker", color=None, intensity=200), tmp_path)
+        parse_config(with_item("marker", color=None, intensity=250), tmp_path)
 
 
 def test_center_point_may_be_turned_off_and_must_be_a_boolean(tmp_path):
@@ -409,7 +421,7 @@ def test_intensity_only_marker_is_not_subject_to_the_color_rule(tmp_path):
     # 色を持たないので、色の重なりの対象外。普通の印と並べられる。
     data = with_base_colors(modified())
     first = data["marker"][0]
-    data["marker"].append({k: v for k, v in first.items() if k != "color"} | {"name": "second", "intensity": 200})
+    data["marker"].append({k: v for k, v in first.items() if k != "color"} | {"name": "second", "intensity": 250})
     assert [m.name for m in parse_config(data, tmp_path).markers] == ["red", "second"]
 
 
@@ -591,3 +603,87 @@ def test_obj_whose_face_count_differs_from_open3d_is_refused(tmp_path):
     obj = write_obj(tmp_path, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf\t1 2 3\n")
     with pytest.raises(MeshError, match=r"三角形の数\(0\)が、読み込んだ三角形の数\(1\)と合いません"):
         load_target(obj, None, 1.0)
+
+
+# ---- 鼻の設定([nose]) ----
+
+NOSE = {
+    "object": "reindeer",
+    "texture": "colormap.png",
+    "box_min": [-0.15, 0.5, 0.8],
+    "box_max": [-0.03, 0.6, 0.92],
+    "color_min": [170, 0, 0],
+    "color_max": [255, 100, 100],
+    "scans": ["Red", "Green"],
+    "intensity": 255,
+}
+
+
+def with_nose(**fields):
+    """鼻のある設定。鼻の物(reindeer)は、外す物(object.exclude)でもある。"""
+    return modified(**{"object.exclude": ["reindeer"]}) | {"nose": NOSE | fields}
+
+
+def test_nose_is_optional_and_its_items_are_parsed(tmp_path):
+    # FR7、FR7.1: 鼻がなければ None。あれば、物の名前、箱、赤の範囲、残すスキャン、反射強度を持つ。
+    assert parse_config(GOOD, tmp_path).nose is None
+    nose = parse_config(with_nose(), tmp_path).nose
+    assert (nose.object, nose.texture_path) == ("reindeer", tmp_path / "colormap.png")
+    assert (nose.box_min, nose.box_max) == ((-0.15, 0.5, 0.8), (-0.03, 0.6, 0.92))
+    assert (nose.color_min, nose.color_max) == ((170, 0, 0), (255, 100, 100))
+    assert (nose.scans, nose.intensity) == (("Red", "Green"), 255)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("object", ""),
+        ("object", "tree"),  # 外す物(object.exclude)にない物。鼻は、外す物の点から残す
+        ("texture", 3),
+        ("box_min", [0, 0]),
+        ("box_max", [-0.03, 0.4, 0.92]),  # 箱の下の端より小さい
+        ("color_min", [170, 0, 256]),
+        ("color_max", [169, 100, 100]),  # 赤の下の端より小さい
+        ("scans", []),
+        ("intensity", 256),
+    ],
+)
+def test_invalid_nose_item_names_the_field(tmp_path, field, value):
+    with pytest.raises(ConfigError, match=rf"nose\.{field}"):
+        parse_config(with_nose(**{field: value}), tmp_path)
+
+
+def test_nose_must_be_a_table(tmp_path):
+    with pytest.raises(ConfigError, match=r"nose.*テーブル"):
+        parse_config(modified() | {"nose": 3}, tmp_path)
+
+
+@pytest.mark.parametrize("field", list(NOSE))
+def test_missing_nose_item_is_rejected_with_its_name(tmp_path, field):
+    data = with_nose()
+    del data["nose"][field]
+    with pytest.raises(ConfigError, match=rf"nose\.{field}"):
+        parse_config(data, tmp_path)
+
+
+def test_nose_intensity_must_differ_from_the_intensity_of_an_intensity_only_marker(tmp_path):
+    # FR3.3: 鼻と、反射強度でだけ見える印が同じ値だと、ビューアで見分けられない(鼻の値の点を♦と取り違える)。
+    # 2つ目の印の値と同じでも止まる(1つ目だけを調べていない)。
+    data = with_base_colors(with_nose(intensity=250))
+    first = data["marker"][0]
+    data["marker"].append(
+        {k: v for k, v in first.items() if k != "color"} | {"name": "second", "intensity": 250, "visible_in": ["Red"]}
+    )
+    with pytest.raises(ConfigError, match=r"nose\.intensity.*marker\[1\]"):
+        parse_config(data, tmp_path)
+    data["nose"]["intensity"] = 255  # 違う値なら通る
+    assert parse_config(data, tmp_path).nose.intensity == 255
+
+
+@pytest.mark.parametrize("value", [0, 256, 1.5, True])
+def test_bright_intensity_min_must_be_an_integer_from_1_to_255(tmp_path, value):
+    # FR3.3: 反射強度の表示で最も明るくなる値(ビューアの INTENSITY_FULL_SCALE)。省くと204。
+    with pytest.raises(ConfigError, match="bright_intensity_min"):
+        parse_config(modified() | {"bright_intensity_min": value}, tmp_path)
+    assert parse_config(GOOD, tmp_path).bright_intensity_min == 204
+    assert parse_config(modified() | {"bright_intensity_min": 180}, tmp_path).bright_intensity_min == 180
