@@ -121,3 +121,42 @@ test('手前の面の幅の中に、印の色が2つあれば、レイにいち�
   assert.equal(pick([farRed, nearWhite], [redCenter, whiteCenter], 0, band), whiteCenter);
   assert.equal(pick([nearWhite, farRed], [redCenter, whiteCenter], 0, band), whiteCenter);
 });
+
+// 反射強度でだけ見える印(♦)。色はベース色で、match は 'intensity'、反射強度は 250。鼻の点は反射強度 255、色はベース色。
+const DIAMOND_INTENSITY = 250;
+const NOSE_INTENSITY = 255;
+const diamond = { color: BASE, intensity: DIAMOND_INTENSITY, match: 'intensity', position: [0.03, 0, 2.05] };
+const intensityHit = (intensity, distance, distanceToRay = 0) => ({ ...hit(BASE, distance, distanceToRay), intensity });
+const redHit = (distanceToRay) => ({ ...hit(RED, 2.0, distanceToRay), intensity: 77 });
+const pickIn = (colorMode, pointHits, centers) =>
+  choosePick(RAY, pointHits, centers, { pxWorld: PX_WORLD, minWidthM: 0, frontBandM: 0.05, colorMode });
+
+test('反射強度の表示では、反射強度の値が同じ点から、反射強度でだけ見える印の中心の点を選べる(FR13)', () => {
+  assert.equal(pickIn('intensity', [intensityHit(DIAMOND_INTENSITY, 2.0)], [diamond]), diamond);
+  assert.equal(pickIn('intensity', [intensityHit(DIAMOND_INTENSITY - 1, 2.0)], [diamond]), null); // 値が違えば当たらない
+});
+
+test('RGBの表示では、反射強度でだけ見える印の中心の点は選べない。点が同じ値でも、中心の点そのものを押しても選べない(FR13)', () => {
+  const direct = { ...diamond, position: [0.01, 0, 2.0] };
+  assert.equal(pickIn('rgb', [intensityHit(DIAMOND_INTENSITY, 2.0)], [diamond]), null);
+  assert.equal(pickIn('rgb', [], [direct]), null);
+  assert.equal(pickIn('intensity', [], [direct]), direct); // 反射強度の表示なら、中心の点そのものは当たる
+});
+
+test('鼻の点(反射強度 255、ベース色)を押しても、反射強度でだけ見える印の中心の点は選ばれない(FR13、AC2)', () => {
+  for (const mode of ['rgb', 'intensity'])
+    assert.equal(pickIn(mode, [intensityHit(NOSE_INTENSITY, 2.0)], [diamond]), null);
+});
+
+test('普通の印は、どちらの表示でも元の色で選べる。反射強度が違う点でも色が合えば選び、ベース色なら選ばない(いまのまま)', () => {
+  for (const mode of ['rgb', 'intensity']) {
+    assert.equal(pickIn(mode, [redHit(0)], [redCenter, diamond]), redCenter);
+    assert.equal(pickIn(mode, [intensityHit(77, 2.0)], [redCenter, diamond]), null);
+  }
+});
+
+test('反射強度の表示で、反射強度でだけ見える印と普通の印が同じ面にあるときは、レイにいちばん近い点の印を選ぶ', () => {
+  const centers = [redCenter, diamond];
+  assert.equal(pickIn('intensity', [redHit(0.004), intensityHit(DIAMOND_INTENSITY, 2.0, 0.001)], centers), diamond);
+  assert.equal(pickIn('intensity', [redHit(0.001), intensityHit(DIAMOND_INTENSITY, 2.0, 0.004)], centers), redCenter);
+});
