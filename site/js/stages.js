@@ -67,9 +67,7 @@ export class StageFlow {
 
   guide() {
     const next = this.nextPick();
-    return next
-      ? `次に選ぶ点:スキャン ${next.scans.join('と')} の点 ${next.pair}/${next.total}`
-      : this.stage.cleared;
+    return next ? `次に選ぶ点:スキャン ${next.scans.join('と')} の点 ${next.pair}/${next.total}` : this.stage.cleared;
   }
 
   // 点(位置合わせの座標。いまの変換をかけた、置き場所を除くスキャナ座標)を1つ選ぶ。全部済んだあとは何も選ばず { ok: false }(理由はなし)。
