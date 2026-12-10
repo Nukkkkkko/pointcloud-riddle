@@ -29,7 +29,11 @@ aidlc/diagnostics/
 # END AI-DLC:gitignore
 
 # AI-DLC本体(公開リポジトリには入れない。aidlc config で作り直せる)
-.claude/
+# ただし、このプロジェクトで使うスキル test-review は入れる。
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/test-review/
 
 # Pythonのテストや実行でできるキャッシュ
 __pycache__/
