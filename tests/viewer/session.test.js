@@ -54,11 +54,20 @@ test('次に選ぶ点は、基準、動かす、の順に交互に案内され�
   const session = newSession();
   assert.equal(session.expectedPick(), null); // 基準と動かすを決める前
   session.select('A', 'B');
-  assert.deepEqual(session.expectedPick(), { side: 'base', scan: 'A', pair: 1, total: 3 });
+  assert.deepEqual(session.expectedPick(), { side: 'base', scan: 'A', scans: ['A'], pair: 1, total: 3 });
   assert.equal(session.pickPoint('A', [0, 0, 0]).ok, true);
-  assert.deepEqual(session.expectedPick(), { side: 'moving', scan: 'B', pair: 1, total: 3 });
+  assert.deepEqual(session.expectedPick(), { side: 'moving', scan: 'B', scans: ['B'], pair: 1, total: 3 });
   assert.equal(session.pickPoint('B', [1, 0, 0]).ok, true);
-  assert.deepEqual(session.expectedPick(), { side: 'base', scan: 'A', pair: 2, total: 3 });
+  assert.deepEqual(session.expectedPick(), { side: 'base', scan: 'A', scans: ['A'], pair: 2, total: 3 });
+});
+
+test('基準の側が組のとき、案内の scans は組全体。動かす側の scans は動かすスキャンだけ(FR12.1)', () => {
+  const session = newSession();
+  connectWithGroundTruth(session, 'A-B');
+  session.select('B', 'C');
+  assert.deepEqual(session.expectedPick().scans, ['B', 'A']);
+  session.pickPoint('A', [0, 0, 0]);
+  assert.deepEqual(session.expectedPick().scans, ['C']);
 });
 
 test('最後に選んだ点から1つずつ取り消せる(FR3.5)', () => {
@@ -74,7 +83,7 @@ test('最後に選んだ点から1つずつ取り消せる(FR3.5)', () => {
     session.picks.map((p) => p.scan),
     ['A', 'B'],
   );
-  assert.deepEqual(session.expectedPick(), { side: 'base', scan: 'A', pair: 2, total: 3 });
+  assert.deepEqual(session.expectedPick(), { side: 'base', scan: 'A', scans: ['A'], pair: 2, total: 3 });
   assert.equal(session.undo().ok, true);
   assert.equal(session.undo().ok, true);
   assert.equal(session.picks.length, 0);
@@ -136,6 +145,144 @@ test('全部戻すと、つないだスキャンがすべて元の位置と未�
   assert.equal(session.connections.length, 0);
 });
 
+test('基準にしたスキャンがつないだ組の一部なら、基準の側は組全体になる(FR12.1)', () => {
+  const session = newSession();
+  assert.deepEqual(session.baseScans, []); // 決める前
+  connectWithGroundTruth(session, 'A-B');
+  assert.deepEqual(session.baseScans, []); // つないだあとは、決め直すまで空
+  session.select('B', 'C');
+  assert.deepEqual(session.baseScans, ['B', 'A']); // 基準にしたスキャンが先頭
+  session.select('A', 'C'); // つないだ組のどちらからでも、同じ組になる
+  assert.deepEqual([...session.baseScans].sort(), ['A', 'B']);
+  session.select('D', 'C'); // つないでいないスキャンは、1つだけ
+  assert.deepEqual(session.baseScans, ['D']);
+});
+
+test('つなぎ先のつなぎ先まで、基準の側の組に入る。直接つないだスキャンだけではない(FR12.1)', () => {
+  const session = newSession();
+  connectWithGroundTruth(session, 'A-B');
+  connectWithGroundTruth(session, 'B-C');
+  session.select('C', 'D');
+  assert.deepEqual(session.baseScans, ['C', 'B', 'A']);
+});
+
+test('動かすスキャンが基準の側の組に入っていると、決められない(FR12.1)', () => {
+  const session = newSession();
+  connectWithGroundTruth(session, 'A-B');
+  assert.throws(() => session.select('A', 'B'), /組/);
+  assert.throws(() => session.select('B', 'A'), /組/);
+  assert.equal(session.base, null); // 失敗したら、何も決まらない
+});
+
+test('基準の側の重複(1 cm以内)と一直線の確かめは、スキャン名ではなく、基準の側の点の全体で行う(FR12.1、AC9)', () => {
+  const session = newSession();
+  connectWithGroundTruth(session, 'A-B');
+  session.select('B', 'C'); // 基準の側は、つないだAとBの組
+  assert.equal(session.pickPoint('B', [0, 0, 0]).ok, true);
+  assert.equal(session.pickPoint('C', [5, 5, 5]).ok, true);
+
+  const same = session.pickPoint('A', [0.005, 0, 0]); // Bの点と同じ場所を、Aから選ぶ
+  assert.equal(same.ok, false);
+  assert.match(same.reason, /ほぼ同じ場所/);
+  assert.equal(session.picks.length, 2);
+  assert.equal(session.pickPoint('A', [1, 0, 0]).ok, true); // 離れていれば、Aからも選べる
+  assert.equal(session.pickPoint('C', [5, 6, 5]).ok, true);
+
+  const collinear = session.pickPoint('B', [2, 0.01, 0]); // BとAの点をまたいで一直線
+  assert.equal(collinear.ok, false);
+  assert.match(collinear.reason, /一直線/);
+  assert.equal(session.picks.length, 4);
+});
+
+test('動かす側の一直線の確かめは、基準の側の点を混ぜない。動かす側の3点だけで行う', () => {
+  const session = newSession();
+  session.select('A', 'B');
+  // 基準の側の2点 [0,0,0]、[1,0,0] と、動かす側の3点目 [2,0,0] は一直線。混ぜて確かめると断られてしまう。
+  for (const [side, point] of [
+    ['A', [0, 0, 0]],
+    ['B', [0, 0, 1]],
+    ['A', [1, 0, 0]],
+    ['B', [0, 1, 1]],
+    ['A', [0, 1, 0]],
+  ]) {
+    assert.equal(session.pickPoint(side, point).ok, true);
+  }
+  assert.equal(session.pickPoint('B', [2, 0, 0]).ok, true);
+});
+
+test('全部戻すは、先頭の指定した数のつながりを残し、それ以降のスキャンだけを元の位置と未接続に戻す(FR12.3)', () => {
+  const session = newSession();
+  connectWithGroundTruth(session, 'A-B');
+  connectWithGroundTruth(session, 'B-C');
+  const kept = session.getTransform('B');
+  session.select('C', 'D'); // 選びかけの状態を作る
+  session.pickPoint('C', [0, 0, 0]);
+
+  session.resetAll(1); // A-B だけ残す
+  assert.deepEqual(session.getTransform('B'), kept);
+  assert.equal(session.isConnected('B'), true);
+  assert.deepEqual(session.getTransform('C'), identityTransform());
+  assert.equal(session.isConnected('C'), false);
+  assert.equal(session.connections.length, 1);
+  assert.equal(session.picks.length, 0);
+  assert.equal(session.expectedPick(), null);
+  assert.deepEqual(session.baseScans, []);
+
+  assert.equal(connectWithGroundTruth(session, 'B-C').applied, true); // 戻したところから、つなぎ直せる
+});
+
+test('全部戻すで、つながりの数と同じ数を残すと、選びかけの点だけが消える。ステージの途中の、いちばんよくある戻し方(FR12.3)', () => {
+  const session = newSession();
+  connectWithGroundTruth(session, 'A-B');
+  const kept = session.getTransform('B');
+  session.select('B', 'C');
+  assert.equal(session.pickPoint('B', [0, 0, 0]).ok, true);
+
+  session.resetAll(1);
+  assert.equal(session.picks.length, 0);
+  assert.equal(session.expectedPick(), null);
+  assert.deepEqual(session.getTransform('B'), kept);
+  assert.equal(session.connections.length, 1);
+});
+
+// base と moving を、動かす側を base に合わせる平行移動 shift で、3点でつなぐ(正確に合うのでずれは 0)。
+function connectByShift(session, base, moving, shift) {
+  session.select(base, moving);
+  let result;
+  for (const p of [
+    [0, 0, 0],
+    [1, 0, 0],
+    [0, 1, 0],
+  ]) {
+    session.pickPoint(base, p);
+    result = session.pickPoint(
+      moving,
+      p.map((v, i) => v - shift[i]),
+    );
+  }
+  return result;
+}
+
+test('全部戻すは、つないだ順の逆に、動かすスキャンを、そのつながりの前の位置に戻す。2回動いたスキャンは1回目の位置に戻る(FR12.3)', () => {
+  const session = newSession();
+  assert.equal(connectByShift(session, 'A', 'B', [0.5, 0, 0]).applied, true);
+  const afterFirst = session.getTransform('B');
+  assert.equal(connectByShift(session, 'C', 'B', [0, 0, 0.3]).applied, true);
+  assert.notDeepEqual(session.getTransform('B'), afterFirst);
+
+  session.resetAll(1);
+  assert.deepEqual(session.getTransform('B'), afterFirst);
+  session.resetAll(0);
+  assert.deepEqual(session.getTransform('B'), identityTransform());
+});
+
+test('ずれの境の値は、あとから(ステージごとに)差し替えられる', () => {
+  const session = newSession();
+  session.thresholdMm = 1;
+  const result = connectWithGroundTruth(session, 'A-B', [0.01, 0, 0]); // 1 cm ずれた1点(境の値が20 mm なら、つながる)
+  assert.equal(result.rejected, true);
+});
+
 test('ずれが境の値を超えたら、動かさず選んだ組を全部消し、rejected と errorMm を返す(FR11、FR13)', () => {
   const session = newSession();
   const result = connectWithGroundTruth(session, 'A-B', [0.2, 0, 0]);
@@ -146,7 +293,7 @@ test('ずれが境の値を超えたら、動かさず選んだ組を全部消�
   assert.deepEqual(session.getTransform('B'), identityTransform());
   assert.equal(session.isConnected('B'), false);
   assert.equal(session.picks.length, 0);
-  assert.deepEqual(session.expectedPick(), { side: 'base', scan: 'A', pair: 1, total: 3 }); // 1組目から選び直せる
+  assert.deepEqual(session.expectedPick(), { side: 'base', scan: 'A', scans: ['A'], pair: 1, total: 3 }); // 1組目から選び直せる
 
   assert.equal(connectWithGroundTruth(session, 'A-B').applied, true); // 選び直せば、つながる
 });

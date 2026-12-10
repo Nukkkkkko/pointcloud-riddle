@@ -10,12 +10,13 @@ const WHITE = [255, 255, 255];
 const BASE = [90, 150, 235];
 const hit = (color, distance, distanceToRay = 0) => ({ color, distance, distanceToRay });
 // 中心の点。レイからの横のずれ x と奥行き z で置く。
-const center = (color, x, z) => ({ color, position: [x, 0, z] });
+// manifest の色の印と同じ形(intensity は反射強度の表示で描く値。色の印では、当たりに使わない)。
+const center = (color, x, z) => ({ color, intensity: 120, match: 'color', position: [x, 0, z] });
 // 画面上の幅が奥行き1 mで 1 cm。奥行き2 mなら 2 cm。
 const PX_WORLD = 0.01;
 // frontBandM: 面(押した所を覆う点のうちいちばん手前、覆う点がなければレイにいちばん近い点の奥行き)から、印を拾う奥行きの幅。
 const pick = (pointHits, centers, minWidthM = 0, frontBandM = 0) =>
-  choosePick(RAY, pointHits, centers, { pxWorld: PX_WORLD, minWidthM, frontBandM });
+  choosePick(RAY, pointHits, centers, { pxWorld: PX_WORLD, minWidthM, frontBandM, colorMode: 'rgb' });
 
 const redCenter = center(RED, 0.03, 2.05); // 中心の点は、塗った点の平均なので、面より少し奥にも入る
 const whiteCenter = center(WHITE, -0.1, 2.05);
@@ -90,9 +91,9 @@ test('カメラの後ろの中心の点は選ばない。点の色は Uint8Array
 test('レイが斜めでも、レイからの距離で判定する', () => {
   const s = Math.SQRT1_2;
   const ray = { origin: [1, 1, 0], direction: [s, s, 0] };
-  const near = { color: RED, position: [3, 3.01, 0] }; // レイ(y = x)から 0.01 / √2 ≈ 0.007、奥行きは約 2.8 で幅は約 2.8 cm
-  const away = { color: RED, position: [3, 3.1, 0] }; // 0.1 / √2 ≈ 0.071 離れている
-  const opts = { pxWorld: PX_WORLD, minWidthM: 0, frontBandM: 0 };
+  const near = { ...redCenter, position: [3, 3.01, 0] }; // レイ(y = x)から 0.01 / √2 ≈ 0.007、奥行きは約 2.8 で幅は約 2.8 cm
+  const away = { ...redCenter, position: [3, 3.1, 0] }; // 0.1 / √2 ≈ 0.071 離れている
+  const opts = { pxWorld: PX_WORLD, minWidthM: 0, frontBandM: 0, colorMode: 'rgb' };
   assert.equal(choosePick(ray, [], [near], opts), near);
   assert.equal(choosePick(ray, [], [away], opts), null);
 });
@@ -120,4 +121,39 @@ test('手前の面の幅の中に、印の色が2つあれば、レイにいち�
   const farRed = hit(RED, 2.0, 0.008);
   assert.equal(pick([farRed, nearWhite], [redCenter, whiteCenter], 0, band), whiteCenter);
   assert.equal(pick([nearWhite, farRed], [redCenter, whiteCenter], 0, band), whiteCenter);
+});
+
+// 反射強度でだけ見える印(♦)。色はベース色で、match は 'intensity'、反射強度は 250。鼻の点は反射強度 255、色はベース色。
+const DIAMOND_INTENSITY = 250;
+const NOSE_INTENSITY = 255;
+const diamond = { color: BASE, intensity: DIAMOND_INTENSITY, match: 'intensity', position: [0.03, 0, 2.05] };
+const intensityHit = (intensity, distance, distanceToRay = 0) => ({ ...hit(BASE, distance, distanceToRay), intensity });
+const redHit = (distanceToRay) => ({ ...hit(RED, 2.0, distanceToRay), intensity: 77 });
+const pickIn = (colorMode, pointHits, centers) =>
+  choosePick(RAY, pointHits, centers, { pxWorld: PX_WORLD, minWidthM: 0, frontBandM: 0.05, colorMode });
+
+test('反射強度の表示では、反射強度の値が同じ点から、反射強度でだけ見える印の中心の点を選べる。鼻の値の点からは選べない(FR13、AC2)', () => {
+  assert.equal(pickIn('intensity', [intensityHit(DIAMOND_INTENSITY, 2.0)], [diamond]), diamond);
+  assert.equal(pickIn('intensity', [intensityHit(DIAMOND_INTENSITY - 1, 2.0)], [diamond]), null); // 値が違えば当たらない
+  assert.equal(pickIn('intensity', [intensityHit(NOSE_INTENSITY, 2.0)], [diamond]), null); // 鼻の点を押しても、♦は選ばれない
+});
+
+test('RGBの表示では、反射強度でだけ見える印の中心の点は選べない。点が同じ値でも、中心の点そのものを押しても選べない(FR13)', () => {
+  const direct = { ...diamond, position: [0.01, 0, 2.0] };
+  assert.equal(pickIn('rgb', [intensityHit(DIAMOND_INTENSITY, 2.0)], [diamond]), null);
+  assert.equal(pickIn('rgb', [], [direct]), null);
+  assert.equal(pickIn('intensity', [], [direct]), direct); // 反射強度の表示なら、中心の点そのものは当たる
+});
+
+test('普通の印は、どちらの表示でも元の色で選べる。反射強度が違う点でも色が合えば選び、ベース色なら選ばない(いまのまま)', () => {
+  for (const mode of ['rgb', 'intensity']) {
+    assert.equal(pickIn(mode, [redHit(0)], [redCenter, diamond]), redCenter);
+    assert.equal(pickIn(mode, [intensityHit(77, 2.0)], [redCenter, diamond]), null);
+  }
+});
+
+test('反射強度の表示で、反射強度でだけ見える印と普通の印が同じ面にあるときは、レイにいちばん近い点の印を選ぶ', () => {
+  const centers = [redCenter, diamond];
+  assert.equal(pickIn('intensity', [redHit(0.004), intensityHit(DIAMOND_INTENSITY, 2.0, 0.001)], centers), diamond);
+  assert.equal(pickIn('intensity', [redHit(0.001), intensityHit(DIAMOND_INTENSITY, 2.0, 0.004)], centers), redCenter);
 });
