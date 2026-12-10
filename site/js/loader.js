@@ -114,11 +114,13 @@ export async function loadScans(baseUrl, fetchFn = fetch) {
     !Array.isArray(manifest.stages) ||
     manifest.stages.length === 0 ||
     SCALAR_KEYS.concat('grid', 'pick').some((key) => manifest[key] === undefined) ||
-    manifest.scans.some((s) => !Array.isArray(s?.centers));
+    manifest.scans.some((s) => !Array.isArray(s?.centers)) ||
+    manifest.scans.some((s) => s.centers.some((c) => c?.intensity === undefined || c.match === undefined)) ||
+    manifest.stages.some((s) => s?.cleared === undefined);
   if (isOld) {
     throw new LoadError(
       'manifest.json',
-      `古い形式です(stages、${SCALAR_KEYS.join('、')}、grid、pick、scans[].centers が必要です)。データを作り直してください`,
+      `古い形式です(stages[].cleared、${SCALAR_KEYS.join('、')}、grid、pick、scans[].centers[].intensity、match が必要です)。データを作り直してください`,
     );
   }
   manifest.scans.forEach(checkEntry);
