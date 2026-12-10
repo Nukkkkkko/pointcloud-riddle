@@ -1,0 +1,1 @@
+"段2と段3を作る(docs/progress.md のイテレーション3と4を1つの作業にまとめる)。AとSにスートの印を置き、3組選ぶとAがつながる。1組は反射強度でだけ見える。トナカイの鼻を、反射強度で光らせる。Aの影の奥の、Sにだけ写る面に星の印を置く。docs/progress.md の『イテレーション3』と『イテレーション4』のタスクを行う。段階は 要件の分析(requirements-analysis)→ コード生成(code-generation)→ ビルドとテスト(build-and-test)の3つだけにし、目的の確認(intent-capture)は立てない(目的は docs/progress.md の節を使う)。レビューは adversarial、テストの量は standard、コード計画の承認は off。"

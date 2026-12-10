@@ -22,5 +22,13 @@
     "scope": "poc",
     "status": "complete",
     "request": "7a209301"
+  },
+  {
+    "uuid": "01a25ef1-2bd9-7b80-bc09-3c837792d115",
+    "slug": "iteration3-stage2-3",
+    "dirName": "261210-iteration3-stage2-3",
+    "scope": "bugfix",
+    "status": "in-flight",
+    "request": "4bb0d4ff"
   }
 ]
