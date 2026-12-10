@@ -159,7 +159,7 @@ def main() -> None:
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     config = load_config(CONFIG)
-    kept, _, _, centers = generate(config)
+    kept, _, _, _ = generate(config)
     stage = config.stages[0]
     T, S, A = stage.base, stage.moving, stage.reveal[0]
     scans = {s.name: s for s in kept}
@@ -177,7 +177,10 @@ def main() -> None:
     eye_mid = np.array([3.5 * np.cos(a), 1.0, 3.5 * np.sin(a)])
     for i, c in enumerate(SUIT_SPOTS, 1):
         counts = {
-            n: [int(inside(world[n], c, suit_dir, sz, fn).sum()) for fn, sz in ((spade, 0.25), (club, 0.25), (spade, 0.30))]
+            n: [
+                int(inside(world[n], c, suit_dir, sz, fn).sum())
+                for fn, sz in ((spade, 0.25), (club, 0.25), (spade, 0.30))
+            ]
             for n in (A, S)
         }
         t_max = [

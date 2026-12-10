@@ -12,10 +12,10 @@ import sys
 from itertools import combinations, permutations
 from pathlib import Path
 
+import it3_marks as m
 import numpy as np
 from PIL import Image, ImageDraw
 
-import it3_marks as m
 from pcgen.cli import generate
 from pcgen.config import load_config
 
