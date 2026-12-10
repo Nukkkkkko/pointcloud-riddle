@@ -24,7 +24,7 @@ export class StageFlow {
     this.names = [...names];
     this.stages = stages;
     this.index = 0; // いま遊んでいるステージ。stages.length なら、全部済んだあと(ステージ3)
-    this.starts = [0]; // ステージごとの、始めた時点でつないであった数(全部戻すで、ここまで戻す)
+    this.baseNames = ''; // 基準の側のスキャン名(組なら「と」でつなぐ)。ステージを始めるときに決め、全部済んだあとも残す
     this.session = new AlignSession(this.names, stages[0].thresholdMm);
     this.#start();
   }
@@ -53,15 +53,10 @@ export class StageFlow {
     return this.#finished() ? null : this.session.expectedPick();
   }
 
-  // 基準の側のスキャン名(組なら「と」でつなぐ)。全部済んだあとは、最後のステージの基準だけ。
-  #baseNames() {
-    return (this.session.baseScans.length ? this.session.baseScans : [this.stage.base]).join('と');
-  }
-
   // 欄の上の説明(FR7.1)。ステージの設定の hint の {base}、{moving} を、スキャン名に入れ替える。知らない名前はそのまま。
   hint() {
     return this.stage.hint.replace(/\{(base|moving)\}/g, (_, key) =>
-      key === 'base' ? this.#baseNames() : this.stage.moving,
+      key === 'base' ? this.baseNames : this.stage.moving,
     );
   }
 
@@ -85,27 +80,27 @@ export class StageFlow {
     return { ...result, message };
   }
 
-  // いまのステージで、つないだ分があるか(全部戻すで戻すものがあるか)。
+  // 全部戻すで戻すものがあるか。いまのステージで、点を選びかけているか、つないだ分がある(ステージごとに1つつなぐので、前のステージの分は index 個)。
   canReset() {
-    return this.session.connections.length > this.starts[this.#current()];
+    return this.session.picks.length > 0 || this.session.connections.length > this.#current();
   }
 
   // いまのステージの最初に戻る(それまでのステージでつないだ分は残す)。全部済んだあとは、最後のステージの最初に戻る。
   resetAll() {
     this.index = this.#current();
-    this.session.resetAll(this.starts[this.index]);
+    this.session.resetAll(this.index);
     this.#start();
   }
 
   #advance() {
     this.index++;
     if (this.#finished()) return;
-    this.starts[this.index] = this.session.connections.length;
     this.session.thresholdMm = this.stage.thresholdMm;
     this.#start();
   }
 
   #start() {
     this.session.select(this.stage.base, this.stage.moving);
+    this.baseNames = this.session.baseScans.join('と');
   }
 }
