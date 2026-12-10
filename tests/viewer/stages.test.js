@@ -45,7 +45,7 @@ test('最初はTとSだけが表示され、案内は段の hint、次に選ぶ�
   const flow = newFlow();
   assert.deepEqual(flow.visibleScans(), ['Blue', 'Green']);
   assert.equal(flow.hint(), STAGE.hint);
-  assert.deepEqual(flow.nextPick(), { side: 'base', scan: 'Blue', pair: 1, total: 3 });
+  assert.deepEqual(flow.nextPick(), { side: 'base', scan: 'Blue', scans: ['Blue'], pair: 1, total: 3 });
   assert.match(flow.guide(), /次に選ぶ点.*Blue.*1\/3/);
 });
 
@@ -132,6 +132,6 @@ test('全部戻すと、Sは元の位置に戻り、Aが隠れ、段1の最初�
   flow.resetAll();
   assert.deepEqual(flow.session.getTransform('Green'), identityTransform());
   assert.deepEqual(flow.visibleScans(), ['Blue', 'Green']);
-  assert.deepEqual(flow.nextPick(), { side: 'base', scan: 'Blue', pair: 1, total: 3 });
+  assert.deepEqual(flow.nextPick(), { side: 'base', scan: 'Blue', scans: ['Blue'], pair: 1, total: 3 });
   assert.equal(pickThree(flow).applied, true); // もう一度つなげる
 });

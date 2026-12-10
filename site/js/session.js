@@ -22,9 +22,8 @@ export class AlignSession {
     this.names = [...names];
     this.thresholdMm = thresholdMm;
     this.transforms = new Map(this.names.map((n) => [n, identityTransform()]));
-    this.connections = []; // { base, moving, errorMm } つないだ順
+    this.connections = []; // { base, moving, errorMm, prev: つなぐ前の moving の変換 } つないだ順
     this.base = null;
-    this.baseScans = []; // 基準の側のスキャン。base と、base につないだスキャンの全部(base が先頭)
     this.moving = null;
     this.picks = []; // { scan, point } 基準、動かす、基準、動かす、... の順
   }
@@ -38,29 +37,40 @@ export class AlignSession {
     return this.connections.some((c) => c.base === name || c.moving === name);
   }
 
-  // 基準と動かすスキャンを決める。2つが別の名前であることは、呼ぶ側(段の設定)が保つ。
-  // 基準が、すでにつないだスキャンの組の一部なら、基準の側は組全体になる(baseScans)。
+  // 基準の側のスキャン。base と、base につないだスキャンの全部(つなぎ先をたどる。base が先頭)。決まっていなければ空。
+  get baseScans() {
+    return this.base ? this.#groupOf(this.base) : [];
+  }
+
+  // 基準と動かすスキャンを決める。基準が、すでにつないだスキャンの組の一部なら、基準の側は組全体になる(baseScans)。
+  // 動かすスキャンがその組に入っていれば、例外にする。
   select(base, moving) {
     this.#assertKnown(base);
     this.#assertKnown(moving);
+    if (this.#groupOf(base).includes(moving)) throw new Error(`${moving} は基準 ${base} とすでにつながっている組です`);
     this.base = base;
     this.moving = moving;
-    this.baseScans = [base];
-    for (const name of this.baseScans) {
-      for (const c of this.connections) {
-        const other = c.base === name ? c.moving : c.moving === name ? c.base : null;
-        if (other && !this.baseScans.includes(other)) this.baseScans.push(other);
-      }
-    }
   }
 
-  // いま選ぶ点の案内。基準と動かすスキャンが決まっていないときは null。
+  #groupOf(name) {
+    const group = [name];
+    for (const member of group) {
+      for (const c of this.connections) {
+        const other = c.base === member ? c.moving : c.moving === member ? c.base : null;
+        if (other && !group.includes(other)) group.push(other);
+      }
+    }
+    return group;
+  }
+
+  // いま選ぶ点の案内。基準と動かすスキャンが決まっていないときは null。scans は、その側のスキャン(基準の側は組全体)。
   expectedPick() {
     if (!this.base || !this.moving || this.picks.length >= PAIRS_REQUIRED * 2) return null;
     const side = this.picks.length % 2 === 0 ? 'base' : 'moving';
     return {
       side,
       scan: side === 'base' ? this.base : this.moving,
+      scans: side === 'base' ? this.baseScans : [this.moving],
       pair: Math.floor(this.picks.length / 2) + 1,
       total: PAIRS_REQUIRED,
     };
@@ -89,13 +99,12 @@ export class AlignSession {
     return { ok: true };
   }
 
-  // 先頭の keep 個のつながりを残して、それ以降につないだスキャンを元の位置に戻し、選びかけの点も消す(省くと全部戻す)。
-  // 基準と動かすスキャンは決め直す(select)必要がある。
+  // 先頭の keep 個のつながりを残して、それ以降のつながりを、つないだ順の逆に取り消し(動かしたスキャンは、つなぐ前の位置に戻る)、
+  // 選びかけの点も消す(省くと全部戻す)。基準と動かすスキャンは決め直す(select)必要がある。
   resetAll(keep = 0) {
-    for (const { moving } of this.connections.splice(keep)) this.transforms.set(moving, identityTransform());
+    for (const { moving, prev } of this.connections.splice(keep).reverse()) this.transforms.set(moving, prev);
     this.picks = [];
     this.base = null;
-    this.baseScans = [];
     this.moving = null;
   }
 
@@ -115,11 +124,11 @@ export class AlignSession {
       return { ok: true, applied: false, rejected: true, errorMm };
     }
     const { base, moving } = this;
-    this.transforms.set(moving, composeTransforms(fit, this.transforms.get(moving)));
-    this.connections.push({ base, moving, errorMm });
+    const prev = this.transforms.get(moving);
+    this.transforms.set(moving, composeTransforms(fit, prev));
+    this.connections.push({ base, moving, errorMm, prev });
     this.picks = [];
     this.base = null;
-    this.baseScans = [];
     this.moving = null;
     return { ok: true, applied: true, base, moving, errorMm };
   }

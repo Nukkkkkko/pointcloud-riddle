@@ -212,7 +212,8 @@ test('動かす側の一直線の確かめは、基準の側の点を混ぜな�
 
 test('全部戻すは、先頭の指定した数のつながりを残し、それ以降のスキャンだけを元の位置と未接続に戻す(FR12.3)', () => {
   const session = newSession();
-  connectChain(session);
+  connectWithGroundTruth(session, 'A-B');
+  connectWithGroundTruth(session, 'B-C');
   const kept = session.getTransform('B');
   session.select('C', 'D'); // 選びかけの状態を作る
   session.pickPoint('C', [0, 0, 0]);
@@ -220,10 +221,8 @@ test('全部戻すは、先頭の指定した数のつながりを残し、そ�
   session.resetAll(1); // A-B だけ残す
   assert.deepEqual(session.getTransform('B'), kept);
   assert.equal(session.isConnected('B'), true);
-  for (const name of ['C', 'D']) {
-    assert.deepEqual(session.getTransform(name), identityTransform());
-    assert.equal(session.isConnected(name), false);
-  }
+  assert.deepEqual(session.getTransform('C'), identityTransform());
+  assert.equal(session.isConnected('C'), false);
   assert.equal(session.connections.length, 1);
   assert.equal(session.picks.length, 0);
   assert.equal(session.expectedPick(), null);
