@@ -11,6 +11,8 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from .markers import SHAPES
+
 MIN_SCANNERS = 2
 # スキャンの名前は、ファイル名(scan_<名前>.bin)とビューアの表示に使う。
 SCANNER_NAME_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,16}")
@@ -36,18 +38,23 @@ class ScannerSpec:
 
 @dataclass(frozen=True)
 class MarkerSpec:
-    """印1つの設定。決めた方向から、円の形に型抜きして塗る。"""
+    """印1つの設定。決めた方向から、形に型抜きして塗る。"""
 
     name: str
     shape: str
     center: tuple[float, float, float]  # 共通座標
-    radius_m: float
+    size_m: float  # 形の枠の差し渡し(丸は直径)
     # 型抜きの方角。スキャナの azimuth_deg と同じ測り方で、この方角から原点の縦軸へ向かう水平の向きに型抜きする。
     direction_deg: float
     depth_m: float  # 中心から前後にこの範囲の点だけ塗る
-    color: tuple[int, int, int]
+    # スキャン名 → 塗る色。反射強度だけの印は空。
+    colors: dict[str, tuple[int, int, int]]
     dummy: bool
     visible_in: tuple[str, ...]  # 写るはずのスキャン(期待値。塗る相手は絞らない)
+    # 反射強度だけの印のときの、塗る点の反射強度(1〜255)。普通の印は None。
+    intensity: int | None = None
+    # 中心の点を出すか。
+    center_point: bool = True
 
 
 @dataclass(frozen=True)
@@ -177,8 +184,8 @@ def _parse_marker(index: int, table: dict, known: set[str]) -> MarkerSpec:
     if not isinstance(name, str) or not name:
         raise ConfigError(f"{where}.name: 空でない文字列である必要があります(値: {name!r})")
     shape = _required(table, "shape", where)
-    if shape != "circle":
-        raise ConfigError(f'{where}.shape: いまは "circle" だけです(値: {shape!r})')
+    if shape not in SHAPES:
+        raise ConfigError(f"{where}.shape: {sorted(SHAPES)} のどれかである必要があります(値: {shape!r})")
     center = _required(table, "center", where)
     if (
         not isinstance(center, list)
@@ -189,23 +196,54 @@ def _parse_marker(index: int, table: dict, known: set[str]) -> MarkerSpec:
     dummy = table.get("dummy", False)
     if not isinstance(dummy, bool):
         raise ConfigError(f"{where}.dummy: true か false である必要があります(値: {dummy!r})")
-    _required(table, "color", where)
+    center_point = table.get("center_point", True)
+    if not isinstance(center_point, bool):
+        raise ConfigError(f"{where}.center_point: true か false である必要があります(値: {center_point!r})")
     visible_in = _scanner_names(table, "visible_in", where, known)
     if not visible_in:
         raise ConfigError(f"{where}.visible_in: 写るスキャンが1つ以上要ります")
     if len(set(visible_in)) != len(visible_in):
         raise ConfigError(f"{where}.visible_in: 同じスキャンが2回あります(値: {list(visible_in)})")
+    intensity = _parse_intensity(table, where)
     return MarkerSpec(
         name=name,
         shape=shape,
         center=(float(center[0]), float(center[1]), float(center[2])),
-        radius_m=_positive(table, "radius_m", where),
+        size_m=2 * _positive(table, "radius_m", where) if shape == "circle" else _positive(table, "size_m", where),
         direction_deg=_number(table, "direction_deg", where),
         depth_m=_positive(table, "depth_m", where),
-        color=_parse_color(table, where),
+        colors={} if intensity else _parse_marker_colors(table, where, known, visible_in),
         dummy=dummy,
         visible_in=visible_in,
+        intensity=intensity,
+        center_point=center_point,
     )
+
+
+def _parse_intensity(table: dict, where: str) -> int | None:
+    """反射強度だけの印の反射強度。普通の印(intensity がない)は None。"""
+    if "intensity" not in table:
+        return None
+    value = table["intensity"]
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 255:
+        raise ConfigError(f"{where}.intensity: 1〜255の整数である必要があります(値: {value!r})")
+    if "color" in table:
+        raise ConfigError(f"{where}.intensity: 反射強度だけの印には color を書けません")
+    return value
+
+
+def _parse_marker_colors(table: dict, where: str, known: set[str], visible_in: tuple[str, ...]):
+    """color(配列なら、設定のすべてのスキャンで同じ色。表なら、スキャン名ごとの色)を、スキャン名 → 色にする。"""
+    value = _required(table, "color", where)
+    if not isinstance(value, dict):
+        return dict.fromkeys(sorted(known), _parse_color(table, where))
+    unknown = sorted(set(value) - known)
+    if unknown:
+        raise ConfigError(f"{where}.color: 設定にないスキャン名です(値: {unknown}。あるのは {sorted(known)})")
+    missing = [name for name in visible_in if name not in value]
+    if missing:
+        raise ConfigError(f"{where}.color: visible_in のスキャン {missing} の色がありません")
+    return {name: _parse_color(value, f"{where}.color", name) for name in value}
 
 
 def _parse_stage(index: int, table: dict, known: set[str]) -> StageSpec:
@@ -307,11 +345,18 @@ def parse_config(data: dict, base_dir: Path) -> Config:
         if name in marker_names[:i]:
             raise ConfigError(f"marker[{i}].name: marker[{marker_names.index(name)}] と重なっています(値: {name!r})")
     # 印の色は、色だけで印を見分けるので、ほかの印とも、スキャナのベース色とも違う色にする。
+    # 1つの印が複数のスキャンで同じ色なのはよい(ステージ1の丸)。反射強度だけの印は色がないので、対象外。
     used = {s.color: f"scanner[{i}]" for i, s in enumerate(parsed_scanners) if s.color is not None}
     for i, m in enumerate(parsed_markers):
-        if m.color in used:
-            raise ConfigError(f"marker[{i}].color: {used[m.color]} と同じ色です(値: {list(m.color)})")
-        used[m.color] = f"marker[{i}]"
+        mine = set(m.colors.values())
+        for color in sorted(mine & used.keys()):
+            raise ConfigError(f"marker[{i}].color: {used[color]} と同じ色です(値: {list(color)})")
+        used |= dict.fromkeys(mine, f"marker[{i}]")
+        if m.intensity is not None:
+            # 中心の点は、そのスキャンのベース色のまま描くので、ベース色のないスキャナがあると決められない。
+            for spec in parsed_scanners:
+                if spec.color is None:
+                    raise ConfigError(f"marker[{i}].intensity: スキャナ {spec.name} にベース色がありません")
     grid_size = _positive(viewer, "grid_size_m", "viewer", default=6.0)
     grid_step = _positive(viewer, "grid_step_m", "viewer", default=0.5)
     if grid_step > grid_size:

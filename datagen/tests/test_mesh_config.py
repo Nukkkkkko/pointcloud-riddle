@@ -335,7 +335,9 @@ def test_every_shape_is_accepted_and_only_the_circle_is_sized_by_radius(tmp_path
 @pytest.mark.parametrize(("size", "message"), [(None, "必須"), (0, "0より大きい"), (-0.1, "0より大きい")])
 def test_shape_other_than_the_circle_needs_a_positive_size_m(tmp_path, size, message):
     with pytest.raises(ConfigError, match=rf"marker\[0\]\.size_m.*{message}"):
-        parse_config(with_item("marker", shape="heart", radius_m=None, size_m=size), tmp_path)
+        parse_config(
+            with_item("marker", shape="heart", radius_m=None, **({} if size is None else {"size_m": size})), tmp_path
+        )
 
 
 def test_single_color_is_used_in_every_scan_and_a_table_gives_each_scan_its_own_color(tmp_path):
