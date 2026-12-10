@@ -26,8 +26,9 @@ class PairingError(RuntimeError):
     """間違えた組み方のずれが小さすぎる(つながってしまう)ときのエラー。ステージと組み方を含む。"""
 
 
-def _min_angle_deg(points: np.ndarray) -> float:
-    """3点がつくる三角形の、最小の角(度)。"""
+def min_triangle_angle_deg(points) -> float:
+    """3点がつくる三角形の、最小の角(度)。ビューアの minTriangleAngleDeg と同じ計算。"""
+    points = np.asarray(points, dtype=float)
     angles = []
     for i in range(3):
         v, w = np.delete(points, i, axis=0) - points[i]
@@ -35,8 +36,9 @@ def _min_angle_deg(points: np.ndarray) -> float:
     return min(angles)
 
 
-def _error_mm(moving: np.ndarray, base: np.ndarray) -> float:
-    """動かす3点を基準の3点に最小二乗(Kabsch法)で重ねたあとの、対応点どうしの距離の平均(mm)。"""
+def mean_error_mm(moving, base) -> float:
+    """動かす3点を基準の3点に最小二乗(Kabsch法)で重ねたあとの、対応点どうしの距離の平均(mm)。ビューアの meanErrorMm と同じ計算。"""
+    moving, base = np.asarray(moving, dtype=float), np.asarray(base, dtype=float)
     p, q = moving - moving.mean(axis=0), base - base.mean(axis=0)
     u, _, vt = np.linalg.svd(p.T @ q)
     sign = np.sign(np.linalg.det(vt.T @ u.T))
@@ -52,15 +54,15 @@ def worst_pairing(base: dict[str, np.ndarray], moving: dict[str, np.ndarray]):
     worst = None
     for base_names in combinations(base, 3):
         base_points = np.array([base[n] for n in base_names])
-        if _min_angle_deg(base_points) < MIN_TRIANGLE_ANGLE_DEG:
+        if min_triangle_angle_deg(base_points) < MIN_TRIANGLE_ANGLE_DEG:
             continue
         for moving_names in permutations(moving, 3):
             if moving_names == base_names:
                 continue
             moving_points = np.array([moving[n] for n in moving_names])
-            if _min_angle_deg(moving_points) < MIN_TRIANGLE_ANGLE_DEG:
+            if min_triangle_angle_deg(moving_points) < MIN_TRIANGLE_ANGLE_DEG:
                 continue
-            error = _error_mm(moving_points, base_points)
+            error = mean_error_mm(moving_points, base_points)
             if worst is None or error < worst[0]:
                 worst = (error, base_names, moving_names)
     return worst
@@ -71,9 +73,13 @@ def pairing_sides(config: Config, centers: Centers) -> list[tuple[dict, dict]]:
     sides = []
     for i, stage in enumerate(config.stages):
         group = {stage.base}
-        for earlier in reversed(config.stages[:i]):  # ステージ1から順につないだスキャンの組(つなぎ先をさかのぼる)
-            if {earlier.base, earlier.moving} & group:
-                group |= {earlier.base, earlier.moving}
+        grown = True
+        while grown:  # それまでのステージでつないだスキャンを、つながりが尽きるまで足す(つないだ順によらない)
+            before = len(group)
+            for earlier in config.stages[:i]:
+                if earlier.base in group or earlier.moving in group:
+                    group |= {earlier.base, earlier.moving}
+            grown = len(group) > before
         sides.append(
             tuple(
                 {m.name: np.array(m.center) for m in config.markers if centers[m.name].keys() & scans}

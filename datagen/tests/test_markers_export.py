@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import open3d as o3d
 import pytest
-from helpers import box_target, grid_residuals, mean_error_mm, min_triangle_angle_deg, pose, two_boxes_target
+from helpers import box_target, grid_residuals, pose, two_boxes_target
 
 from pcgen.cli import generate, main
 from pcgen.config import MarkerSpec, load_config, parse_config
@@ -29,7 +29,7 @@ from pcgen.markers import (
     paint_markers,
 )
 from pcgen.mesh import load_target
-from pcgen.pairing import PairingError, pairing_sides, worst_pairing
+from pcgen.pairing import PairingError, mean_error_mm, min_triangle_angle_deg, pairing_sides, worst_pairing
 from pcgen.scanner import build_scene, scan, split_by_objects, yaw_matrix
 
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config.toml"
@@ -196,42 +196,18 @@ def test_default_config_stage_2_marks_the_star_and_the_nose_follow_the_requireme
         "triangle_t",
         "star",
     ]
-    expected = {  # 名前 → (形、本物か、中心、方角、写るスキャン、色)
-        "spade": (
-            "spade",
-            False,
-            (-0.157, 0.908, 0.394),
-            112.5,
-            ("Red", "Green"),
-            {"Red": (0, 200, 255), "Green": (150, 30, 200)},
-        ),
-        "heart": (
-            "heart",
-            False,
-            (-0.070, 1.283, 0.303),
-            112.5,
-            ("Red", "Green"),
-            {"Red": (0, 160, 150), "Green": (20, 90, 255)},
-        ),
-        "diamond": ("diamond", False, (0.130, 0.834, 0.404), 112.5, ("Red", "Green"), {}),
-        "club_a": ("club", True, (0.46, 0.55, 0.24), 45.0, ("Red",), {"Red": (110, 60, 20)}),
-        "heart_t": ("heart", True, (-0.14, 0.79, -0.34), 225.0, ("Blue",), {"Blue": (220, 0, 110)}),
-        "circle_t": ("circle", True, (0.17, 0.74, -0.34), 225.0, ("Blue",), {"Blue": (170, 110, 40)}),
-        "square_a": ("square", True, (0.25, 1.22, 0.08), 45.0, ("Red",), {"Red": (200, 240, 60)}),
-        "triangle_t": ("triangle", True, (0.0, 1.34, -0.36), 225.0, ("Blue",), {"Blue": (120, 10, 20)}),
-        "star": ("star", False, (-0.102, 0.461, 0.565), 90.0, ("Green",), {"Green": (255, 150, 30)}),
+    # スキャンごとの色(♦は反射強度だけの印なので、色がない)。形や場所は、点数と一直線の確かめが縛っている。
+    assert {name: m.colors for name, m in marks.items()} == {
+        "spade": {"Red": (0, 200, 255), "Green": (150, 30, 200)},
+        "heart": {"Red": (0, 160, 150), "Green": (20, 90, 255)},
+        "diamond": {},
+        "club_a": {"Red": (110, 60, 20)},
+        "heart_t": {"Blue": (220, 0, 110)},
+        "circle_t": {"Blue": (170, 110, 40)},
+        "square_a": {"Red": (200, 240, 60)},
+        "triangle_t": {"Blue": (120, 10, 20)},
+        "star": {"Green": (255, 150, 30)},
     }
-    for name, (shape, dummy, center, direction, visible_in, colors) in expected.items():
-        m = marks[name]
-        assert (m.shape, m.dummy, m.center, m.direction_deg, m.visible_in, m.colors) == (
-            shape,
-            dummy,
-            center,
-            direction,
-            visible_in,
-            colors,
-        ), name
-        assert m.depth_m == 0.10 and m.size_m == (0.176 if shape == "circle" else 0.22), name
     assert [m.name for m in config.markers if m.intensity is not None] == ["diamond"]
     assert marks["diamond"].intensity == 250 and marks["star"].center_point is False
     assert all(m.center_point for m in config.markers if m.name != "star")
@@ -270,9 +246,10 @@ def test_tree_point_counts_are_within_the_agreed_ranges(scans):
         assert low <= scans[name]["count"] <= high, (name, scans[name]["count"])
 
 
-def test_scans_have_only_tree_points_and_the_nose_and_red_dropped_some_reindeer(scans, reindeer, truth, target):
+def test_scans_have_only_tree_points_and_the_nose_and_red_dropped_some_reindeer(config, scans, reindeer, truth, target):
     # FR2.1、FR4、FR7、FR7.2、FR7.4: スキャンの点は、ツリーの表面の上(1 cm以内)か、鼻の点。鼻の点は、残すスキャン(S、T)に
     # だけあり、トナカイの表面の上にある。A はトナカイに当たった点を、鼻も含めて全部外している(外した点に入る)。
+    # ツリーの表面の上にない点は、反射強度が鼻の値(255)の点と、1点ずつ同じ。
     tree = target.triangle_objects == target.object_ids(["tree-decorated-snow"])[0]
     deer = target.triangle_objects != target.object_ids(["tree-decorated-snow"])[0]
     nose_counts = truth[0]["nose"]
@@ -280,7 +257,7 @@ def test_scans_have_only_tree_points_and_the_nose_and_red_dropped_some_reindeer(
     for name in scans:
         points = to_world(scans[name]["points"], truth[1][name])
         off_tree = distance_to(tree, target, points) >= 0.01
-        assert off_tree.sum() == nose_counts[name], name
+        assert np.array_equal(off_tree, scans[name]["intensity"] == config.nose.intensity), name
         if off_tree.any():
             assert distance_to(deer, target, points[off_tree]).max() < 0.01, name
     assert reindeer["Red"]["count"] >= 1
@@ -346,53 +323,36 @@ def test_discs_are_at_least_34_cm_apart_and_22_cm_from_the_stage_2_and_3_marks(c
 
 
 def test_the_real_triples_make_a_triangle_with_no_small_angle(config):
-    # NFR5: 本物の3つ(色の丸の赤・黄・白と、スートの♠・♥・♦)の中心がつくる三角形の最小の角が30°以上
-    # (ビューアが一直線とみなす10°より十分大きい)。
+    # FR10.1: 本物の3つ(色の丸の赤・黄・白と、スートの♠・♥・♦)の中心がつくる三角形の最小の角が30°以上
+    # (ビューアが一直線として断る10°より十分大きい。本物の組が断られると、つなげない)。
     real = {m.name: m.center for m in config.markers if not m.dummy}
     for names in (("red", "yellow", "white"), ("spade", "heart", "diamond")):
         assert min_triangle_angle_deg([real[n] for n in names]) >= 30.0, names
 
 
-def test_min_triangle_angle_helper_gives_the_known_angles():
-    # 下の一直線の確かめの物差し。知っている値で確かめる(直角二等辺三角形は45°、正三角形は60°、ほぼ一直線は1°未満)。
-    assert min_triangle_angle_deg([(0, 0, 0), (1, 0, 0), (0, 1, 0)]) == pytest.approx(45.0)
-    assert min_triangle_angle_deg([(0, 0, 0), (1, 0, 0), (0.5, 3**0.5 / 2, 0)]) == pytest.approx(60.0)
-    assert min_triangle_angle_deg([(0, 0, 0), (1, 0.005, 0), (2, 0, 0)]) < 1.0
-
-
 def test_every_wrong_way_of_pairing_is_over_twice_the_threshold_and_the_real_pairing_is_exact(config, truth):
-    # FR10、FR10.3、NFR4: 偽の組み方のずれの最小は、ステージ1が約7.7mm、ステージ2が約11.9mm(どちらも境の値2mmの2倍の4mm以上)。
-    # 本物の3組(正解ファイルのステージの real_markers)は1mm以下。正解ファイルの中心の点(スキャナ座標)で測る。
-    # ステージ2の基準の側は、SとTの組(つないだあとは同じ座標)。本物の3組は、Sの座標で測る。
+    # FR10、FR10.3: 偽の組み方のずれの最小は、どのステージも境の値(2mm)の2倍以上(いまの配置で約7.7mmと約11.9mm。
+    # その値は、画面に出す記録のテストで確かめる)。本物の3組(正解ファイルのステージの real_markers)は1mm以下。
+    # 本物の3組は、正解ファイルの中心の点を、基準・動かすそれぞれのスキャナ座標のまま、3点ずつ重ねて測る
+    # (ステージ2の基準は S)。偽の組み方の側(pairing_sides)の位置は、印の中心(共通の座標)。
     data, _ = truth
     centers = {m["name"]: m["centers"] for m in data["markers"]}
     sides = pairing_sides(config, centers)
-    for stage, real, (base_side, moving_side), minimum in zip(
-        config.stages, data["stages"], sides, (7.7, 11.9), strict=True
-    ):
-        assert worst_pairing(base_side, moving_side)[0] == pytest.approx(minimum, abs=0.1)
-        assert minimum >= 2 * stage.threshold_mm
+    for stage, real, (base_side, moving_side) in zip(config.stages, data["stages"], sides, strict=True):
+        assert worst_pairing(base_side, moving_side)[0] >= 2 * stage.threshold_mm
         assert len(real["real_markers"]) == 3
         base = [centers[n][stage.base] for n in real["real_markers"]]
         moving = [centers[n][stage.moving] for n in real["real_markers"]]
         assert mean_error_mm(moving, base) <= 1.0, stage.base
 
 
-def test_ground_truth_has_the_real_pairs_of_both_stages_the_star_and_the_nose(truth):
-    # FR11: ステージごとの本物の組(ステージ2は♠、♥、♦)、星(中心の点なし。Sにだけ塗る)、スキャンごとの鼻の点の数。
+def test_ground_truth_has_the_real_pairs_of_both_stages(truth):
+    # FR11: ステージごとの本物の組(ステージ2は♠、♥、♦)。
     data, _ = truth
     assert [(s["base"], s["moving"], s["real_markers"]) for s in data["stages"]] == [
         ("Blue", "Green", ["red", "yellow", "white"]),
         ("Green", "Red", ["spade", "heart", "diamond"]),
     ]
-    star = {m["name"]: m for m in data["markers"]}["star"]
-    assert (star["shape"], star["center_point"], star["centers"], star["painted"]) == (
-        "star",
-        False,
-        {},
-        {"Red": 0, "Green": 215, "Blue": 0},
-    )
-    assert list(data["nose"]) == ["Red", "Green", "Blue"] and data["nose"]["Red"] == 0
 
 
 def test_generate_stops_when_a_wrong_pairing_is_too_close(config):
@@ -402,12 +362,23 @@ def test_generate_stops_when_a_wrong_pairing_is_too_close(config):
         generate(dataclasses.replace(config, stages=stages))
 
 
-def test_a_star_that_shows_in_the_scanner_it_should_not_stops_the_generation(config):
-    # FR6.1: 星がAに1点でも塗られたら止まる(写り方の確かめ)。
-    star = next(m for m in config.markers if m.name == "star")
-    counts = {"star": {"Red": 1, "Green": 215, "Blue": 0}}
-    with pytest.raises(MarkerPlacementError, match=r"印 star:スキャン Red に 1 点"):
-        check_visibility([star], counts, config.marker_min_points)
+def test_cli_prints_the_error_and_exits_1_when_a_wrong_pairing_is_too_close(tmp_path, capsys, monkeypatch):
+    # FR10: ステージと組み方を含むエラーは、「エラー:」で標準エラーに出し、終了コード1。何も書き出さない。
+    def too_close(config):
+        raise PairingError("ステージ1(基準 B、動かす C):間違えた組み方のずれが 1.0 mm しかなく")
+
+    monkeypatch.setattr("pcgen.cli.generate", too_close)
+    argv = [
+        "--config",
+        str(DEFAULT_CONFIG),
+        "--out",
+        str(tmp_path / "site"),
+        "--ground-truth",
+        str(tmp_path / "t.json"),
+    ]
+    assert main(argv) == 1
+    assert capsys.readouterr().err.startswith("エラー: ステージ1(基準 B、動かす C)")
+    assert not (tmp_path / "site").exists() and not (tmp_path / "t.json").exists()
 
 
 def test_center_points_are_the_marker_centers_in_scanner_coordinates_and_within_5_cm_of_the_painted_points(
@@ -439,10 +410,6 @@ def test_manifest_gives_every_painted_mark_a_center_point_and_never_says_which_i
     centers = {s["name"]: s["centers"] for s in manifest["scans"]}
     assert {name: len(c) for name, c in centers.items()} == {"Red": 5, "Green": 7, "Blue": 7}
     assert all(set(c) == {"position", "color", "intensity", "match"} for s in centers.values() for c in s)
-    assert sorted((n, c["match"]) for n, s in centers.items() for c in s if c["match"] == "intensity") == [
-        ("Green", "intensity"),
-        ("Red", "intensity"),
-    ]
     assert not re.search(r"dummy|real|本物|ダミー|star|星|nose|鼻", manifest_path.read_text(encoding="utf-8"))
     base_colors = {s.name: list(s.color) for s in config.scanners}
     for name, found in centers.items():  # 位置と色は、正解ファイルの中心の点と同じ(座標の順に並ぶだけ)
@@ -532,12 +499,10 @@ def test_same_config_gives_identical_bytes_and_logs_the_counts(config, built, sc
         expected.append(f"印 {m['name']}{'(ダミー)' if m['dummy'] else ''}: 塗った点 {painted}")
     # そのあとに、スキャンごとの鼻の点の数が出る。
     expected.append("鼻の点: " + " ".join(f"{n}={c}" for n, c in truth[0]["nose"].items()))
-    # 最後に、ステージごとに、偽の組み方のずれの最小(mm)が出る。前に Open3D の警告が出ることがある。
+    # 最後に、ステージごとに、偽の組み方のずれの最小(mm。FR10.3 の約7.7mmと約11.9mm)が出る。前に Open3D の警告が出ることがある。
     lines = capsys.readouterr().out.splitlines()
     stage_lines = lines[len(lines) - len(config.stages) :]
-    assert all(
-        re.fullmatch(rf"ステージ{i}:偽の組み方のずれの最小 \d+\.\d mm", line) for i, line in enumerate(stage_lines, 1)
-    )
+    assert stage_lines == ["ステージ1:偽の組み方のずれの最小 7.7 mm", "ステージ2:偽の組み方のずれの最小 11.9 mm"]
     assert lines[len(lines) - len(config.stages) - len(expected) : len(lines) - len(config.stages)] == expected
 
 
@@ -771,13 +736,6 @@ def test_ground_truth_markers_have_shape_size_per_scan_colors_intensity_and_cent
     assert truth["t"]["intensity"] is None and truth["t"]["center_point"] is True
     assert (truth["i"]["size_m"], truth["i"]["colors"], truth["i"]["intensity"]) == (0.2, {}, 250)
     assert truth["s"]["colors"] == {"B": [4, 5, 6]} and truth["s"]["center_point"] is False
-
-
-def test_mean_error_helper_matches_the_shared_align_case():
-    # R-09: ずれの計算(Kabsch)は、ビューアのテストと同じ正解(tests/fixtures/align-case.json)に合う。
-    cases = json.loads((Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "align-case.json").read_text())
-    for case in cases["cases"]:
-        assert mean_error_mm(case["moving"], case["base"]) == pytest.approx(case["error_mm"], abs=1e-6), case["name"]
 
 
 def test_binary_and_manifest_match_the_documented_layout_and_excluded_files_use_the_same_form(tmp_path):

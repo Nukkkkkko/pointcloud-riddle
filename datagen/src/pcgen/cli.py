@@ -46,12 +46,16 @@ def make_poses(config: Config) -> list[ScannerPose]:
     ]
 
 
-def generate(config: Config) -> tuple[list[ScanResult], list[ScanResult], Counts, Centers, dict[str, int]]:
-    """設定どおりにスキャンして、(残した点のスキャン、外した物の点のスキャン、印ごとの塗った点数、中心の点、鼻の点数)を返す。
+def generate(
+    config: Config,
+) -> tuple[list[ScanResult], list[ScanResult], Counts, Centers, dict[str, int], list[float | None]]:
+    """設定どおりにスキャンして、(残した点のスキャン、外した物の点のスキャン、印ごとの塗った点数、中心の点、鼻の点数、
+    ステージごとの偽の組み方のずれの最小)を返す。
 
-    外した物の点は捨てずに、スキャンごとに返す。印は、塗る→写り方を確かめる→中心の点を求める、の順。
+    外した物の点は捨てずに、スキャンごとに返す。印は、塗る→写り方を確かめる→中心の点を求める→偽の組み方を確かめる、の順。
     鼻(設定の nose)の点は、残すスキャンでは残して反射強度を決めた値にし、ほかのスキャンでは外す物の点に入れる。
     鼻の点数は、スキャンの名前 → 残した鼻の点の数(鼻の設定がなければ空)。
+    偽の組み方のずれの最小は、ステージごとの mm(組み方がなければ None)。
     乱数は、種から4つに分ける(0: 向き、1: ノイズ、2: 使わない、3: 揺らし)。分け方を変えると、できるデータが変わる。
     """
     _, noise_rng, _, jitter_rng = (np.random.default_rng(s) for s in np.random.SeedSequence(config.seed).spawn(4))
@@ -92,8 +96,7 @@ def generate(config: Config) -> tuple[list[ScanResult], list[ScanResult], Counts
             nose_counts[s.name] = int(is_nose.sum())
         check_nose(config.nose, nose_counts, config.marker_min_points)
     centers = center_points(config.markers, counts, kept)
-    check_pairings(config, centers)
-    return kept, excluded, counts, centers, nose_counts
+    return kept, excluded, counts, centers, nose_counts, check_pairings(config, centers)
 
 
 def report(
@@ -102,7 +105,7 @@ def report(
     config: Config,
     counts: Counts,
     nose_counts: dict[str, int],
-    centers: Centers,
+    minimums: list[float | None],
 ) -> None:
     for s, e in zip(scans, excluded, strict=True):
         print(f"スキャン {s.name}: {len(s.points):,} 点(外した点: {len(e.points):,} 点)")
@@ -112,8 +115,7 @@ def report(
         print(f"印 {m.name}{'(ダミー)' if m.dummy else ''}: 塗った点 {painted}")
     if nose_counts:
         print("鼻の点: " + " ".join(f"{name}={n}" for name, n in nose_counts.items()))
-    # 生成のときに確かめ済みの値を、もう一度求めて見せる(数千〜数万通りなので、数秒かからない)。
-    for number, minimum in enumerate(check_pairings(config, centers), 1):
+    for number, minimum in enumerate(minimums, 1):
         print(f"ステージ{number}:偽の組み方のずれの最小 {'なし' if minimum is None else f'{minimum:.1f} mm'}")
 
 
@@ -139,14 +141,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     try:
         config = load_config(args.config)
-        scans, excluded, counts, centers, nose_counts = generate(config)
+        scans, excluded, counts, centers, nose_counts, minimums = generate(config)
         write_scans(scans, args.out, config, centers)
         write_excluded(excluded, truth_path.parent)
         write_ground_truth(scans, config, counts, centers, truth_path, nose_counts)
     except (ConfigError, MeshError, MarkerPlacementError, ExportError, RuntimeError) as e:
         print(f"エラー: {e}", file=sys.stderr)
         return 1
-    report(scans, excluded, config, counts, nose_counts, centers)
+    report(scans, excluded, config, counts, nose_counts, minimums)
     return 0
 
 
