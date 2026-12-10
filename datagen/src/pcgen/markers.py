@@ -68,10 +68,11 @@ SHAPES = {
 }
 
 
-def paint_markers(specs: tuple[MarkerSpec, ...], scans: list[ScanResult]) -> Counts:
+def paint_markers(specs: tuple[MarkerSpec, ...], scans: list[ScanResult], nose_id: int = -1) -> Counts:
     """全スキャンの色を塗り替え、印ごと・スキャンごとの塗った点数を返す。
 
     1つの点を2つの印が塗ろうとしたら、MarkerPlacementError で止める(あとの印が上書きすると、数と中心の点が食い違う)。
+    物の番号が nose_id の点(残した鼻の点。-1 は鼻がない)を印が塗ろうとしても止める(鼻の点が印の点になる)。
     """
     counts: Counts = {}
     painted_by = {scan.name: np.full(len(scan.points), -1) for scan in scans}  # 点を塗った印の番号。-1 は塗っていない
@@ -87,6 +88,11 @@ def paint_markers(specs: tuple[MarkerSpec, ...], scans: list[ScanResult]) -> Cou
             inside = (np.abs(offset @ depth_axis) <= spec.depth_m) & SHAPES[spec.shape](
                 (offset @ side_axis) / half, offset[:, 1] / half
             )
+            if (inside & (scan.object_ids == nose_id)).any():
+                raise MarkerPlacementError(
+                    f"鼻の点と印 {spec.name}:スキャン {scan.name} で同じ点を塗ろうとしています"
+                    "(直し方:印の場所を離すか、大きさを小さくする)"
+                )
             owner = painted_by[scan.name]
             clash = inside & (owner >= 0)
             if clash.any():
@@ -119,13 +125,17 @@ def check_visibility(specs: tuple[MarkerSpec, ...], counts: Counts, min_points: 
                 )
 
 
-def check_bright_intensity(scans: list[ScanResult], limit: int) -> None:
-    """反射強度が limit 以上の点があれば止まる。印と鼻に反射強度を付ける前に確かめる(ほかの点は、これ未満が前提)。"""
+def check_bright_intensity(scans: list[ScanResult], limit: int, nose_id: int) -> None:
+    """反射強度が limit 以上の点があれば止まる。印と鼻に反射強度を付ける前に確かめる(ほかの点は、これ未満が前提)。
+
+    物の番号が nose_id の点(鼻。-1 は鼻がない)は、あとで反射強度を決めた値にするので、数えない。
+    """
     for scan in scans:
-        n = int((scan.intensity >= limit).sum())
+        natural = scan.intensity[scan.object_ids != nose_id]
+        n = int((natural >= limit).sum())
         if n:
             raise MarkerPlacementError(
-                f"スキャン {scan.name}:反射強度が {limit} 以上の点が {n} 点あります(最大 {int(scan.intensity.max())})。"
+                f"スキャン {scan.name}:反射強度が {limit} 以上の点が {n} 点あります(最大 {int(natural.max())})。"
                 "反射強度でだけ見える印と鼻のほかに、最も明るい色になる値の点があってはいけません"
                 "(直し方:スキャナの位置や反射率を直す)"
             )

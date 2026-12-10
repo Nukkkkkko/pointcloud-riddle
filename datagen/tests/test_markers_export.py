@@ -549,7 +549,7 @@ def export_config(tmp_path):
 _AT = {"center": [0, 0, 0], "direction_deg": 0, "depth_m": 0.1, "visible_in": ["B"]}
 SHAPE_MARKERS = [
     {**_AT, "name": "t", "shape": "heart", "size_m": 0.3, "color": [1, 2, 3]},
-    {**_AT, "name": "i", "shape": "circle", "radius_m": 0.1, "intensity": 77},
+    {**_AT, "name": "i", "shape": "circle", "radius_m": 0.1, "intensity": 250},
     {**_AT, "name": "s", "shape": "star", "size_m": 0.2, "color": {"B": [4, 5, 6]}, "center_point": False},
 ]
 # 印ごと・スキャンごとの、塗った点の反射強度の中央値(painted_scans が、この中央値になるように塗る)。
@@ -613,8 +613,8 @@ def test_manifest_gives_an_intensity_only_marker_each_scanners_own_base_color_an
     manifest = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
     assert {s["name"]: s["centers"] for s in manifest["scans"]} == {
         "A": [],
-        "B": [{"position": [0.2, 0.0, 0.0], "color": [10, 20, 30], "intensity": 77, "match": "intensity"}],
-        "C": [{"position": [0.3, 0.0, 0.0], "color": [40, 50, 60], "intensity": 77, "match": "intensity"}],
+        "B": [{"position": [0.2, 0.0, 0.0], "color": [10, 20, 30], "intensity": 250, "match": "intensity"}],
+        "C": [{"position": [0.3, 0.0, 0.0], "color": [40, 50, 60], "intensity": 250, "match": "intensity"}],
     }
 
 
@@ -622,7 +622,7 @@ def test_ground_truth_has_markers_with_painted_counts_and_the_real_pairs_of_each
     # FR5、FR5.1: 印ごとに本物かダミーか・塗った点数・中心の点。段ごとに、基準と動かすの両方に写る本物の印の名前だけ
     # (片方にだけ写る本物 c と、両方に写るダミー d は、組にならない)。
     path = tmp_path / "out" / "ground_truth.json"
-    write_ground_truth(cube_scans, export_config(tmp_path), EXPORT_COUNTS, EXPORT_CENTERS, path)
+    write_ground_truth(cube_scans, export_config(tmp_path), EXPORT_COUNTS, EXPORT_CENTERS, path, {})
     truth = json.loads(path.read_text(encoding="utf-8"))
     markers = {m["name"]: m for m in truth["markers"]}
     assert list(markers) == ["a", "b", "c", "d"]
@@ -640,7 +640,7 @@ def test_ground_truth_markers_have_shape_size_per_scan_colors_intensity_and_cent
     path = tmp_path / "t.json"
     config = parse_config({**CUBE_CONFIG, "marker": SHAPE_MARKERS}, tmp_path)
     nothing = {m["name"]: {} for m in SHAPE_MARKERS}
-    write_ground_truth(cube_scans, config, nothing, nothing, path)
+    write_ground_truth(cube_scans, config, nothing, nothing, path, {})
     truth = {m["name"]: m for m in json.loads(path.read_text(encoding="utf-8"))["markers"]}
     assert (truth["t"]["shape"], truth["t"]["size_m"], truth["t"]["colors"]) == (
         "heart",
@@ -648,7 +648,7 @@ def test_ground_truth_markers_have_shape_size_per_scan_colors_intensity_and_cent
         {name: [1, 2, 3] for name in "ABC"},
     )
     assert truth["t"]["intensity"] is None and truth["t"]["center_point"] is True
-    assert (truth["i"]["size_m"], truth["i"]["colors"], truth["i"]["intensity"]) == (0.2, {}, 77)
+    assert (truth["i"]["size_m"], truth["i"]["colors"], truth["i"]["intensity"]) == (0.2, {}, 250)
     assert truth["s"]["colors"] == {"B": [4, 5, 6]} and truth["s"]["center_point"] is False
 
 
@@ -698,7 +698,7 @@ def test_write_reports_an_unwritable_destination(tmp_path):
     with pytest.raises(ExportError, match="書き出せません"):
         write_scans([result], blocker / "sub", config, EXPORT_CENTERS)
     with pytest.raises(ExportError, match="書き出せません"):
-        write_ground_truth([result], config, EXPORT_COUNTS, EXPORT_CENTERS, blocker / "t.json")
+        write_ground_truth([result], config, EXPORT_COUNTS, EXPORT_CENTERS, blocker / "t.json", {})
     with pytest.raises(ExportError, match="書き出せません"):
         write_excluded([result], blocker / "sub")
 
@@ -977,10 +977,22 @@ def test_check_bright_intensity_stops_at_a_point_at_or_over_the_limit_and_names_
     for s in fresh_scans:
         s.intensity[:] = 100
     scan_b.intensity[7] = 203
-    check_bright_intensity(fresh_scans, 204)
+    check_bright_intensity(fresh_scans, 204, -1)
     scan_b.intensity[7] = 204
     with pytest.raises(MarkerPlacementError, match=r"スキャン B.*204.*1 点"):
-        check_bright_intensity(fresh_scans, 204)
+        check_bright_intensity(fresh_scans, 204, -1)
+    # 鼻の点(物の番号が鼻の番号)は、自然な反射強度が明るくても数えない。
+    scan_b.object_ids[7] = 5
+    check_bright_intensity(fresh_scans, 204, 5)
+
+
+def test_paint_markers_stops_when_a_mark_would_paint_a_nose_point(fresh_scans):
+    # FR7: 印の型抜きが、残した鼻の点にかかると、印の色や反射強度が鼻の点を上書きするので止まる。
+    scan_a = fresh_scans[0]
+    scan_a.object_ids[:] = 5  # A の点を全部、鼻の点とみなす(印はA に写る)
+    with pytest.raises(MarkerPlacementError, match=r"鼻.*印 red.*スキャン A"):
+        paint_markers([FACE_MARKER], fresh_scans, 5)
+    paint_markers([FACE_MARKER], fresh_scans, 6)  # 鼻の番号が違えば、塗れる
 
 
 def test_center_points_are_in_scanner_coordinates_and_only_for_scans_that_got_paint(cube_scans):

@@ -118,9 +118,9 @@ class Config:
     # スキャンの点から外す物の名前。
     exclude: tuple[str, ...]
     # トナカイの鼻。None のときは、鼻を残さない。
-    nose: NoseSpec | None = None
+    nose: NoseSpec | None
     # 反射強度の表示で最も明るい色になる値(ビューアの INTENSITY_FULL_SCALE)。反射強度でだけ見える印と鼻のほかの点は、これ未満。
-    bright_intensity_min: int = 204
+    bright_intensity_min: int
 
 
 def _required(table: dict, key: str, where: str):
@@ -206,13 +206,7 @@ def _parse_marker(index: int, table: dict, known: set[str]) -> MarkerSpec:
     shape = _required(table, "shape", where)
     if shape not in SHAPES:
         raise ConfigError(f"{where}.shape: {sorted(SHAPES)} のどれかである必要があります(値: {shape!r})")
-    center = _required(table, "center", where)
-    if (
-        not isinstance(center, list)
-        or len(center) != 3
-        or not all(isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c) for c in center)
-    ):
-        raise ConfigError(f"{where}.center: 有限の数3つ(x, y, z)の配列である必要があります(値: {center!r})")
+    center = _parse_vector(table, "center", where)
     dummy = table.get("dummy", False)
     if not isinstance(dummy, bool):
         raise ConfigError(f"{where}.dummy: true か false である必要があります(値: {dummy!r})")
@@ -228,7 +222,7 @@ def _parse_marker(index: int, table: dict, known: set[str]) -> MarkerSpec:
     return MarkerSpec(
         name=name,
         shape=shape,
-        center=(float(center[0]), float(center[1]), float(center[2])),
+        center=center,
         size_m=2 * _positive(table, "radius_m", where) if shape == "circle" else _positive(table, "size_m", where),
         direction_deg=_number(table, "direction_deg", where),
         depth_m=_positive(table, "depth_m", where),
@@ -439,7 +433,21 @@ def parse_config(data: dict, base_dir: Path) -> Config:
     if isinstance(bright, bool) or not isinstance(bright, int) or not 1 <= bright <= 255:
         raise ConfigError(f"bright_intensity_min: 1〜255の整数である必要があります(値: {bright!r})")
     nose = _parse_nose(data["nose"], base_dir, scanner_names) if "nose" in data else None
+    # 反射強度でだけ見える印と鼻の値は、最も明るい色になる値以上(それ未満の点は、ふつうの点)。
+    for i, m in enumerate(parsed_markers):
+        if m.intensity is not None and m.intensity < bright:
+            raise ConfigError(
+                f"marker[{i}].intensity: bright_intensity_min({bright})以上である必要があります(値: {m.intensity})"
+            )
     if nose is not None:
+        if nose.intensity < bright:
+            raise ConfigError(
+                f"nose.intensity: bright_intensity_min({bright})以上である必要があります(値: {nose.intensity})"
+            )
+        if nose.object not in exclude:
+            raise ConfigError(
+                f"nose.object: 外す物(object.exclude)にある物である必要があります(値: {nose.object!r}。外す物: {list(exclude)})"
+            )
         # 鼻の値の点は、印として見分けない。反射強度でだけ見える印と同じ値だと、見分けられなくなる。
         for i, m in enumerate(parsed_markers):
             if m.intensity == nose.intensity:

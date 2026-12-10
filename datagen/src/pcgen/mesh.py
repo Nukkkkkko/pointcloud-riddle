@@ -138,6 +138,8 @@ def mark_nose(target: Target, nose: NoseSpec) -> None:
     箱は拡大後(共通の座標)の三角形の中心で、色は読み込んだテクスチャの三角形の中心のUVで見る。
     スキャンで、鼻の点を物の点から分けて扱えるようにする。見つからなければ止める。
     """
+    if NOSE_OBJECT in target.object_names:
+        raise MeshError(f"nose: モデルにすでに {NOSE_OBJECT!r} という名前の物があります(鼻の物の名前と重なります)")
     (object_id,) = target.object_ids([nose.object], "nose.object")
     mesh = target.mesh
     if not mesh.has_triangle_uvs():

@@ -58,7 +58,7 @@ def generate(config: Config) -> tuple[list[ScanResult], list[ScanResult], Counts
         config.mesh_path, config.texture_path, config.length_m, config.anchor, config.exclude, config.nose
     )
     excluded_ids = target.object_ids(config.exclude, "object.exclude")
-    nose_ids = target.object_ids([NOSE_OBJECT]) if config.nose else []
+    nose_id = target.object_ids([NOSE_OBJECT])[0] if config.nose else -1  # -1 は、鼻がない
     scene = build_scene(target)
     kept: list[ScanResult] = []
     excluded: list[ScanResult] = []
@@ -75,18 +75,18 @@ def generate(config: Config) -> tuple[list[ScanResult], list[ScanResult], Counts
             base_color=spec.color,
         )
         drop_nose = config.nose is not None and spec.name not in config.nose.scans
-        kept_points, excluded_points = split_by_objects(result, [*excluded_ids, *(nose_ids if drop_nose else [])])
+        kept_points, excluded_points = split_by_objects(result, [*excluded_ids, *([nose_id] if drop_nose else [])])
         if len(kept_points.points) == 0:
             raise RuntimeError(f"スキャン {spec.name}: 外す物を除くと、点が1つも残りません(位置を確認してください)")
         kept.append(kept_points)
         excluded.append(excluded_points)
-    check_bright_intensity(kept, config.bright_intensity_min)
-    counts = paint_markers(config.markers, kept)
+    check_bright_intensity(kept, config.bright_intensity_min, nose_id)
+    counts = paint_markers(config.markers, kept, nose_id)
     check_visibility(config.markers, counts, config.marker_min_points)
     nose_counts = {}
     if config.nose:
         for s in kept:
-            is_nose = np.isin(s.object_ids, nose_ids)
+            is_nose = s.object_ids == nose_id
             s.intensity[is_nose] = config.nose.intensity
             nose_counts[s.name] = int(is_nose.sum())
         check_nose(config.nose, nose_counts, config.marker_min_points)

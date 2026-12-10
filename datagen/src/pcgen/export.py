@@ -129,11 +129,11 @@ def write_ground_truth(
     counts: Counts,
     centers: Centers,
     path: Path,
-    nose_counts: dict[str, int] | None = None,
+    nose_counts: dict[str, int],
 ) -> None:
     """各スキャンの「スキャナ座標→共通座標」(回転と移動)と、印ごとの情報、段ごとの本物の印、鼻の点の数を書く。"""
     truth = {
-        "nose": nose_counts or {},
+        "nose": nose_counts,
         "scans": [
             {
                 "name": scan.name,
