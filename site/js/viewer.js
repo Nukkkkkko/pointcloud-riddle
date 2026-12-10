@@ -217,8 +217,9 @@ export class PointViewer {
     // 当たりの幅(px)。判定の幅は、これと「描かれている点の半径」の広いほう(pick.js)。
     const px = this.pick.px[pointerType] ?? this.pick.px.mouse;
     const pxWorld = (px * 2 * Math.tan((this.camera.fov * Math.PI) / 360)) / rect.height;
-    // 描かれている点の半径(世界の長さ)。Three.js の点は、四角の一辺が サイズ x tan(視野角/2) で描かれる。
-    const minWidthM = (this.pointSize / 2) * Math.tan((this.camera.fov * Math.PI) / 360);
+    // 描かれている点が押した所を覆う、レイからの距離(世界の長さ)。Three.js の点は、一辺が サイズ x tan(視野角/2) の四角で
+    // 描かれるので、その外接円の半径(半辺 x √2)にする。半辺にすると、四角の角で覆っている手前の点を見落とし、隠れた印を選んでしまう。
+    const minWidthM = (this.pointSize / 2) * Math.tan((this.camera.fov * Math.PI) / 360) * Math.SQRT2;
     entry.group.updateMatrixWorld(true);
     // Points の当たりは円柱なので、スキャンの遠い端での幅で広めに集める。奥行きに応じた幅への絞り込みは pick.js が行う。
     const { center, radius } = entry.points.geometry.boundingSphere;

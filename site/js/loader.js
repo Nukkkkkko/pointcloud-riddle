@@ -124,7 +124,7 @@ export async function loadScans(baseUrl, fetchFn = fetch) {
   if (!isPositive(size_m)) throw gridBad('size_m', '正の数ではありません');
   if (!isPositive(step_m) || step_m > size_m) throw gridBad('step_m', '正の数で size_m 以下の数ではありません');
   if (!isTriple(color, isByte)) throw gridBad('color', '0〜255の整数3つではありません');
-  const { band_m, px } = manifest.pick;
+  const { band_m, px } = manifest.pick ?? {};
   for (const [field, value] of [['band_m', band_m], ...['mouse', 'pen', 'touch'].map((k) => [`px.${k}`, px?.[k]])]) {
     if (!isPositive(value)) throw new LoadError('manifest.json', `pick.${field} が正の数ではありません`);
   }
@@ -136,7 +136,7 @@ export async function loadScans(baseUrl, fetchFn = fetch) {
     centerPointScale: manifest.center_point_scale,
     scanGapM: manifest.scan_gap_m,
     grid: { sizeM: size_m, stepM: step_m, color },
-    pick: { bandM: band_m, px: { mouse: px.mouse, pen: px.pen, touch: px.touch } },
+    pick: { bandM: band_m, px },
   };
 }
 

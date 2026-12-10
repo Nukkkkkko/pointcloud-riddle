@@ -365,15 +365,9 @@ def test_config_needs_at_least_one_stage_and_positive_viewer_values(tmp_path):
         parse_config(data, tmp_path)
     with pytest.raises(ConfigError, match=r"viewer\.center_point_scale"):
         parse_config(modified(viewer={"center_point_scale": 0}), tmp_path)
-    for key in (
-        "scan_gap_m",
-        "grid_size_m",
-        "grid_step_m",
-        "pick_band_m",
-        "pick_px_mouse",
-        "pick_px_pen",
-        "pick_px_touch",
-    ):
+    keys = ("scan_gap_m", "grid_size_m", "grid_step_m", "pick_band_m")
+    keys += ("pick_px_mouse", "pick_px_pen", "pick_px_touch")
+    for key in keys:
         for value in (0, -0.05):
             with pytest.raises(ConfigError, match=rf"viewer\.{key}"):
                 parse_config(modified(viewer={key: value}), tmp_path)

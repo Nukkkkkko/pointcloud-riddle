@@ -207,7 +207,8 @@ test('中心の点の色・位置・中心の点の大きさが正しくない�
     [{ pick: { ...PICK, band_m: 0 } }, /pick\.band_m/],
     [{ pick: { ...PICK, band_m: '0.05' } }, /pick\.band_m/],
     [{ pick: { ...PICK, px: { ...PICK.px, touch: -1 } } }, /pick\.px\.touch/],
-    [{ pick: { ...PICK, px: { mouse: 6, pen: 8 } } }, /pick\.px\.touch/],
+    [{ pick: { ...PICK, px: { ...PICK.px, pen: 0 } } }, /pick\.px\.pen/],
+    [{ pick: null }, /pick\.band_m/],
     [{ pick: { band_m: 0.05 } }, /pick\.px\.mouse/],
   ];
   for (const [over, pattern] of bad) await rejectsManifest(manifest(over), pattern);

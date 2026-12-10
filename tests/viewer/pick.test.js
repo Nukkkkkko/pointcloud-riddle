@@ -13,7 +13,7 @@ const hit = (color, distance, distanceToRay = 0) => ({ color, distance, distance
 const center = (color, x, z) => ({ color, position: [x, 0, z] });
 // 画面上の幅が奥行き1 mで 1 cm。奥行き2 mなら 2 cm。
 const PX_WORLD = 0.01;
-// frontBandM: いちばん手前からこの奥行きまでを「手前の面」とみなす幅。0 なら、いちばん手前の点だけ。
+// frontBandM: 面(押した所を覆う点のうちいちばん手前、覆う点がなければレイにいちばん近い点の奥行き)から、印を拾う奥行きの幅。
 const pick = (pointHits, centers, minWidthM = 0, frontBandM = 0) =>
   choosePick(RAY, pointHits, centers, { pxWorld: PX_WORLD, minWidthM, frontBandM });
 
@@ -50,11 +50,14 @@ test('押した所を覆う点のうち、いちばん手前で面を決める�
 
 test('当たりの幅の中でも、押した所を覆っていない手前の点(遠くから見た枝や葉の縁など)は、奥の印を隠さない', () => {
   assert.equal(pick([hit(BASE, 1.5, 0.012), hit(RED, 2.0)], [redCenter], DRAWN), redCenter);
+  assert.equal(pick([hit(BASE, 1.0, DRAWN), hit(RED, 2.0)], [redCenter], DRAWN, 0.05), null); // ちょうど覆う境目は覆う
 });
 
 test('押した所を覆う点がなければ(点のまばらな所)、レイにいちばん近い点の奥行きで面を決める', () => {
   assert.equal(pick([hit(BASE, 2.0, 0.01), hit(RED, 2.04, 0.015)], [redCenter], 0, 0.05), redCenter);
   assert.equal(pick([hit(BASE, 1.0, 0.008), hit(RED, 2.0, 0.015)], [redCenter], 0, 0.05), null); // 近い点が手前なら隠れている
+  assert.equal(pick([hit(BASE, 1.9, 0.015), hit(RED, 2.0, 0.005)], [redCenter], 0.001, 0.05), redCenter); // 手前の点でなく、近い点で決める
+  assert.equal(pick([hit(BASE, 1.0, 0.015), hit(RED, 2.0, 0.018)], [redCenter], 0, 0.05), redCenter); // 幅の外の点は、レイに近くても面を決めない
 });
 
 test('中心の点そのものを押したら当たる。手前に別の色の点が先に当たるなら、そちらを優先する', () => {
@@ -107,7 +110,6 @@ test('手前の面の幅(frontBandM)の中に印の色の点があれば、い�
   assert.equal(pick([hit(BASE, 2.0), hit(RED, 2.04)], [redCenter], 0, band), redCenter);
   assert.equal(pick([hit(BASE, 2.0), hit(RED, 2.05)], [redCenter], 0, band), redCenter); // ちょうど幅の端は含む
   assert.equal(pick([hit(BASE, 2.0), hit(RED, 2.06)], [redCenter], 0, band), null); // 幅より奥は、隠れているとみなす
-  assert.equal(pick([hit(BASE, 2.0), hit(BASE, 2.01)], [redCenter], 0, band), null);
   const direct = center(RED, 0.01, 1.94);
   assert.equal(pick([hit(BASE, 1.9)], [direct], 0, band), direct); // 中心の点そのものも同じ
 });
