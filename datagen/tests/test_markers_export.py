@@ -226,10 +226,7 @@ REAL_SHAPES = {
 }
 
 
-def test_default_config_real_marks_of_stage_2_change_shape_between_a_and_s(config, truth):
-    marks = {m.name: m for m in config.markers}
-    for name, shapes in REAL_SHAPES.items():
-        assert {scan: marks[name].shape_in(scan) for scan in shapes} == shapes, name
+def test_default_config_real_marks_of_stage_2_change_shape_between_a_and_s(truth):
     # 正解ファイルには、写るスキャンごとの形を書く(♠の場所は、Aで♠、Sで♥)。ダミーは1つの形(色の丸は丸)。
     written = {m["name"]: m for m in truth[0]["markers"]}
     assert {name: written[name]["shapes"] for name in REAL_SHAPES} == REAL_SHAPES
@@ -749,8 +746,8 @@ def test_ground_truth_markers_have_shape_size_per_scan_colors_intensity_and_cent
     nothing = {m["name"]: {} for m in SHAPE_MARKERS}
     write_ground_truth(cube_scans, config, nothing, nothing, path, {})
     truth = {m["name"]: m for m in json.loads(path.read_text(encoding="utf-8"))["markers"]}
-    assert (truth["t"]["shape"], truth["t"]["size_m"], truth["t"]["colors"]) == (
-        "heart",
+    assert (truth["t"]["shapes"], truth["t"]["size_m"], truth["t"]["colors"]) == (
+        {"B": "heart"},
         0.3,
         {name: [1, 2, 3] for name in "ABC"},
     )
@@ -760,7 +757,8 @@ def test_ground_truth_markers_have_shape_size_per_scan_colors_intensity_and_cent
 
 
 def test_ground_truth_markers_have_the_shape_of_each_scan_they_show_in(tmp_path, cube_scans):
-    # FR1.3、FR11: 正解ファイルの印に、写るスキャンごとの形(shapes)。1つの形は、写るスキャンのすべてでその形。shape は既定の形。
+    # FR1.3、FR11: 正解ファイルの印に、写るスキャンごとの形(shapes)。1つの形は、写るスキャンのすべてでその形。
+    # 1つの形(shape)は書かない(♠の場所の正解に shape: spade とあると、Sでは♥なのに♠と読めてしまう)。
     both = {"visible_in": ["B", "C"]}
     table = {**_AT, **both, "name": "u", "shape": {"B": "spade", "C": "heart"}, "size_m": 0.3, "color": [7, 7, 7]}
     markers = [*SHAPE_MARKERS, table, {**SHAPE_MARKERS[0], **both, "name": "w", "color": [8, 8, 8]}]
@@ -769,7 +767,8 @@ def test_ground_truth_markers_have_the_shape_of_each_scan_they_show_in(tmp_path,
     nothing = {m["name"]: {} for m in markers}
     write_ground_truth(cube_scans, config, nothing, nothing, path, {})
     truth = {m["name"]: m for m in json.loads(path.read_text(encoding="utf-8"))["markers"]}
-    assert truth["u"]["shapes"] == {"B": "spade", "C": "heart"} and truth["u"]["shape"] == "spade"
+    assert truth["u"]["shapes"] == {"B": "spade", "C": "heart"}
+    assert all("shape" not in marker for marker in truth.values())
     assert truth["w"]["shapes"] == {"B": "heart", "C": "heart"}
     assert truth["t"]["shapes"] == {"B": "heart"} and truth["s"]["shapes"] == {"B": "star"}
 
@@ -1063,6 +1062,21 @@ def test_paint_markers_paints_each_scan_in_the_shape_of_that_scan(fresh_scans):
         assert np.array_equal(painted, reference[scan_name]), scan_name
         assert painted.sum() == counts[scan_name] > 12
     assert counts["A"] != counts["B"]  # 形が違うので、塗った点の数も違う
+
+
+def test_paint_markers_paints_a_scan_outside_the_shape_table_in_the_default_shape(fresh_scans):
+    # FR1.3: 表にないスキャン(B)にも点があれば、既定の形(visible_in の最初のスキャン A の形)で塗る。
+    # 既定の形は丸でない(ひし形)ので、丸で塗る取り違えと見分けられる。
+    by_shape = {}
+    for shape in ("diamond", "circle"):
+        copies = copy_scans(fresh_scans)
+        paint_markers([dataclasses.replace(FACE_MARKER, shape=shape, size_m=0.8)], copies)
+        by_shape[shape] = painted_mask(next(s for s in copies if s.name == "B"), RED)
+    assert by_shape["diamond"].sum() > 12 and not np.array_equal(by_shape["diamond"], by_shape["circle"])
+    marker = dataclasses.replace(FACE_MARKER, shape="diamond", shapes={"A": "diamond"}, visible_in=("A",), size_m=0.8)
+    counts = paint_markers([marker], fresh_scans)["red"]
+    painted = painted_mask(next(s for s in fresh_scans if s.name == "B"), RED)
+    assert np.array_equal(painted, by_shape["diamond"]) and painted.sum() == counts["B"]
 
 
 def test_paint_markers_paints_each_scan_in_its_own_color(fresh_scans):

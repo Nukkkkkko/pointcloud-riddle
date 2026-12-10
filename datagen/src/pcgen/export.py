@@ -145,7 +145,6 @@ def write_ground_truth(
         "markers": [
             {
                 "name": m.name,
-                "shape": m.shape,
                 "shapes": {name: m.shape_in(name) for name in m.visible_in},
                 "colors": {name: list(color) for name, color in m.colors.items()},
                 "intensity": m.intensity,
