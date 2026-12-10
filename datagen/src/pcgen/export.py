@@ -123,9 +123,17 @@ def write_excluded(excluded: list[ScanResult], out_dir: Path) -> None:
     _write(out_dir / EXCLUDED_MANIFEST_NAME, json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
 
 
-def write_ground_truth(scans: list[ScanResult], config: Config, counts: Counts, centers: Centers, path: Path) -> None:
-    """各スキャンの「スキャナ座標→共通座標」(回転と移動)と、印ごとの情報、段ごとの本物の印を書く。"""
+def write_ground_truth(
+    scans: list[ScanResult],
+    config: Config,
+    counts: Counts,
+    centers: Centers,
+    path: Path,
+    nose_counts: dict[str, int] | None = None,
+) -> None:
+    """各スキャンの「スキャナ座標→共通座標」(回転と移動)と、印ごとの情報、段ごとの本物の印、鼻の点の数を書く。"""
     truth = {
+        "nose": nose_counts or {},
         "scans": [
             {
                 "name": scan.name,

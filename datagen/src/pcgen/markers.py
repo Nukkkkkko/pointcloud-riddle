@@ -14,7 +14,7 @@ import numpy as np
 from .scanner import ScanResult
 
 if TYPE_CHECKING:
-    from .config import MarkerSpec
+    from .config import MarkerSpec, NoseSpec
 
 UP = np.array([0.0, 1.0, 0.0])
 # 印の名前 → スキャンの名前 → 塗った点の数
@@ -117,6 +117,16 @@ def check_visibility(specs: tuple[MarkerSpec, ...], counts: Counts, min_points: 
                     f"印 {spec.name}:スキャン {scan_name} に {n} 点が塗られています"
                     "(写らないはずなので0点が必要。直し方:印の場所や向きを直す、または visible_in に足す)"
                 )
+
+
+def check_nose(nose: NoseSpec, counts: dict[str, int], min_points: int) -> None:
+    """鼻を残すスキャンで、鼻の点が min_points 以上なければ止まる。counts はスキャンの名前 → 鼻の点の数。"""
+    for name in nose.scans:
+        if counts[name] < min_points:
+            raise MarkerPlacementError(
+                f"鼻:スキャン {name} に {counts[name]} 点しか残っていません"
+                f"(残すスキャンなので {min_points} 点以上が必要。直し方:[nose] の箱や色の範囲を直す)"
+            )
 
 
 def center_points(specs: tuple[MarkerSpec, ...], counts: Counts, scans: list[ScanResult]) -> Centers:
