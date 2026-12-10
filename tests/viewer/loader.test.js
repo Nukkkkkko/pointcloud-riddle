@@ -181,7 +181,6 @@ test('manifestの段が、知らないスキャン名・名前の重なり・形
     [{ ...STAGE, threshold_mm: '20' }, /threshold_mm/],
     [{ ...STAGE, hint: 3 }, /hint/],
     [{ ...STAGE, cleared: 3 }, /cleared/],
-    [{ ...STAGE, cleared: undefined }, /cleared/],
   ];
   for (const [stage, pattern] of bad) await rejectsManifest(manifest({ stages: [stage] }), pattern);
 });
@@ -199,12 +198,8 @@ test('中心の点の色・位置・中心の点の大きさが正しくない�
     [withCenter({ ...CENTER, position: [1, 2] }), /position/],
     [withCenter({ ...CENTER, position: [1, 2, null] }), /position/],
     [withCenter({ ...CENTER, intensity: 256 }), /scans\[0\]\.centers\[0\]\.intensity/],
-    [withCenter({ ...CENTER, intensity: -1 }), /intensity/],
-    [withCenter({ ...CENTER, intensity: 1.5 }), /intensity/],
     [withCenter({ ...CENTER, intensity: '110' }), /intensity/],
-    [withCenter({ ...CENTER, intensity: undefined }), /intensity/],
     [withCenter({ ...CENTER, match: 'shape' }), /scans\[0\]\.centers\[0\]\.match/],
-    [withCenter({ ...CENTER, match: undefined }), /match/],
     [{ center_point_scale: 0 }, /center_point_scale/],
     [{ center_point_scale: -1 }, /center_point_scale/],
     [{ scan_gap_m: 0 }, /scan_gap_m/],
@@ -232,6 +227,14 @@ test('反射強度でだけ見える印(match が intensity)の中心の点は�
   assert.deepEqual(scans[0].centers, [diamond]);
 });
 
+test('中心の点の反射強度は、0 と 255 も読める(境目)', async () => {
+  for (const intensity of [0, 255]) {
+    const files = goodFiles({ 'data/manifest.json': { json: manifest(withCenter({ ...CENTER, intensity })) } });
+    const { scans } = await loadScans('data', fakeFetch(files));
+    assert.equal(scans[0].centers[0].intensity, intensity);
+  }
+});
+
 test('格子の刻みが一辺ちょうど(step_m == size_m)でも読める。データを作る側(Python)の確かめと同じ境目', async () => {
   const json = manifest({ grid: { ...GRID, step_m: GRID.size_m } });
   const { grid } = await loadScans('data', fakeFetch(goodFiles({ 'data/manifest.json': { json } })));
@@ -254,6 +257,10 @@ test('stages・center_point_scale・centers のどれかがない古い manifest
     manifest({ grid: undefined }),
     manifest({ pick: undefined }),
     manifest({ stages: [] }),
+    // イテレーション2のデータ:中心の点に intensity、match がなく、段に cleared がない
+    manifest(withCenter({ ...CENTER, intensity: undefined })),
+    manifest(withCenter({ ...CENTER, match: undefined })),
+    manifest({ stages: [{ ...STAGE, cleared: undefined }] }),
   ];
   for (const json of cases) await rejectsManifest(json, /古い形式/);
 });
