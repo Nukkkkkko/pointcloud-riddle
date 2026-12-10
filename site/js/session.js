@@ -11,7 +11,7 @@ import {
 } from './align.js';
 
 export const PAIRS_REQUIRED = 3;
-export const MIN_POINT_SEPARATION_M = 0.01; // 同じスキャンで、これより近い点は選べない(1 cm)
+export const MIN_POINT_SEPARATION_M = 0.01; // 基準の側(動かす側)で、すでに選んだ点とこれより近い点は選べない(1 cm)
 export const MIN_TRIANGLE_ANGLE_DEG = 10; // 3点でできる三角形の最小の角がこれ未満だと一直線とみなす
 
 export class AlignSession {
@@ -24,6 +24,7 @@ export class AlignSession {
     this.transforms = new Map(this.names.map((n) => [n, identityTransform()]));
     this.connections = []; // { base, moving, errorMm } つないだ順
     this.base = null;
+    this.baseScans = []; // 基準の側のスキャン。base と、base につないだスキャンの全部(base が先頭)
     this.moving = null;
     this.picks = []; // { scan, point } 基準、動かす、基準、動かす、... の順
   }
@@ -38,11 +39,19 @@ export class AlignSession {
   }
 
   // 基準と動かすスキャンを決める。2つが別の名前であることは、呼ぶ側(段の設定)が保つ。
+  // 基準が、すでにつないだスキャンの組の一部なら、基準の側は組全体になる(baseScans)。
   select(base, moving) {
     this.#assertKnown(base);
     this.#assertKnown(moving);
     this.base = base;
     this.moving = moving;
+    this.baseScans = [base];
+    for (const name of this.baseScans) {
+      for (const c of this.connections) {
+        const other = c.base === name ? c.moving : c.moving === name ? c.base : null;
+        if (other && !this.baseScans.includes(other)) this.baseScans.push(other);
+      }
+    }
   }
 
   // いま選ぶ点の案内。基準と動かすスキャンが決まっていないときは null。
@@ -57,13 +66,15 @@ export class AlignSession {
     };
   }
 
-  // scan は expectedPick().scan を渡す(呼ぶ側の StageFlow と画面が保つ)。
+  // scan は expectedPick().scan か、基準の側なら baseScans のどれか(呼ぶ側の StageFlow と画面が保つ)。
+  // 重複と一直線の確かめは、スキャン名ではなく、同じ側(基準の側、動かす側)の点の全体で行う。
   pickPoint(scan, point) {
-    const sameScan = this.picks.filter((p) => p.scan === scan).map((p) => p.point);
-    if (sameScan.some((p) => distance(p, point) < MIN_POINT_SEPARATION_M)) {
-      return reject('同じスキャンで、すでに選んだ点とほぼ同じ場所です(1 cm以内)。別の場所を選んでください。');
+    const turn = this.picks.length % 2;
+    const sameSide = this.picks.filter((_, i) => i % 2 === turn).map((p) => p.point);
+    if (sameSide.some((p) => distance(p, point) < MIN_POINT_SEPARATION_M)) {
+      return reject('すでに選んだ点とほぼ同じ場所です(1 cm以内)。別の場所を選んでください。');
     }
-    if (sameScan.length === 2 && minTriangleAngleDeg(sameScan[0], sameScan[1], point) < MIN_TRIANGLE_ANGLE_DEG) {
+    if (sameSide.length === 2 && minTriangleAngleDeg(sameSide[0], sameSide[1], point) < MIN_TRIANGLE_ANGLE_DEG) {
       return reject('3点がほぼ一直線に並んでいて、向きが決まりません。別の場所を選んでください。');
     }
     this.picks.push({ scan, point: [...point] });
@@ -78,12 +89,13 @@ export class AlignSession {
     return { ok: true };
   }
 
-  // つないだスキャンをすべて元の位置に戻し、選びかけの点も消す。
-  resetAll() {
-    for (const { moving } of this.connections) this.transforms.set(moving, identityTransform());
-    this.connections = [];
+  // 先頭の keep 個のつながりを残して、それ以降につないだスキャンを元の位置に戻し、選びかけの点も消す(省くと全部戻す)。
+  // 基準と動かすスキャンは決め直す(select)必要がある。
+  resetAll(keep = 0) {
+    for (const { moving } of this.connections.splice(keep)) this.transforms.set(moving, identityTransform());
     this.picks = [];
     this.base = null;
+    this.baseScans = [];
     this.moving = null;
   }
 
@@ -107,6 +119,7 @@ export class AlignSession {
     this.connections.push({ base, moving, errorMm });
     this.picks = [];
     this.base = null;
+    this.baseScans = [];
     this.moving = null;
     return { ok: true, applied: true, base, moving, errorMm };
   }
