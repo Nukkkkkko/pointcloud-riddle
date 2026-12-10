@@ -51,6 +51,12 @@ function checkEntry(entry, index) {
     if (!isTriple(c.color, isByte)) {
       throw new LoadError('manifest.json', `${at}.color が0〜255の整数3つではありません`);
     }
+    if (!isByte(c.intensity)) {
+      throw new LoadError('manifest.json', `${at}.intensity が0〜255の整数ではありません`);
+    }
+    if (!['color', 'intensity'].includes(c.match)) {
+      throw new LoadError('manifest.json', `${at}.match が "color" か "intensity" ではありません`);
+    }
   });
 }
 
@@ -82,13 +88,15 @@ function checkStage(stage, index, names) {
   }
   if (!isPositive(stage.threshold_mm)) fail('threshold_mm が正の数ではありません');
   if (typeof stage.hint !== 'string') fail('hint が文字列ではありません');
+  if (typeof stage.cleared !== 'string') fail('cleared が文字列ではありません');
 }
 
 // manifest.json を読み、各バイナリを型付き配列にして返す。
 // 戻り値: { scans: [{ name, count, positions: Float32Array, colors: Uint8Array, intensity: Uint8Array, centers }],
-//           stages: [{ base, moving, reveal, thresholdMm, hint }], centerPointScale, scanGapM,
+//           stages: [{ base, moving, reveal, thresholdMm, hint, cleared }], centerPointScale, scanGapM,
 //           grid: { sizeM, stepM, color: [r, g, b] }, pick: { bandM, px: { mouse, pen, touch } } }
-// centers はスキャナ座標の中心の点 [{ position: [x, y, z], color: [r, g, b] }]。
+// centers はスキャナ座標の中心の点 [{ position: [x, y, z], color: [r, g, b], intensity, match }]。
+// intensity は反射強度の表示で描く値、match は当たりが色で見分けるか('color')、反射強度で見分けるか('intensity')。
 // baseUrl は manifest.json のあるフォルダ(末尾の / は付けても付けなくてもよい)。
 export async function loadScans(baseUrl, fetchFn = fetch) {
   const base = baseUrl.replace(/\/$/, '');
