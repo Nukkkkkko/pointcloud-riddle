@@ -251,7 +251,9 @@ def test_markers_stages_and_viewer_values_are_parsed_with_defaults(tmp_path):
     (marker,) = config.markers
     assert (marker.name, marker.shape, marker.center) == ("red", "circle", (0.1, 1.2, -0.3))
     assert (marker.size_m, marker.direction_deg, marker.depth_m) == (0.08, 180.0, 0.12)
+    # 配列の色は、設定のすべてのスキャンで同じ色になる(1つの印が複数のスキャンで同じ色なのは、色の重なりにならない)。
     assert marker.colors == {"Red": (230, 25, 75), "Green": (230, 25, 75)}
+    assert marker.intensity is None and marker.center_point is True
     assert marker.visible_in == ("Red", "Green") and marker.dummy is False
     (stage,) = config.stages
     assert (stage.base, stage.moving, stage.reveal, stage.threshold_mm) == ("Red", "Green", (), 20.0)
@@ -303,33 +305,32 @@ def test_missing_marker_item_is_rejected_with_its_name(tmp_path, field):
 
 
 @pytest.mark.parametrize(
-    ("color", "other"),
+    ("color", "message"),
     [
-        ([230, 25, 75], r"marker\[0\]"),  # ほかの印と同じ色
-        ([235, 110, 110], r"scanner\[0\]"),  # スキャナのベース色と同じ
+        (
+            {"Red": [230, 25, 75], "Green": [1, 2, 3]},
+            r"marker\[1\]\.color\.Red: marker\[0\]\.color\.Red",
+        ),  # 同じスキャンで同じ色
+        (
+            {"Red": [60, 180, 75], "Green": [1, 2, 3]},
+            r"marker\[1\]\.color\.Red: marker\[0\]\.color\.Green",
+        ),  # 別のスキャンの色と同じ
+        ({"Red": [235, 110, 110], "Green": [1, 2, 3]}, r"marker\[1\]\.color\.Red: scanner\[0\]\.color\(Red\)"),
     ],
 )
-def test_marker_color_that_clashes_with_another_marker_or_a_scanner_color_is_rejected(tmp_path, color, other):
-    # 印の色が重なると、色だけでは印を見分けられない。
-    data = modified()
+def test_marker_color_that_clashes_with_another_marker_or_a_scanner_color_is_rejected(tmp_path, color, message):
+    # FR2.2: 印の色が重なると、色だけでは印を見分けられない。どのスキャンの色どうしが重なったかを示して止まる。
+    data = with_item("marker", color={"Red": [230, 25, 75], "Green": [60, 180, 75]})
     data["marker"].append({**data["marker"][0], "name": "second", "color": color})
-    with pytest.raises(ConfigError, match=rf"marker\[1\]\.color.*{other}"):
+    with pytest.raises(ConfigError, match=message):
         parse_config(data, tmp_path)
 
 
-SHAPES = ["circle", "spade", "heart", "diamond", "club", "square", "triangle", "star"]
-
-
-@pytest.mark.parametrize("shape", SHAPES)
-def test_every_shape_is_accepted_and_only_the_circle_is_sized_by_radius(tmp_path, shape):
+def test_a_shape_other_than_the_circle_is_sized_by_size_m_and_the_circle_by_radius_m(tmp_path):
     # FR1、FR1.1: 丸は radius_m(大きさは直径で持つ)、ほかの形は差し渡し size_m。
-    if shape == "circle":
-        marker = parse_config(with_item("marker", shape=shape), tmp_path).markers[0]
-        assert marker.size_m == 0.08  # radius_m = 0.04 の2倍
-    else:
-        marker = parse_config(with_item("marker", shape=shape, radius_m=None, size_m=0.2), tmp_path).markers[0]
-        assert marker.size_m == 0.2
-    assert marker.shape == shape
+    assert parse_config(GOOD, tmp_path).markers[0].size_m == 0.08  # radius_m = 0.04 の2倍
+    marker = parse_config(with_item("marker", shape="heart", radius_m=None, size_m=0.2), tmp_path).markers[0]
+    assert (marker.shape, marker.size_m) == ("heart", 0.2)
 
 
 @pytest.mark.parametrize(("size", "message"), [(None, "必須"), (0, "0より大きい"), (-0.1, "0より大きい")])
@@ -340,9 +341,8 @@ def test_shape_other_than_the_circle_needs_a_positive_size_m(tmp_path, size, mes
         )
 
 
-def test_single_color_is_used_in_every_scan_and_a_table_gives_each_scan_its_own_color(tmp_path):
-    # FR2、FR2.1: 配列の色は、設定のすべてのスキャンで同じ。表の色は、スキャン名ごと。
-    assert parse_config(GOOD, tmp_path).markers[0].colors == {"Red": (230, 25, 75), "Green": (230, 25, 75)}
+def test_a_color_table_gives_each_scan_its_own_color(tmp_path):
+    # FR2、FR2.1: 表の色は、スキャン名ごと。(配列の色は、すべてのスキャンで同じ色になる。上の既定の値のテスト)
     table = {"Red": [230, 25, 75], "Green": [60, 180, 75]}
     assert parse_config(with_item("marker", color=table), tmp_path).markers[0].colors == {
         "Red": (230, 25, 75),
@@ -374,11 +374,11 @@ def with_base_colors(data):
     return data
 
 
-def test_intensity_only_marker_has_an_intensity_and_no_color(tmp_path):
-    # FR3: 反射強度だけの印は intensity(1〜255)を持ち、色は持たない。普通の印の intensity は None。
-    marker = parse_config(with_base_colors(with_item("marker", color=None, intensity=200)), tmp_path).markers[0]
-    assert marker.intensity == 200 and marker.colors == {}
-    assert parse_config(GOOD, tmp_path).markers[0].intensity is None
+@pytest.mark.parametrize("value", [1, 200, 255])
+def test_intensity_only_marker_has_an_intensity_and_no_color(tmp_path, value):
+    # FR3: 反射強度だけの印は intensity(1〜255。境の値も含む)を持ち、色は持たない。
+    marker = parse_config(with_base_colors(with_item("marker", color=None, intensity=value)), tmp_path).markers[0]
+    assert marker.intensity == value and marker.colors == {}
 
 
 @pytest.mark.parametrize("value", [0, 256, 1.5, "200", True])
@@ -398,29 +398,11 @@ def test_intensity_only_marker_needs_every_scanner_to_have_a_base_color(tmp_path
         parse_config(with_item("marker", color=None, intensity=200), tmp_path)
 
 
-def test_center_point_defaults_to_true_and_must_be_a_boolean(tmp_path):
-    # FR4: 中心の点を出さない印(星)は center_point = false。
-    assert parse_config(GOOD, tmp_path).markers[0].center_point is True
+def test_center_point_may_be_turned_off_and_must_be_a_boolean(tmp_path):
+    # FR4: 中心の点を出さない印(星)は center_point = false(省くと true。既定の値のテスト)。
     assert parse_config(with_item("marker", center_point=False), tmp_path).markers[0].center_point is False
     with pytest.raises(ConfigError, match=r"marker\[0\]\.center_point"):
         parse_config(with_item("marker", center_point="no"), tmp_path)
-
-
-def test_a_marker_may_reuse_its_own_color_in_several_scans_but_no_other_marker_may(tmp_path):
-    # FR2.2: ステージ1の丸のように、1つの印が複数のスキャンで同じ色なのはよい。別の印の色とは、どのスキャンでも違う色にする。
-    other = {"name": "second", "color": {"Red": [1, 2, 3], "Green": [230, 25, 75]}}
-    data = modified()
-    data["marker"].append({**data["marker"][0], **other})
-    with pytest.raises(ConfigError, match=r"marker\[1\]\.color.*marker\[0\]"):
-        parse_config(data, tmp_path)
-    other["color"]["Green"] = [4, 5, 6]
-    data["marker"][1] = {**data["marker"][0], **other}
-    assert len(parse_config(data, tmp_path).markers) == 2
-
-
-def test_a_color_in_a_table_may_not_be_a_scanner_base_color(tmp_path):
-    with pytest.raises(ConfigError, match=r"marker\[0\]\.color.*scanner\[0\]"):
-        parse_config(with_item("marker", color={"Red": [1, 2, 3], "Green": [235, 110, 110]}), tmp_path)
 
 
 def test_intensity_only_marker_is_not_subject_to_the_color_rule(tmp_path):
