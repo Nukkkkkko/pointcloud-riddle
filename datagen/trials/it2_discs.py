@@ -244,7 +244,17 @@ def main() -> None:
 
     # --- pcgen の処理を通して、写り方を確かめる ---
     specs = tuple(
-        MarkerSpec(name, "circle", tuple(map(float, c)), RADIUS, float(d), DEPTH, COLORS[name], dummy, visible_in)
+        MarkerSpec(
+            name,
+            "circle",
+            tuple(map(float, c)),
+            2 * RADIUS,
+            float(d),
+            DEPTH,
+            dict.fromkeys(world, COLORS[name]),
+            dummy,
+            visible_in,
+        )
         for name, c, d, dummy, visible_in in (
             ("red", r[0], real_direction, False, (T, S)),
             ("yellow", r[1], real_direction, False, (T, S)),
@@ -264,9 +274,9 @@ def main() -> None:
     print("\n[config.toml に貼る]")
     for m in specs:
         print(f'[[marker]]\nname = "{m.name}"\nshape = "circle"\ncenter = [{", ".join(f"{x:.3f}" for x in m.center)}]')
-        print(f"radius_m = {m.radius_m}\ndirection_deg = {m.direction_deg}\ndepth_m = {m.depth_m}")
+        print(f"radius_m = {m.size_m / 2}\ndirection_deg = {m.direction_deg}\ndepth_m = {m.depth_m}")
         print(
-            f"color = {list(m.color)}\ndummy = {str(m.dummy).lower()}\nvisible_in = {list(m.visible_in)}\n".replace(
+            f"color = {list(m.colors[T])}\ndummy = {str(m.dummy).lower()}\nvisible_in = {list(m.visible_in)}\n".replace(
                 "'", '"'
             )
         )
