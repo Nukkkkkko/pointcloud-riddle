@@ -1,7 +1,7 @@
 # 点群データを作ってから site/ をGitHub Pagesに公開する。秘密情報は使わない。
 # 点群データ(site/data/)と正解ファイル(datagen/out/)はリポジトリに入れず、ここで作る。
 #
-# - develop への push、main・develop 向けのプルリクエスト:確かめるだけ(テスト、データ生成、公開用の束づくり)
+# - develop への push、プルリクエスト(どのブランチ向けでも。重ねたプルリクエストも含む):確かめるだけ(テスト、データ生成、公開用の束づくり)
 # - main への push:確かめてから公開する
 # - 手動実行:どのブランチでも確かめる。公開は main のときだけ
 #
@@ -12,7 +12,6 @@ on:
   push:
     branches: [main, develop]
   pull_request:
-    branches: [main, develop]
   workflow_dispatch:
 
 permissions:
