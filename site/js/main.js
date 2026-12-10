@@ -136,7 +136,7 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick }
   $('reset-all-button').addEventListener('click', () => {
     flow.resetAll();
     for (const { checkbox } of scanRows.values()) checkbox.checked = true; // 表示のチェックは入れ直す(Aが現れたときも表示で出す)
-    setMessage('すべて元の位置に戻しました。');
+    setMessage(flow.index > 0 ? `ステージ${flow.index + 1}の最初に戻しました。` : 'すべて元の位置に戻しました。');
     refresh();
   });
   for (const input of document.querySelectorAll('input[name="color-mode"]')) {

@@ -21,6 +21,7 @@ export function scanBounds(positions) {
 // 基準(T)を左、動かす(S)を右に、外形の横(x)が gapM だけあくように並べ、2つ全体の中心を x = 0 にする。
 // 奥行き(z)は外形の中心を 0 に、底(y)は床の 0 にそろえる。
 // 現れるスキャン(reveal。A)は、基準の右に、同じすきまをあけて置く(ステージ1が済むと、SがTに重なるので、Sが居た場所の近く)。
+// すきまは、基準(T)の外形の右端から測る。つないだSの外形はTとほぼ同じ範囲を覆うので、実データではすきまが 0.5 m ではなく約 0.47 m になる。
 // どれでもない残りは、Tの外形の中心に重ねる。
 export function placeScans(bounds, { base, moving, reveal }, gapM) {
   const width = (name) => bounds.get(name).max[0] - bounds.get(name).min[0];

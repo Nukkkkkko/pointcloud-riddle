@@ -73,7 +73,7 @@ export class PointViewer {
     this.container = container;
     // name -> { group, points: スキャンの点、rgb: その元の色、values: その反射強度の値、
     //           layers: 色の切り替えに従う層(スキャンの点、中心の点、反射強度でだけ見える印の中心の点)、
-    //           intensityOnly: 反射強度の表示のときだけ見せる中心の点、centerSpecs: 当たりの判定用の中心の点、placement: 置き場所 [x, y, z] }
+    //           intensityOnly: 反射強度の表示のときだけ見せる中心の点、centers: 当たりの判定用の中心の点(loader の centers)、placement: 置き場所 [x, y, z] }
     this.entries = new Map();
     this.pickMarkers = [];
     this.needsRender = true;
@@ -114,7 +114,7 @@ export class PointViewer {
     for (const scan of scans) {
       const intensity = new Uint8Array(scan.count * 3);
       scan.intensity.forEach((v, i) => intensity.set(intensityColor(v), i * 3));
-      const main = makeLayer(scan.positions, new Uint8Array(scan.colors), intensity, this.pointSize, 1);
+      const main = makeLayer(scan.positions, scan.colors, intensity, this.pointSize, 1);
       // 中心の点は、スキャンと同じグループに入れる(つないだときに一緒に動く)。色は表示の切り替えに従う(RGBでは印の色)。
       // 反射強度でだけ見える印の中心の点は、RGBの表示では描かない(ほかの点と同じで、場所が分からないように)。
       const centerLayer = (list) =>
@@ -131,19 +131,13 @@ export class PointViewer {
       group.matrixAutoUpdate = false;
       group.add(main.points, centers.points, intensityOnly.points);
       this.scene.add(group);
-      const centerSpecs = scan.centers.map(({ position, color, intensity: value, match }) => ({
-        local: new THREE.Vector3(...position),
-        color,
-        intensity: value,
-        match,
-      }));
       this.entries.set(scan.name, {
         group,
         points: main.points,
         rgb: main.rgb,
         layers: [main, centers, intensityOnly],
         intensityOnly: intensityOnly.points,
-        centerSpecs,
+        centers: scan.centers,
         values: scan.intensity,
         placement: [0, 0, 0],
       });
@@ -265,8 +259,9 @@ export class PointViewer {
           intensity: entry.values[h.index],
         });
       }
-      for (const { local, ...spec } of entry.centerSpecs) {
-        centers.push({ scan, position: local.clone().applyMatrix4(entry.group.matrixWorld).toArray(), ...spec });
+      for (const c of entry.centers) {
+        const position = new THREE.Vector3(...c.position).applyMatrix4(entry.group.matrixWorld).toArray();
+        centers.push({ ...c, scan, position });
       }
     }
     const { origin, direction } = this.raycaster.ray;
