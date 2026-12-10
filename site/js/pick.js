@@ -6,26 +6,32 @@
 
 const sameColor = (a, b) => a.every((v, i) => v === b[i]);
 
+// 点 h(色と反射強度)が、中心の点 c の印の点か。
+// match が 'intensity' の印(反射強度でだけ見える印)は、反射強度の表示のときだけ、反射強度の値が同じ点。ほかは、どちらの表示でも元の色が同じ点。
+const marks = (c, h, colorMode) =>
+  c.match === 'intensity' ? colorMode === 'intensity' && c.intensity === h.intensity : sameColor(c.color, h.color);
+
 // ray: { origin: [x, y, z], direction: [x, y, z](長さ1) }。
-// pointHits: スキャンの普通の点の当たり。{ distance: カメラからの奥行き, distanceToRay: レイからの距離, color: 元の RGB(反射強度の表示でも元の色) }。
-// centers: 中心の点。{ position: [x, y, z](画面に出ている座標), color: [r, g, b] }。1つのスキャンで同じ色の印は1つだけ。
+// pointHits: スキャンの普通の点の当たり。{ distance: カメラからの奥行き, distanceToRay: レイからの距離, color: 元の RGB(反射強度の表示でも元の色), intensity: 反射強度の値 }。
+// centers: 中心の点。{ position: [x, y, z](画面に出ている座標), color: [r, g, b], intensity, match: 'color' | 'intensity' }。1つのスキャンで同じ色の印は1つだけ。match が省かれていれば 'color'。
 // pxWorld: 画面上の当たりの幅(px)が、奥行き1 m で何 m になるか。minWidthM: 当たりの幅の下限(m)。描かれている点が押した所を覆う、レイからの距離にする(四角に描かれる点なら、その外接円の半径)。
-// frontBandM: 手前の面とみなす奥行きの幅(m)。
+// frontBandM: 手前の面とみなす奥行きの幅(m)。colorMode: いまの表示('rgb' か 'intensity')。省くと 'rgb'。
 // どの点も、その点の奥行きでの幅(pxWorld x 奥行き。ただし minWidthM 以上)の中だけを当たりにする。
 // 押した所を覆っているのは、レイから minWidthM までの点。
 // 中心の点そのものも、その幅の中なら点と同じように数える。手前の面に印の色が2つあれば、レイにいちばん近い点の色にする。
 // 選んだ中心の点をそのまま返す。なければ null。
-export function choosePick(ray, pointHits, centers, { pxWorld, minWidthM, frontBandM }) {
+export function choosePick(ray, pointHits, centers, { pxWorld, minWidthM, frontBandM, colorMode = 'rgb' }) {
   const widthAt = (depth) => Math.max(minWidthM, pxWorld * depth);
   const hits = pointHits.map((h) => ({
     depth: h.distance,
     offset: h.distanceToRay,
-    center: centers.find((c) => sameColor(c.color, h.color)),
+    center: centers.find((c) => marks(c, h, colorMode)),
   }));
   for (const c of centers) {
     const rel = c.position.map((v, i) => v - ray.origin[i]);
     const depth = rel.reduce((sum, v, i) => sum + v * ray.direction[i], 0);
-    if (depth > 0)
+    // 反射強度でだけ見える印の中心の点は、RGBの表示では描かれない(ほかの点と同じ)ので、点として数えない。
+    if (depth > 0 && (c.match !== 'intensity' || colorMode === 'intensity'))
       hits.push({ depth, offset: Math.hypot(...rel.map((v, i) => v - depth * ray.direction[i])), center: c });
   }
   const inside = hits.filter((h) => h.offset <= widthAt(h.depth));
