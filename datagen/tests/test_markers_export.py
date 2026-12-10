@@ -20,7 +20,7 @@ from helpers import box_target, grid_residuals, mean_error_mm, min_triangle_angl
 from pcgen.cli import generate, main
 from pcgen.config import MarkerSpec, load_config, parse_config
 from pcgen.export import ExportError, write_excluded, write_ground_truth, write_scans
-from pcgen.markers import MarkerPlacementError, center_points, check_visibility, paint_markers
+from pcgen.markers import SHAPES, MarkerPlacementError, center_points, check_visibility, paint_markers
 from pcgen.mesh import load_target
 from pcgen.scanner import build_scene, scan, split_by_objects, yaw_matrix
 
@@ -594,23 +594,21 @@ def test_manifest_has_stages_point_scale_and_centers_in_coordinate_order_without
     ]
 
 
-def test_manifest_gives_an_intensity_only_marker_the_scanner_base_color_and_leaves_out_a_marker_without_center_point(
+def test_manifest_gives_an_intensity_only_marker_each_scanners_own_base_color_and_the_set_intensity(
     tmp_path, cube_scans
 ):
-    # FR3.2、FR4: 反射強度だけの印の中心の点は、そのスキャンのベース色と決めた反射強度で、match は "intensity"。
-    # 中心の点のない印(星)は、manifest に出ない。
-    config = parse_config({**CUBE_CONFIG, "marker": SHAPE_MARKERS}, tmp_path)
-    centers = {"t": {"B": np.array([0.3, 0.0, 0.0])}, "i": {"B": np.array([0.2, 0.0, 0.0])}, "s": {}}
-    scans = [dataclasses.replace(s, colors=s.colors.copy(), intensity=s.intensity.copy()) for s in cube_scans]
-    scans[1].colors[:5], scans[1].intensity[:5] = (1, 2, 3), [50, 60, 70, 80, 90]
-    write_scans(scans, tmp_path, config, centers)
+    # FR3.2: 反射強度だけの印の中心の点は、そのスキャンのスキャナのベース色と、決めた反射強度で、match は "intensity"。
+    scanners = [{**s, "color": c} for s, c in zip(CUBE_CONFIG["scanner"], ([1, 1, 1], [10, 20, 30], [40, 50, 60]))]
+    marker = {**SHAPE_MARKERS[1], "visible_in": ["B", "C"]}
+    config = parse_config({**CUBE_CONFIG, "scanner": scanners, "marker": [marker]}, tmp_path)
+    centers = {"i": {"B": np.array([0.2, 0.0, 0.0]), "C": np.array([0.3, 0.0, 0.0])}}
+    write_scans(cube_scans, tmp_path, config, centers)
     manifest = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
-    assert [s["centers"] for s in manifest["scans"] if s["name"] == "B"] == [
-        [
-            {"position": [0.2, 0.0, 0.0], "color": [200, 200, 200], "intensity": 77, "match": "intensity"},
-            {"position": [0.3, 0.0, 0.0], "color": [1, 2, 3], "intensity": 70, "match": "color"},
-        ]
-    ]
+    assert {s["name"]: s["centers"] for s in manifest["scans"]} == {
+        "A": [],
+        "B": [{"position": [0.2, 0.0, 0.0], "color": [10, 20, 30], "intensity": 77, "match": "intensity"}],
+        "C": [{"position": [0.3, 0.0, 0.0], "color": [40, 50, 60], "intensity": 77, "match": "intensity"}],
+    }
 
 
 def test_ground_truth_has_markers_with_painted_counts_and_the_real_pairs_of_each_stage(tmp_path, cube_scans):
@@ -824,10 +822,14 @@ def cube_scans():
     return scan_cube((("A", 0.0), ("B", 20.0), ("C", 180.0)))
 
 
+def copy_scans(scans):
+    return [dataclasses.replace(s, colors=s.colors.copy(), intensity=s.intensity.copy()) for s in scans]
+
+
 @pytest.fixture
 def fresh_scans(cube_scans):
-    """色を塗り替えても元に戻る、スキャンの写し。"""
-    return [dataclasses.replace(s, colors=s.colors.copy()) for s in cube_scans]
+    """色と反射強度を塗り替えても元に戻る、スキャンの写し。"""
+    return copy_scans(cube_scans)
 
 
 def painted_mask(scan_result, color):
@@ -884,34 +886,40 @@ def test_paint_markers_skips_points_outside_the_depth_range(fresh_scans):
     assert not any(painted_mask(s, RED).any() for s in fresh_scans)
 
 
-# 形ごとの、型抜きの枠(差し渡しを1とした座標。横と高さが -1〜1)の中の点と外の点。形の式から離れた所を選んだ。
-SHAPE_PROBES = [
-    ("circle", (0.6, 0.6), (0.8, 0.8)),
-    ("square", (0.6, 0.6), (0.8, 0.0)),
-    ("triangle", (0.0, 0.5), (0.7, 0.5)),
-    ("diamond", (0.4, 0.2), (0.6, 0.5)),
-    ("heart", (0.0, -0.8), (0.0, 0.95)),  # 下の先と、上のくぼみ
-    ("spade", (0.0, -0.8), (0.9, -0.9)),  # 足と、足の横
-    ("club", (0.48, -0.15), (0.48, 0.45)),  # 右の葉と、上の葉と右の葉のあいだ
-    ("star", (0.0, 0.6), (0.7, 0.7)),  # 上の角と、角と角のあいだ
-]
+# 形ごとの、型抜きの枠(差し渡しを2とした座標。横と高さが -1〜1)の中(True)と外(False)の点。
+# 形の式の境から離れた所を選んだ。どの形も、ほかのどの形とも、どれかの点で見分けられる(下のテストで確かめる)。
+SHAPE_PROBES = {
+    "circle": [((0.6, 0.6), True), ((0.8, 0.8), False), ((-0.9, -0.1), True), ((-0.75, -0.45), True)],
+    "square": [((0.6, 0.6), True), ((0.8, 0.0), False)],
+    "triangle": [((0.0, 0.5), True), ((0.7, 0.5), False), ((-0.55, 0.15), False), ((-0.7, -0.6), True)],
+    "diamond": [((0.4, 0.2), True), ((0.6, 0.5), False), ((-0.8, -0.15), False), ((-0.1, -0.65), True)],
+    "heart": [((0.0, -0.8), True), ((0.0, 0.95), False), ((-0.9, 0.3), True)],  # 下の先、上のくぼみ、左の山
+    "spade": [((0.0, 0.8), True), ((0.6, -0.6), False), ((-0.65, 0.35), True), ((-0.8, 0.0), True)],  # 上の先、足の横
+    "club": [((0.48, -0.15), True), ((0.8, 0.5), False), ((-0.8, -0.15), True), ((-0.65, 0.35), False)],
+    "star": [((0.0, 0.6), True), ((0.7, 0.7), False), ((0.0, -0.6), False)],  # 上の角、角と角のあいだ、下の角のあいだ
+}
 
 
-@pytest.mark.parametrize(("shape", "inside", "outside"), SHAPE_PROBES)
-def test_paint_markers_paints_inside_each_shape_and_not_outside(fresh_scans, shape, inside, outside):
+def test_shape_probes_tell_every_shape_from_every_other_shape():
+    # 形の表を別の形に取り違えても、下の塗り方のテストが落ちるように、点の選び方を確かめる。
+    assert set(SHAPE_PROBES) == set(SHAPES)
+    for shape, probes in SHAPE_PROBES.items():
+        for other in set(SHAPES) - {shape}:
+            assert any(bool(SHAPES[other](x, y)) != inside for (x, y), inside in probes), (shape, other)
+
+
+@pytest.mark.parametrize("shape", SHAPE_PROBES)
+def test_paint_markers_paints_inside_each_shape_and_not_outside(fresh_scans, shape):
     # FR1.1: 形ごとに、型抜きの枠の中の点は塗り、外の点は塗らない。+x の面の中心(0.5, 0.5, 0)から、横は -z の向き。
     marker = dataclasses.replace(FACE_MARKER, shape=shape, size_m=0.8)
     counts = paint_markers([marker], fresh_scans)
     scan_a = fresh_scans[0]
     painted = painted_mask(scan_a, RED)
     assert painted.sum() == counts["red"]["A"] > 12
-
-    def painted_at(x, y):
+    for (x, y), inside in SHAPE_PROBES[shape]:
         distance = np.linalg.norm(scan_a.exact_world - [0.5, 0.5 + y * 0.4, -x * 0.4], axis=1)
         assert distance.min() < 0.03  # 調べる場所に、スキャンの点がある
-        return painted[distance.argmin()]
-
-    assert painted_at(*inside) and not painted_at(*outside)
+        assert painted[distance.argmin()] == inside, (x, y)
 
 
 def test_paint_markers_paints_each_scan_in_its_own_color(fresh_scans):
@@ -924,15 +932,19 @@ def test_paint_markers_paints_each_scan_in_its_own_color(fresh_scans):
     assert not painted_mask(scan_a, green).any() and not painted_mask(scan_b, RED).any()
 
 
-def test_paint_markers_with_an_intensity_only_marker_keeps_the_colors_and_sets_the_intensity(fresh_scans):
-    # FR3.1: 反射強度だけの印は、色を変えず、塗る点の反射強度だけを決めた値にする。ほかの点の反射強度は変えない。
-    before = [(s.colors.copy(), s.intensity.copy()) for s in fresh_scans]
-    counts = paint_markers([dataclasses.replace(FACE_MARKER, colors={}, intensity=200)], fresh_scans)
-    for s, (colors, intensity) in zip(fresh_scans, before, strict=True):
-        assert np.array_equal(s.colors, colors)
-        changed = s.intensity != intensity
-        assert (s.intensity[changed] == 200).all() and changed.sum() <= counts["red"][s.name]
-    assert counts["red"]["A"] > 20 and (fresh_scans[0].intensity == 200).sum() >= counts["red"]["A"]
+def test_paint_markers_with_an_intensity_only_marker_paints_the_same_points_but_only_their_intensity(fresh_scans):
+    # FR3.1: 反射強度だけの印は、色の印と同じ点に、色を変えず、反射強度だけを決めた値にする。ほかの点は変えない。
+    original = copy_scans(fresh_scans)
+    by_color = copy_scans(fresh_scans)
+    counts = paint_markers([FACE_MARKER], by_color)
+    paint_markers([dataclasses.replace(FACE_MARKER, colors={}, intensity=200)], fresh_scans)
+    for s, before, colored in zip(fresh_scans, original, by_color, strict=True):
+        painted = painted_mask(colored, RED)
+        assert painted.sum() == counts["red"][s.name]
+        assert np.array_equal(s.colors, before.colors)
+        assert (s.intensity[painted] == 200).all()
+        assert np.array_equal(s.intensity[~painted], before.intensity[~painted])
+    assert counts["red"]["A"] > 20 and counts["red"]["B"] > 20
 
 
 def test_check_visibility_accepts_the_expected_scans_and_names_the_mismatch():
