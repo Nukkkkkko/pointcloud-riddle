@@ -212,7 +212,7 @@ def _parse_marker(index: int, table: dict, known: set[str]) -> MarkerSpec:
         size_m=2 * _positive(table, "radius_m", where) if shape == "circle" else _positive(table, "size_m", where),
         direction_deg=_number(table, "direction_deg", where),
         depth_m=_positive(table, "depth_m", where),
-        colors={} if intensity else _parse_marker_colors(table, where, known, visible_in),
+        colors={} if intensity is not None else _parse_marker_colors(table, where, known, visible_in),
         dummy=dummy,
         visible_in=visible_in,
         intensity=intensity,

@@ -71,20 +71,16 @@ def _center(config: Config, m: MarkerSpec, centers: Centers, scan: ScanResult) -
     match は、当たりが色と反射強度のどちらで見分けるか。
     """
     if m.intensity is not None:
-        color = next(s.color for s in config.scanners if s.name == scan.name)
-        return {
-            "position": centers[m.name][scan.name].tolist(),
-            "color": list(color),
-            "intensity": m.intensity,
-            "match": "intensity",
-        }
-    color = m.colors[scan.name]
-    painted = np.all(scan.colors == color, axis=1)
+        base = next(s.color for s in config.scanners if s.name == scan.name)
+        color, intensity, match = base, m.intensity, "intensity"
+    else:
+        color, match = m.colors[scan.name], "color"
+        intensity = round(float(np.median(scan.intensity[np.all(scan.colors == color, axis=1)])))
     return {
         "position": centers[m.name][scan.name].tolist(),
         "color": list(color),
-        "intensity": round(float(np.median(scan.intensity[painted]))),
-        "match": "color",
+        "intensity": intensity,
+        "match": match,
     }
 
 
