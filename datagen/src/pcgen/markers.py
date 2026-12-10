@@ -1,7 +1,7 @@
 """設定に1つずつ書いた印を、型抜きするように塗る。
 
 印の中心からのずれを「型抜きの方向に直交する横の軸」と「高さ」に分け、形の内側で、奥行きが
-範囲内の点を、すべてのスキャンで印のスキャンごとの色に塗る(反射強度だけの印は、色を変えず反射強度だけを変える)。
+範囲内の点を、すべてのスキャンで印のスキャンごとの色に塗る(形もスキャンごとに変えられる)(反射強度だけの印は、色を変えず反射強度だけを変える)。
 塗った点の数は、写り方の確かめと正解ファイルに使う。
 """
 
@@ -85,7 +85,7 @@ def paint_markers(specs: tuple[MarkerSpec, ...], scans: list[ScanResult], nose_i
         for scan in scans:
             offset = scan.exact_world - np.array(spec.center)
             half = spec.size_m / 2
-            inside = (np.abs(offset @ depth_axis) <= spec.depth_m) & SHAPES[spec.shape](
+            inside = (np.abs(offset @ depth_axis) <= spec.depth_m) & SHAPES[spec.shape_in(scan.name)](
                 (offset @ side_axis) / half, offset[:, 1] / half
             )
             if (inside & (scan.object_ids == nose_id)).any():
