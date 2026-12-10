@@ -340,10 +340,13 @@ def test_manifest_gives_every_painted_disc_a_center_point_and_never_says_which_i
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     centers = {s["name"]: s["centers"] for s in manifest["scans"]}
     assert {name: len(c) for name, c in centers.items()} == {A: 0, S: 4, T: 4}
-    assert all(set(c) == {"position", "color"} for s in centers.values() for c in s)
+    assert all(set(c) == {"position", "color", "intensity", "match"} for s in centers.values() for c in s)
+    assert all(c["match"] == "color" for s in centers.values() for c in s)
     assert not re.search(r"dummy|real|本物|ダミー", manifest_path.read_text(encoding="utf-8"))
     for name in (S, T):  # 位置と色は、正解ファイルの中心の点と同じ(座標の順に並ぶだけ)
-        expected = sorted((m["centers"][name], list(m["color"])) for m in truth[0]["markers"] if name in m["centers"])
+        expected = sorted(
+            (m["centers"][name], list(m["colors"][name])) for m in truth[0]["markers"] if name in m["centers"]
+        )
         assert [(c["position"], c["color"]) for c in centers[name]] == expected
 
 
@@ -535,12 +538,38 @@ def export_config(tmp_path):
     return parse_config(data, tmp_path)
 
 
+# 色のハートの印 t、反射強度だけの丸の印 i、中心の点のない星の印 s(B の色だけ持つ)。
+_AT = {"center": [0, 0, 0], "direction_deg": 0, "depth_m": 0.1, "visible_in": ["B"]}
+SHAPE_MARKERS = [
+    {**_AT, "name": "t", "shape": "heart", "size_m": 0.3, "color": [1, 2, 3]},
+    {**_AT, "name": "i", "shape": "circle", "radius_m": 0.1, "intensity": 77},
+    {**_AT, "name": "s", "shape": "star", "size_m": 0.2, "color": {"B": [4, 5, 6]}, "center_point": False},
+]
+# 印ごと・スキャンごとの、塗った点の反射強度の中央値(painted_scans が、この中央値になるように塗る)。
+EXPORT_MEDIANS = {("a", "B"): 100, ("a", "C"): 110, ("b", "B"): 120, ("c", "B"): 130, ("d", "B"): 140, ("d", "C"): 150}
+
+
+def painted_scans(fresh_scans, markers):
+    """中心の点のある (印, スキャン) ごとに、別々の9点を、印の色と、中央値が EXPORT_MEDIANS の反射強度で塗ったスキャン。
+
+    反射強度は 中央値-4 〜 中央値+4 の9通りで、いちばん上の点だけ 255 にする(平均では中央値にならない)。
+    """
+    by_name = {s.name: s for s in fresh_scans}
+    colors = {m["name"]: m["color"] for m in markers}
+    for row, ((name, scan_name), median) in enumerate(EXPORT_MEDIANS.items()):
+        rows = slice(9 * row, 9 * row + 9)
+        by_name[scan_name].colors[rows] = colors[name]
+        by_name[scan_name].intensity[rows] = [*range(median - 4, median + 4), 255]
+    return fresh_scans
+
+
 def test_manifest_has_stages_point_scale_and_centers_in_coordinate_order_without_saying_which_is_real(
-    tmp_path, cube_scans
+    tmp_path, fresh_scans
 ):
-    # FR4.2、FR4.3、FR15、NFR2: 段と大きさは設定のまま。中心の点はスキャンごとに、座標の順(設定の順ではない)で持つ。
+    # FR3.2、FR4.2、FR4.3、FR15、NFR2: 段と大きさは設定のまま。中心の点はスキャンごとに、座標の順(設定の順ではない)で持つ。
     # 本物にもダミーにも同じ形の中心の点が付き、本物かダミーか、印の名前は、キーにも値にも出ない。
-    write_scans(cube_scans, tmp_path, export_config(tmp_path), EXPORT_CENTERS)
+    # 反射強度の表示で描く値(intensity)は、色の印では、そのスキャンで塗った点の反射強度の中央値。
+    write_scans(painted_scans(fresh_scans, EXPORT_MARKERS), tmp_path, export_config(tmp_path), EXPORT_CENTERS)
     text = (tmp_path / "manifest.json").read_text(encoding="utf-8")
     manifest = json.loads(text)
     assert set(manifest) == {"scans", "stages", "center_point_scale", "scan_gap_m", "grid", "pick"}
@@ -549,19 +578,38 @@ def test_manifest_has_stages_point_scale_and_centers_in_coordinate_order_without
     assert manifest["stages"] == [{"base": "B", "moving": "C", "reveal": ["A"], "threshold_mm": 20.0, "hint": "選ぶ"}]
     assert (manifest["center_point_scale"], manifest["scan_gap_m"]) == (2.5, 0.8)
     assert all(set(s) == {"name", "file", "count", "offsets", "centers"} for s in manifest["scans"])
-    assert all(set(c) == {"position", "color"} for s in manifest["scans"] for c in s["centers"])
+    assert all(set(c) == {"position", "color", "intensity", "match"} for s in manifest["scans"] for c in s["centers"])
     assert not re.search(r"dummy|real|本物|ダミー", text)
     centers = {s["name"]: s["centers"] for s in manifest["scans"]}
     assert centers["A"] == []
     assert centers["B"] == [
-        {"position": [0.2, 0.5, 0.0], "color": [9, 9, 9]},
-        {"position": [0.3, 0.0, 0.0], "color": [1, 2, 3]},
-        {"position": [0.4, 1.0, 0.0], "color": [7, 8, 9]},
-        {"position": [0.5, 0.0, 0.0], "color": [4, 5, 6]},
+        {"position": [0.2, 0.5, 0.0], "color": [9, 9, 9], "intensity": 120, "match": "color"},
+        {"position": [0.3, 0.0, 0.0], "color": [1, 2, 3], "intensity": 100, "match": "color"},
+        {"position": [0.4, 1.0, 0.0], "color": [7, 8, 9], "intensity": 140, "match": "color"},
+        {"position": [0.5, 0.0, 0.0], "color": [4, 5, 6], "intensity": 130, "match": "color"},
     ]
     assert centers["C"] == [
-        {"position": [0.1, 0.0, 0.0], "color": [1, 2, 3]},
-        {"position": [0.6, 1.0, 0.0], "color": [7, 8, 9]},
+        {"position": [0.1, 0.0, 0.0], "color": [1, 2, 3], "intensity": 110, "match": "color"},
+        {"position": [0.6, 1.0, 0.0], "color": [7, 8, 9], "intensity": 150, "match": "color"},
+    ]
+
+
+def test_manifest_gives_an_intensity_only_marker_the_scanner_base_color_and_leaves_out_a_marker_without_center_point(
+    tmp_path, cube_scans
+):
+    # FR3.2、FR4: 反射強度だけの印の中心の点は、そのスキャンのベース色と決めた反射強度で、match は "intensity"。
+    # 中心の点のない印(星)は、manifest に出ない。
+    config = parse_config({**CUBE_CONFIG, "marker": SHAPE_MARKERS}, tmp_path)
+    centers = {"t": {"B": np.array([0.3, 0.0, 0.0])}, "i": {"B": np.array([0.2, 0.0, 0.0])}, "s": {}}
+    scans = [dataclasses.replace(s, colors=s.colors.copy(), intensity=s.intensity.copy()) for s in cube_scans]
+    scans[1].colors[:5], scans[1].intensity[:5] = (1, 2, 3), [50, 60, 70, 80, 90]
+    write_scans(scans, tmp_path, config, centers)
+    manifest = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
+    assert [s["centers"] for s in manifest["scans"] if s["name"] == "B"] == [
+        [
+            {"position": [0.2, 0.0, 0.0], "color": [200, 200, 200], "intensity": 77, "match": "intensity"},
+            {"position": [0.3, 0.0, 0.0], "color": [1, 2, 3], "intensity": 70, "match": "color"},
+        ]
     ]
 
 
@@ -576,9 +624,27 @@ def test_ground_truth_has_markers_with_painted_counts_and_the_real_pairs_of_each
     assert [m["dummy"] for m in markers.values()] == [False, True, False, True]
     assert markers["a"]["painted"] == {"A": 0, "B": 30, "C": 25} and markers["a"]["visible_in"] == ["B", "C"]
     assert markers["a"]["centers"] == {"B": [0.3, 0.0, 0.0], "C": [0.1, 0.0, 0.0]}
-    assert markers["b"]["centers"] == {"B": [0.2, 0.5, 0.0]} and markers["b"]["color"] == [9, 9, 9]
-    assert markers["a"]["center"] == [0.0, 0.0, 0.0] and markers["a"]["radius_m"] == 0.1
+    assert markers["b"]["centers"] == {"B": [0.2, 0.5, 0.0]}
+    assert markers["b"]["colors"] == {"A": [9, 9, 9], "B": [9, 9, 9], "C": [9, 9, 9]}  # 配列の色は、全スキャンで同じ
+    assert markers["a"]["center"] == [0.0, 0.0, 0.0] and markers["a"]["size_m"] == 0.2
     assert truth["stages"] == [{"base": "B", "moving": "C", "real_markers": ["a"]}]
+
+
+def test_ground_truth_markers_have_shape_size_per_scan_colors_intensity_and_center_point(tmp_path, cube_scans):
+    # FR11: 印ごとに、形、大きさ、スキャンごとの色、反射強度(反射強度だけの印だけ)、中心の点の有無。
+    path = tmp_path / "t.json"
+    config = parse_config({**CUBE_CONFIG, "marker": SHAPE_MARKERS}, tmp_path)
+    nothing = {m["name"]: {} for m in SHAPE_MARKERS}
+    write_ground_truth(cube_scans, config, nothing, nothing, path)
+    truth = {m["name"]: m for m in json.loads(path.read_text(encoding="utf-8"))["markers"]}
+    assert (truth["t"]["shape"], truth["t"]["size_m"], truth["t"]["colors"]) == (
+        "heart",
+        0.3,
+        {name: [1, 2, 3] for name in "ABC"},
+    )
+    assert truth["t"]["intensity"] is None and truth["t"]["center_point"] is True
+    assert (truth["i"]["size_m"], truth["i"]["colors"], truth["i"]["intensity"]) == (0.2, {}, 77)
+    assert truth["s"]["colors"] == {"B": [4, 5, 6]} and truth["s"]["center_point"] is False
 
 
 def test_mean_error_helper_matches_the_shared_align_case():
@@ -769,7 +835,9 @@ def painted_mask(scan_result, color):
 
 
 # 立方体の +z の面(z = 0.5)に、方角90°(+z の側)から見て円を型抜きする。見えるのは D(90°)で、A は面の裏側。
-Z_FACE_MARKER = dataclasses.replace(FACE_MARKER, center=(0.0, 0.5, 0.5), direction_deg=90.0, visible_in=("D",))
+Z_FACE_MARKER = dataclasses.replace(
+    FACE_MARKER, center=(0.0, 0.5, 0.5), direction_deg=90.0, colors=dict.fromkeys("AD", RED), visible_in=("D",)
+)
 
 
 @pytest.mark.parametrize(
