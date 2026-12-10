@@ -346,12 +346,12 @@ def parse_config(data: dict, base_dir: Path) -> Config:
             raise ConfigError(f"marker[{i}].name: marker[{marker_names.index(name)}] と重なっています(値: {name!r})")
     # 印の色は、色だけで印を見分けるので、ほかの印とも、スキャナのベース色とも違う色にする。
     # 1つの印が複数のスキャンで同じ色なのはよい(ステージ1の丸)。反射強度だけの印は色がないので、対象外。
-    used = {s.color: f"scanner[{i}]" for i, s in enumerate(parsed_scanners) if s.color is not None}
+    used = {s.color: f"scanner[{i}].color({s.name})" for i, s in enumerate(parsed_scanners) if s.color is not None}
     for i, m in enumerate(parsed_markers):
-        mine = set(m.colors.values())
-        for color in sorted(mine & used.keys()):
-            raise ConfigError(f"marker[{i}].color: {used[color]} と同じ色です(値: {list(color)})")
-        used |= dict.fromkeys(mine, f"marker[{i}]")
+        if clash := next(((name, c) for name, c in m.colors.items() if c in used), None):
+            raise ConfigError(f"marker[{i}].color.{clash[0]}: {used[clash[1]]} と同じ色です(値: {list(clash[1])})")
+        for name, color in m.colors.items():
+            used.setdefault(color, f"marker[{i}].color.{name}")
         if m.intensity is not None:
             # 中心の点は、そのスキャンのベース色のまま描くので、ベース色のないスキャナがあると決められない。
             for spec in parsed_scanners:

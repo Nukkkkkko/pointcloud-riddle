@@ -69,6 +69,9 @@ def _center(config: Config, m: MarkerSpec, centers: Centers, scan: ScanResult) -
 
     intensity は、反射強度の表示で描く値(色の印は、そのスキャンで塗った点の反射強度の中央値)。
     match は、当たりが色と反射強度のどちらで見分けるか。
+
+    中央値は、そのスキャンで印の色になっている点すべてから取る。ほかの点がその色を持たないことが前提
+    (印の色はスキャナのベース色とも違うと設定で確かめる。印を置くステージでは、テクスチャの色は使わない)。
     """
     if m.intensity is not None:
         base = next(s.color for s in config.scanners if s.name == scan.name)

@@ -47,7 +47,8 @@ def _club(x, y):
     return (x**2 + (y - 0.45) ** 2 < r2) | ((np.abs(x) - 0.48) ** 2 + (y + 0.15) ** 2 < r2) | stem
 
 
-def _star(x, y, points=5, inner=0.45):
+def _star(x, y):
+    points, inner = 5, 0.45  # 角の数、くぼみの半径(角の先を1として)
     angle = np.arctan2(x, y) % (2 * np.pi / points)
     angle = np.minimum(angle, 2 * np.pi / points - angle)
     half = np.pi / points
