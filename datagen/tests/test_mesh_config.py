@@ -27,7 +27,14 @@ GOOD = {
         }
     ],
     "stage": [
-        {"base": "Red", "moving": "Green", "reveal": [], "threshold_mm": 20.0, "hint": "同じ色の印を選ぶ"},
+        {
+            "base": "Red",
+            "moving": "Green",
+            "reveal": [],
+            "threshold_mm": 20.0,
+            "hint": "同じ色の印を選ぶ",
+            "cleared": "ステージ1クリア。",
+        },
     ],
     "scanner": [
         {"name": "Red", "azimuth_deg": 0, "distance_m": 2.5, "height_m": 1.0, "color": [235, 110, 110]},
@@ -257,7 +264,7 @@ def test_markers_stages_and_viewer_values_are_parsed_with_defaults(tmp_path):
     assert marker.visible_in == ("Red", "Green") and marker.dummy is False
     (stage,) = config.stages
     assert (stage.base, stage.moving, stage.reveal, stage.threshold_mm) == ("Red", "Green", (), 20.0)
-    assert stage.hint == "同じ色の印を選ぶ"
+    assert (stage.hint, stage.cleared) == ("同じ色の印を選ぶ", "ステージ1クリア。")
     assert config.center_point_scale == 2.0 and config.marker_min_points == 12
     assert config.scan_gap_m == 0.5
     assert (config.grid_size_m, config.grid_step_m, config.grid_color) == (6.0, 0.5, (48, 54, 61))
@@ -444,6 +451,8 @@ def test_duplicate_marker_names_and_old_marker_table_are_rejected(tmp_path):
         ("reveal", ["Green"]),  # moving と同じ
         ("reveal", ["Nowhere"]),
         ("threshold_mm", 0),
+        ("cleared", 3),  # 済んだときの文(FR14.2)も文字列
+        ("cleared", None),
         ("hint", 3),
         ("hint", None),
         ("hint", "{Blue}と{moving}を選ぶ"),  # 置き換えの名前は base と moving だけ。スキャン名を直接書くとここで止まる
