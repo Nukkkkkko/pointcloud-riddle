@@ -93,7 +93,7 @@ test('表示の変換は「置き場所 × 位置合わせの変換」。つな�
   sPoints.forEach((p, i) => assertClose(assert, applyTransform(onS, p), applyTransform(onT, tPoints[i]), 1e-6));
 });
 
-test('placementOf:つなぎ先を根までたどる。Sにつないだ A も、つなぐとTの置き場所になる。つなぐ順は関係ない(FR12.4)', () => {
+test('placementOf:つなぎ先を根までたどる。Sにつないだ A も、つなぐとTの置き場所になる。つなぐ順は関係ない(FR12.4、AC7)', () => {
   const places = placeScans(BOUNDS, STAGE, GAP);
   const connections = [
     { base: 'T', moving: 'S' },
@@ -102,25 +102,4 @@ test('placementOf:つなぎ先を根までたどる。Sにつないだ A も、�
   assert.deepEqual(placementOf('A', places, connections), places.get('T'));
   assert.deepEqual(placementOf('A', places, [...connections].reverse()), places.get('T'));
   assert.deepEqual(placementOf('A', places, connections.slice(0, 1)), places.get('A')); // Aはまだつないでいない
-});
-
-test('ステージ2が済むと、AはTの置き場所に置かれ、表示した点がTの点に重なる(AC7)', () => {
-  const places = placeScans(BOUNDS, STAGE, GAP);
-  const tPoints = [
-    [10.2, 0, 21],
-    [11.5, 0.9, 22],
-    [10.8, -0.5, 22.5],
-  ];
-  const toA = makeTransform([1, 0.3, 0], 40, [20, -0.4, 9]);
-  const aPoints = tPoints.map((p) => applyTransform(toA, p));
-  // ステージ2の基準の点は、ステージ1でつないだ座標(Tのスキャナ座標)で選ぶので、AもTの座標に合う
-  const aToT = fitRigidTransform(aPoints, tPoints);
-
-  const connections = [
-    { base: 'T', moving: 'S' },
-    { base: 'S', moving: 'A' },
-  ];
-  const onA = displayTransform(placementOf('A', places, connections), aToT);
-  const onT = displayTransform(placementOf('T', places, connections), identityTransform());
-  aPoints.forEach((p, i) => assertClose(assert, applyTransform(onA, p), applyTransform(onT, tPoints[i]), 1e-6));
 });

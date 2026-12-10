@@ -54,11 +54,11 @@ test('次に選ぶ点は、基準、動かす、の順に交互に案内され�
   const session = newSession();
   assert.equal(session.expectedPick(), null); // 基準と動かすを決める前
   session.select('A', 'B');
-  assert.deepEqual(session.expectedPick(), { side: 'base', scan: 'A', scans: ['A'], pair: 1, total: 3 });
+  assert.deepEqual(session.expectedPick(), { side: 'base', scans: ['A'], pair: 1, total: 3 });
   assert.equal(session.pickPoint('A', [0, 0, 0]).ok, true);
-  assert.deepEqual(session.expectedPick(), { side: 'moving', scan: 'B', scans: ['B'], pair: 1, total: 3 });
+  assert.deepEqual(session.expectedPick(), { side: 'moving', scans: ['B'], pair: 1, total: 3 });
   assert.equal(session.pickPoint('B', [1, 0, 0]).ok, true);
-  assert.deepEqual(session.expectedPick(), { side: 'base', scan: 'A', scans: ['A'], pair: 2, total: 3 });
+  assert.deepEqual(session.expectedPick(), { side: 'base', scans: ['A'], pair: 2, total: 3 });
 });
 
 test('基準の側が組のとき、案内の scans は組全体。動かす側の scans は動かすスキャンだけ(FR12.1)', () => {
@@ -83,7 +83,7 @@ test('最後に選んだ点から1つずつ取り消せる(FR3.5)', () => {
     session.picks.map((p) => p.scan),
     ['A', 'B'],
   );
-  assert.deepEqual(session.expectedPick(), { side: 'base', scan: 'A', scans: ['A'], pair: 2, total: 3 });
+  assert.deepEqual(session.expectedPick(), { side: 'base', scans: ['A'], pair: 2, total: 3 });
   assert.equal(session.undo().ok, true);
   assert.equal(session.undo().ok, true);
   assert.equal(session.picks.length, 0);
@@ -293,7 +293,7 @@ test('ずれが境の値を超えたら、動かさず選んだ組を全部消�
   assert.deepEqual(session.getTransform('B'), identityTransform());
   assert.equal(session.isConnected('B'), false);
   assert.equal(session.picks.length, 0);
-  assert.deepEqual(session.expectedPick(), { side: 'base', scan: 'A', scans: ['A'], pair: 1, total: 3 }); // 1組目から選び直せる
+  assert.deepEqual(session.expectedPick(), { side: 'base', scans: ['A'], pair: 1, total: 3 }); // 1組目から選び直せる
 
   assert.equal(connectWithGroundTruth(session, 'A-B').applied, true); // 選び直せば、つながる
 });
