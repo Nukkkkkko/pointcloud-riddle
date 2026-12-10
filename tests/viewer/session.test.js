@@ -136,6 +136,70 @@ test('全部戻すと、つないだスキャンがすべて元の位置と未�
   assert.equal(session.connections.length, 0);
 });
 
+test('基準にしたスキャンがつないだ組の一部なら、基準の側は組全体になる(FR12.1)', () => {
+  const session = newSession();
+  connectWithGroundTruth(session, 'A-B');
+  session.select('B', 'C');
+  assert.deepEqual(session.baseScans, ['B', 'A']); // 基準にしたスキャンが先頭
+  session.select('A', 'C'); // つないだ組のどちらからでも、同じ組になる
+  assert.deepEqual([...session.baseScans].sort(), ['A', 'B']);
+  session.select('C', 'D'); // つないでいないスキャンは、1つだけ
+  assert.deepEqual(session.baseScans, ['C']);
+});
+
+test('基準の側の重複(1 cm以内)と一直線の確かめは、スキャン名ではなく、基準の側の点の全体で行う(FR12.1、AC9)', () => {
+  const session = newSession();
+  connectWithGroundTruth(session, 'A-B');
+  session.select('B', 'C'); // 基準の側は、つないだAとBの組
+  assert.equal(session.pickPoint('B', [0, 0, 0]).ok, true);
+  assert.equal(session.pickPoint('C', [5, 5, 5]).ok, true);
+
+  const same = session.pickPoint('A', [0.005, 0, 0]); // Bの点と同じ場所を、Aから選ぶ
+  assert.equal(same.ok, false);
+  assert.match(same.reason, /ほぼ同じ場所/);
+  assert.equal(session.picks.length, 2);
+  assert.equal(session.pickPoint('A', [1, 0, 0]).ok, true); // 離れていれば、Aからも選べる
+  assert.equal(session.pickPoint('C', [5, 6, 5]).ok, true);
+
+  const collinear = session.pickPoint('B', [2, 0.01, 0]); // BとAの点をまたいで一直線
+  assert.equal(collinear.ok, false);
+  assert.match(collinear.reason, /一直線/);
+  assert.equal(session.picks.length, 4);
+});
+
+test('動かす側の重複と一直線の確かめは、基準の側の点とは混ぜない', () => {
+  const session = newSession();
+  session.select('A', 'B');
+  session.pickPoint('A', [0, 0, 0]);
+  assert.equal(session.pickPoint('B', [0.005, 0, 0]).ok, true); // 基準の側と同じ場所でも、動かす側の1点目は選べる
+  session.pickPoint('A', [1, 0, 0]);
+  assert.equal(session.pickPoint('B', [0.005, 0.5, 0]).ok, true);
+});
+
+test('全部戻すは、先頭の指定した数のつながりを残し、それ以降のスキャンだけを元の位置と未接続に戻す(FR12.3)', () => {
+  const session = newSession();
+  connectChain(session);
+  const kept = session.getTransform('B');
+  session.select('C', 'D'); // 選びかけの状態を作る
+  session.pickPoint('C', [0, 0, 0]);
+
+  session.resetAll(1); // A-B だけ残す
+  assert.deepEqual(session.getTransform('B'), kept);
+  assert.equal(session.isConnected('B'), true);
+  for (const name of ['C', 'D']) {
+    assert.deepEqual(session.getTransform(name), identityTransform());
+    assert.equal(session.isConnected(name), false);
+  }
+  assert.equal(session.connections.length, 1);
+  assert.equal(session.picks.length, 0);
+  assert.equal(session.expectedPick(), null);
+
+  assert.equal(connectWithGroundTruth(session, 'B-C').applied, true); // 戻したところから、つなぎ直せる
+
+  session.resetAll(0); // 数を省くか0なら、全部戻す
+  for (const name of NAMES) assert.equal(session.isConnected(name), false);
+});
+
 test('ずれが境の値を超えたら、動かさず選んだ組を全部消し、rejected と errorMm を返す(FR11、FR13)', () => {
   const session = newSession();
   const result = connectWithGroundTruth(session, 'A-B', [0.2, 0, 0]);
