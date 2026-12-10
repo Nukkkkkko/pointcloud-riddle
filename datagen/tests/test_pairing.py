@@ -72,7 +72,10 @@ def pairing_config(tmp_path, stages, markers, threshold_mm=1.0):
         "seed": 1,
         "object": {"mesh": "m.obj", "length_m": 1.0},
         "scan": {"angular_step_deg": 1.0},
-        "stage": [{"base": b, "moving": m, "reveal": [], "threshold_mm": threshold_mm, "hint": ""} for b, m in stages],
+        "stage": [
+            {"base": b, "moving": m, "reveal": [], "threshold_mm": threshold_mm, "hint": "", "cleared": ""}
+            for b, m in stages
+        ],
         "scanner": [
             {"name": n, "azimuth_deg": a, "distance_m": 3.0, "height_m": 1.0, "color": [10 * (a + 1), 0, 0]}
             for n, a in (("A", 0), ("B", 1), ("C", 2))

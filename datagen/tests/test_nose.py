@@ -41,6 +41,7 @@ moving = "C"
 reveal = []
 threshold_mm = 20.0
 hint = ""
+cleared = ""
 [nose]
 object = "deer"
 texture = "nose.png"
