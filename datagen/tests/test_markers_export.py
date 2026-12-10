@@ -738,6 +738,21 @@ def test_ground_truth_markers_have_shape_size_per_scan_colors_intensity_and_cent
     assert truth["s"]["colors"] == {"B": [4, 5, 6]} and truth["s"]["center_point"] is False
 
 
+def test_ground_truth_markers_have_the_shape_of_each_scan_they_show_in(tmp_path, cube_scans):
+    # FR1.3、FR11: 正解ファイルの印に、写るスキャンごとの形(shapes)。1つの形は、写るスキャンのすべてでその形。shape は既定の形。
+    both = {"visible_in": ["B", "C"]}
+    table = {**_AT, **both, "name": "u", "shape": {"B": "spade", "C": "heart"}, "size_m": 0.3, "color": [7, 7, 7]}
+    markers = [*SHAPE_MARKERS, table, {**SHAPE_MARKERS[0], **both, "name": "w", "color": [8, 8, 8]}]
+    config = parse_config({**CUBE_CONFIG, "marker": markers}, tmp_path)
+    path = tmp_path / "t.json"
+    nothing = {m["name"]: {} for m in markers}
+    write_ground_truth(cube_scans, config, nothing, nothing, path, {})
+    truth = {m["name"]: m for m in json.loads(path.read_text(encoding="utf-8"))["markers"]}
+    assert truth["u"]["shapes"] == {"B": "spade", "C": "heart"} and truth["u"]["shape"] == "spade"
+    assert truth["w"]["shapes"] == {"B": "heart", "C": "heart"}
+    assert truth["t"]["shapes"] == {"B": "heart"} and truth["s"]["shapes"] == {"B": "star"}
+
+
 def test_binary_and_manifest_match_the_documented_layout_and_excluded_files_use_the_same_form(tmp_path):
     # 位置 float32x3xN、色 uint8x3xN、反射強度 uint8xN の順。manifest にバイト位置を持つ。
     target = two_boxes_target()
@@ -1008,6 +1023,25 @@ def test_paint_markers_paints_inside_each_shape_and_not_outside(fresh_scans, sha
         distance = np.linalg.norm(scan_a.exact_world - [0.5, 0.5 + y * 0.4, -x * 0.4], axis=1)
         assert distance.min() < 0.03  # 調べる場所に、スキャンの点がある
         assert painted[distance.argmin()] == inside, (x, y)
+
+
+def test_paint_markers_paints_each_scan_in_the_shape_of_that_scan(fresh_scans):
+    # FR1.3: スキャンごとの形の表のとおり、そのスキャンの形の内側だけを塗る(同じ場所の印が、A は四角、B はひし形になる)。
+    # 1つの形で塗った結果と、スキャンごとに同じ点になる。
+    shapes = {"A": "square", "B": "diamond"}
+    reference = {}
+    for scan_name, shape in shapes.items():
+        copies = copy_scans(fresh_scans)
+        paint_markers([dataclasses.replace(FACE_MARKER, shape=shape, size_m=0.8)], copies)
+        reference[scan_name] = painted_mask(next(s for s in copies if s.name == scan_name), RED)
+    marker = dataclasses.replace(FACE_MARKER, shape="square", shapes=shapes, size_m=0.8)
+    counts = paint_markers([marker], fresh_scans)["red"]
+    by_name = {s.name: s for s in fresh_scans}
+    for scan_name in shapes:
+        painted = painted_mask(by_name[scan_name], RED)
+        assert np.array_equal(painted, reference[scan_name]), scan_name
+        assert painted.sum() == counts[scan_name] > 12
+    assert counts["A"] != counts["B"]  # 形が違うので、塗った点の数も違う
 
 
 def test_paint_markers_paints_each_scan_in_its_own_color(fresh_scans):
