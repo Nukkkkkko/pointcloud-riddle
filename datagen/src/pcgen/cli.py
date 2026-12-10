@@ -21,6 +21,7 @@ from .markers import (
     paint_markers,
 )
 from .mesh import NOSE_OBJECT, MeshError, load_target
+from .pairing import check_pairings
 from .scanner import ScannerPose, ScanResult, build_scene, scan, split_by_objects
 
 
@@ -90,11 +91,18 @@ def generate(config: Config) -> tuple[list[ScanResult], list[ScanResult], Counts
             s.intensity[is_nose] = config.nose.intensity
             nose_counts[s.name] = int(is_nose.sum())
         check_nose(config.nose, nose_counts, config.marker_min_points)
-    return kept, excluded, counts, center_points(config.markers, counts, kept), nose_counts
+    centers = center_points(config.markers, counts, kept)
+    check_pairings(config, centers)
+    return kept, excluded, counts, centers, nose_counts
 
 
 def report(
-    scans: list[ScanResult], excluded: list[ScanResult], config: Config, counts: Counts, nose_counts: dict[str, int]
+    scans: list[ScanResult],
+    excluded: list[ScanResult],
+    config: Config,
+    counts: Counts,
+    nose_counts: dict[str, int],
+    centers: Centers,
 ) -> None:
     for s, e in zip(scans, excluded, strict=True):
         print(f"スキャン {s.name}: {len(s.points):,} 点(外した点: {len(e.points):,} 点)")
@@ -104,6 +112,9 @@ def report(
         print(f"印 {m.name}{'(ダミー)' if m.dummy else ''}: 塗った点 {painted}")
     if nose_counts:
         print("鼻の点: " + " ".join(f"{name}={n}" for name, n in nose_counts.items()))
+    # 生成のときに確かめ済みの値を、もう一度求めて見せる(数千〜数万通りなので、数秒かからない)。
+    for number, minimum in enumerate(check_pairings(config, centers), 1):
+        print(f"ステージ{number}:偽の組み方のずれの最小 {'なし' if minimum is None else f'{minimum:.1f} mm'}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -135,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
     except (ConfigError, MeshError, MarkerPlacementError, ExportError, RuntimeError) as e:
         print(f"エラー: {e}", file=sys.stderr)
         return 1
-    report(scans, excluded, config, counts, nose_counts)
+    report(scans, excluded, config, counts, nose_counts, centers)
     return 0
 
 

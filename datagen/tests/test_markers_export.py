@@ -394,7 +394,7 @@ def test_reindeer_points_land_on_the_reindeer_under_the_ground_truth_transform(r
         assert distance_to(deer, target, points).max() < 0.01, name
 
 
-def test_same_config_gives_identical_bytes_and_logs_the_counts(built, scans, reindeer, truth, tmp_path, capsys):
+def test_same_config_gives_identical_bytes_and_logs_the_counts(config, built, scans, reindeer, truth, tmp_path, capsys):
     # NFR3: 同じ設定で2回作ると、書き出したバイトが一致する。ログには、スキャンごとの点数と外した点数、印ごとの塗った点数が出る。
     site, out = built
     code = main(
@@ -421,7 +421,13 @@ def test_same_config_gives_identical_bytes_and_logs_the_counts(built, scans, rei
     for m in truth[0]["markers"]:
         painted = " ".join(f"{n}={c}" for n, c in m["painted"].items())
         expected.append(f"印 {m['name']}{'(ダミー)' if m['dummy'] else ''}: 塗った点 {painted}")
-    assert capsys.readouterr().out.splitlines()[-len(expected) :] == expected  # 前に Open3D の警告が出ることがある
+    # 最後に、ステージごとに、偽の組み方のずれの最小(mm)が出る。前に Open3D の警告が出ることがある。
+    lines = capsys.readouterr().out.splitlines()
+    stage_lines = lines[len(lines) - len(config.stages) :]
+    assert all(
+        re.fullmatch(rf"ステージ{i}:偽の組み方のずれの最小 \d+\.\d mm", line) for i, line in enumerate(stage_lines, 1)
+    )
+    assert lines[len(lines) - len(config.stages) - len(expected) : len(lines) - len(config.stages)] == expected
 
 
 @pytest.mark.parametrize(
