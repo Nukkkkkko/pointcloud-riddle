@@ -37,11 +37,12 @@ DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config.toml"
 POINT_RANGES = {"Red": (10_016, 15_022), "Green": (13_335, 20_001), "Blue": (13_157, 19_735)}
 # 段1の色の丸(本物は赤・黄・白、ダミーは桃と黒)。そのあとの印が、段2の印と、段3の星。
 DISCS = ("red", "yellow", "white", "pink", "black")
-# FR5.4、FR6: 段2の印と星の、塗った点数(印の名前 → スキャンの名前 → 点数)。datagen/trials/it3_layout.py で確かめた値。
+# FR5.4、FR6: 段2の印と星の、塗った点数(印の名前 → スキャンの名前 → 点数)。Aの値は datagen/trials/it3_layout.py で確かめた値。
+# 本物の3つは、Sで形をずらしたので(♠の場所はSで♥、♥の場所は♦、♦の場所は♠)、Sの値は、ずらしたあとの形で数えた値。
 STAGE_2_COUNTS = {
-    "spade": {"Red": 345, "Green": 346, "Blue": 0},
-    "heart": {"Red": 442, "Green": 440, "Blue": 0},
-    "diamond": {"Red": 255, "Green": 172, "Blue": 0},
+    "spade": {"Red": 345, "Green": 449, "Blue": 0},
+    "heart": {"Red": 442, "Green": 247, "Blue": 0},
+    "diamond": {"Red": 255, "Green": 215, "Blue": 0},
     "club_a": {"Red": 108, "Green": 0, "Blue": 0},
     "heart_t": {"Red": 0, "Green": 0, "Blue": 476},
     "circle_t": {"Red": 0, "Green": 0, "Blue": 135},
