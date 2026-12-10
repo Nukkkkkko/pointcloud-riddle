@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .config import Config
+from .config import Config, MarkerSpec
 from .markers import Centers, Counts
 from .scanner import ScanResult
 
@@ -64,13 +64,33 @@ def _write(path: Path, data: bytes | str) -> None:
         raise ExportError(f"書き出せません: {path}({e})") from e
 
 
+def _center(config: Config, m: MarkerSpec, centers: Centers, scan: ScanResult) -> dict:
+    """中心の点。色は、そのスキャンの印の色(反射強度だけの印は、スキャナのベース色)。
+
+    intensity は、反射強度の表示で描く値(色の印は、そのスキャンで塗った点の反射強度の中央値)。
+    match は、当たりが色と反射強度のどちらで見分けるか。
+    """
+    if m.intensity is not None:
+        color = next(s.color for s in config.scanners if s.name == scan.name)
+        return {
+            "position": centers[m.name][scan.name].tolist(),
+            "color": list(color),
+            "intensity": m.intensity,
+            "match": "intensity",
+        }
+    color = m.colors[scan.name]
+    painted = np.all(scan.colors == color, axis=1)
+    return {
+        "position": centers[m.name][scan.name].tolist(),
+        "color": list(color),
+        "intensity": round(float(np.median(scan.intensity[painted]))),
+        "match": "color",
+    }
+
+
 def _scan_centers(config: Config, centers: Centers, scan: ScanResult) -> list[dict]:
-    """スキャンの中心の点(スキャナ座標の位置と印の色)。本物かダミーかは書かず、座標の順に並べる(NFR2)。"""
-    found = [
-        {"position": centers[m.name][scan.name].tolist(), "color": list(m.color)}
-        for m in config.markers
-        if scan.name in centers[m.name]
-    ]
+    """スキャンの中心の点。本物かダミーかは書かず、座標の順に並べる(NFR2)。"""
+    found = [_center(config, m, centers, scan) for m in config.markers if scan.name in centers[m.name]]
     return sorted(found, key=lambda c: c["position"])
 
 
@@ -119,9 +139,11 @@ def write_ground_truth(scans: list[ScanResult], config: Config, counts: Counts, 
             {
                 "name": m.name,
                 "shape": m.shape,
-                "color": list(m.color),
+                "colors": {name: list(color) for name, color in m.colors.items()},
+                "intensity": m.intensity,
+                "center_point": m.center_point,
                 "center": list(m.center),
-                "radius_m": m.radius_m,
+                "size_m": m.size_m,
                 "dummy": m.dummy,
                 "visible_in": list(m.visible_in),
                 "painted": counts[m.name],
