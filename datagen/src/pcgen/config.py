@@ -245,19 +245,27 @@ def _parse_marker(index: int, table: dict, known: set[str]) -> MarkerSpec:
 def _parse_shapes(table: dict, where: str, known: set[str], visible_in: tuple[str, ...]):
     """shape(1つの形なら、どのスキャンでもその形。表なら、スキャン名ごとの形)を、(既定の形, 表)にする。1つの形のときの表は空。"""
     value = _required(table, "shape", where)
-    shapes = value if isinstance(value, dict) else {}
-    unknown = sorted(set(shapes) - known)
+    if not isinstance(value, dict):
+        return _shape(value, f"{where}.shape"), {}
+    _check_scan_table(value, f"{where}.shape", "形", known, visible_in)
+    shapes = {name: _shape(shape, f"{where}.shape.{name}") for name, shape in value.items()}
+    return shapes[visible_in[0]], shapes
+
+
+def _shape(value, where: str) -> str:
+    if not isinstance(value, str) or value not in SHAPES:
+        raise ConfigError(f"{where}: {sorted(SHAPES)} のどれかである必要があります(値: {value!r})")
+    return value
+
+
+def _check_scan_table(value: dict, field: str, what: str, known: set[str], visible_in: tuple[str, ...]) -> None:
+    """スキャン名ごとの表(形、色)の確かめ。設定にあるスキャン名だけで、visible_in のスキャンのぶんがそろっている。"""
+    unknown = sorted(set(value) - known)
     if unknown:
-        raise ConfigError(f"{where}.shape: 設定にないスキャン名です(値: {unknown}。あるのは {sorted(known)})")
-    missing = [name for name in visible_in if name not in shapes]
-    if isinstance(value, dict) and missing:
-        raise ConfigError(f"{where}.shape: visible_in のスキャン {missing} の形がありません")
-    for key, shape in shapes.items() or [("", value)]:
-        if not isinstance(shape, str) or shape not in SHAPES:
-            raise ConfigError(
-                f"{where}.shape{'.' + key if key else ''}: {sorted(SHAPES)} のどれかである必要があります(値: {shape!r})"
-            )
-    return (shapes[visible_in[0]] if shapes else value), shapes
+        raise ConfigError(f"{field}: 設定にないスキャン名です(値: {unknown}。あるのは {sorted(known)})")
+    missing = [name for name in visible_in if name not in value]
+    if missing:
+        raise ConfigError(f"{field}: visible_in のスキャン {missing} の{what}がありません")
 
 
 def _parse_intensity(table: dict, where: str) -> int | None:
@@ -277,12 +285,7 @@ def _parse_marker_colors(table: dict, where: str, known: set[str], visible_in: t
     value = _required(table, "color", where)
     if not isinstance(value, dict):
         return dict.fromkeys(sorted(known), _parse_color(table, where))
-    unknown = sorted(set(value) - known)
-    if unknown:
-        raise ConfigError(f"{where}.color: 設定にないスキャン名です(値: {unknown}。あるのは {sorted(known)})")
-    missing = [name for name in visible_in if name not in value]
-    if missing:
-        raise ConfigError(f"{where}.color: visible_in のスキャン {missing} の色がありません")
+    _check_scan_table(value, f"{where}.color", "色", known, visible_in)
     return {name: _parse_color(value, f"{where}.color", name) for name in value}
 
 

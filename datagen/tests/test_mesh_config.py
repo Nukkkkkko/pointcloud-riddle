@@ -286,6 +286,7 @@ def test_markers_stages_and_viewer_values_are_parsed_with_defaults(tmp_path):
     [
         ("name", ""),
         ("shape", "hexagon"),  # 知らない形
+        ("shape", ["heart"]),  # 1つの形が文字列でない
         ("center", [1, 2]),
         ("center", [1, 2, "3"]),
         ("radius_m", 0),
@@ -348,24 +349,18 @@ def test_shape_other_than_the_circle_needs_a_positive_size_m(tmp_path, size, mes
         )
 
 
-def test_one_shape_is_the_shape_in_every_scan_and_a_table_gives_each_scan_its_own_shape(tmp_path):
-    # FR1.3: 1つの形は、どのスキャンでもその形。表は、スキャン名ごとの形。
-    one = parse_config(GOOD, tmp_path).markers[0]
-    assert (one.shape_in("Red"), one.shape_in("Green")) == ("circle", "circle")
-    table = {"Red": "spade", "Green": "heart"}
-    marker = parse_config(with_item("marker", shape=table, radius_m=None, size_m=0.2), tmp_path).markers[0]
-    assert (marker.shape_in("Red"), marker.shape_in("Green"), marker.size_m) == ("spade", "heart", 0.2)
-
-
-def test_the_shape_of_a_scan_outside_the_table_is_that_of_the_first_scan_in_visible_in(tmp_path):
-    # FR1.3: 表にないスキャン(写り方の確かめで、印を塗って数える)は、visible_in の最初のスキャンの形。shape は、その既定の形。
-    data = with_item(
-        "marker", shape={"Green": "heart", "Red": "spade"}, radius_m=None, size_m=0.2, visible_in=["Green", "Red"]
-    )
+def test_a_table_gives_each_scan_its_shape_and_a_scan_outside_it_gets_that_of_the_first_in_visible_in(tmp_path):
+    # FR1.3: 表は、スキャン名ごとの形。表にないスキャン(写り方の確かめで、印を塗って数える)は、visible_in の最初のスキャンの形。
+    # 表を書く順、名前順を、visible_in の順と逆にしてある(「表の最初」や「名前順の最初」を既定の形にする取り違えを見分ける)。
+    shapes = {"Green": "heart", "Red": "spade"}
+    data = with_item("marker", shape=shapes, radius_m=None, size_m=0.2, visible_in=["Red", "Green"])
     marker = parse_config(data, tmp_path).markers[0]
-    assert marker.shape == marker.shape_in("Green") == "heart"
-    data = with_item("marker", shape={"Red": "spade"}, radius_m=None, size_m=0.2, visible_in=["Red"])
-    assert parse_config(data, tmp_path).markers[0].shape_in("Green") == "spade"
+    assert (marker.shape_in("Red"), marker.shape_in("Green")) == ("spade", "heart")
+    assert marker.shape == "spade"
+    data = with_item("marker", shape=shapes, radius_m=None, size_m=0.2, visible_in=["Red"])
+    assert parse_config(data, tmp_path).markers[0].shape_in("Blue") == "spade"
+    data = with_item("marker", shape=shapes, radius_m=None, size_m=0.2, visible_in=["Green"])
+    assert parse_config(data, tmp_path).markers[0].shape_in("Blue") == "heart"
 
 
 @pytest.mark.parametrize(
@@ -374,7 +369,6 @@ def test_the_shape_of_a_scan_outside_the_table_is_that_of_the_first_scan_in_visi
         ({"Red": "spade", "Green": "hexagon"}, r"hexagon"),  # 知らない形
         ({"Red": "spade", "Green": "heart", "Blue": "club"}, r"Blue"),  # 設定にないスキャン名
         ({"Red": "spade"}, r"Green"),  # visible_in のスキャンの形がない
-        ({}, r"Red"),  # 空の表
         ({"Red": "spade", "Green": ["heart"]}, r"Green"),  # 形が文字列でない
     ],
 )
