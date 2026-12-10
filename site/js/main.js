@@ -72,7 +72,6 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick }
   const placements = placeScans(new Map(scans.map((s) => [s.name, scanBounds(s.positions)])), flow.stage, scanGapM);
   viewer.setScans(scans, centerPointScale, pick);
   viewer.setGrid(grid);
-  $('stage-hint').textContent = flow.hint();
 
   // 表示の欄の行は全部のスキャン分を作り、いま表示してよいものだけを見せる(FR6)。
   const scanRows = new Map();
@@ -109,10 +108,11 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick }
       viewer.setTransform(name, displayTransform(placement, session.getTransform(name)), placement);
     }
     $('status').textContent = statusText(scans, visible);
+    $('stage-hint').textContent = flow.hint();
     $('next-pick').textContent = flow.guide();
     renderSummary();
     $('undo-button').disabled = session.picks.length === 0;
-    $('reset-all-button').disabled = session.connections.length === 0;
+    $('reset-all-button').disabled = !flow.canReset();
     viewer.setPickMarkers(
       session.picks.map((p, i) => ({
         scan: p.scan,
@@ -135,8 +135,8 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick }
   });
   $('reset-all-button').addEventListener('click', () => {
     flow.resetAll();
-    for (const { checkbox } of scanRows.values()) checkbox.checked = true; // Aが次に現れるときも表示で出す
-    setMessage('すべて元の位置に戻しました。');
+    for (const { checkbox } of scanRows.values()) checkbox.checked = true; // 表示のチェックは入れ直す(Aが現れたときも表示で出す)
+    setMessage(flow.index > 0 ? `ステージ${flow.index + 1}の最初に戻しました。` : 'すべて元の位置に戻しました。');
     refresh();
   });
   for (const input of document.querySelectorAll('input[name="color-mode"]')) {
@@ -156,19 +156,17 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick }
   viewer.onTap = ({ clientX, clientY, pointerType }) => {
     const expected = flow.nextPick();
     if (!expected) return; // クリア後は、何も選ばず何も出さない(FR12.2)
-    if (!viewer.isVisible(expected.scan)) {
-      setMessage(`スキャン ${expected.scan} が非表示です。表示にチェックを入れてください。`, 'warn');
+    const names = expected.scans.join('と'); // 基準の側は、つないだ組の名前
+    if (!expected.scans.every((name) => viewer.isVisible(name))) {
+      setMessage(`スキャン ${names} が非表示です。表示にチェックを入れてください。`, 'warn');
       return;
     }
-    const point = viewer.pickPoint(expected.scan, clientX, clientY, pointerType);
-    if (!point) {
-      setMessage(
-        `スキャン ${expected.scan} の色のついた印に当たりませんでした。印の上をもう一度選んでください。`,
-        'warn',
-      );
+    const hit = viewer.pickPoint(expected.scans, clientX, clientY, pointerType);
+    if (!hit) {
+      setMessage(`スキャン ${names} の色のついた印に当たりませんでした。印の上をもう一度選んでください。`, 'warn');
       return;
     }
-    const result = flow.pick(expected.scan, point);
+    const result = flow.pick(hit.scan, hit.point);
     if (!result.ok) setMessage(result.reason, 'error');
     else setMessage(result.message ?? '', result.applied ? 'ok' : result.rejected ? 'error' : '');
     refresh();

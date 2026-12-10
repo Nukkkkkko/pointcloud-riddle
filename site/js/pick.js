@@ -8,11 +8,14 @@ const sameColor = (a, b) => a.every((v, i) => v === b[i]);
 
 // 点 h(色と反射強度)が、中心の点 c の印の点か。
 // match が 'intensity' の印(反射強度でだけ見える印)は、反射強度の値が同じ点。match が 'color' の印は、元の色が同じ点。
-const marks = (c, h) => (c.match === 'intensity' ? c.intensity === h.intensity : sameColor(c.color, h.color));
+// 複数のスキャンをまとめて当てはめるときは、同じ色の印が別のスキャンにもあるので、同じスキャンの点だけを数える(scan を渡さなければ、全部同じ扱い)。
+const marks = (c, h) =>
+  c.scan === h.scan && (c.match === 'intensity' ? c.intensity === h.intensity : sameColor(c.color, h.color));
 
 // ray: { origin: [x, y, z], direction: [x, y, z](長さ1) }。
-// pointHits: スキャンの普通の点の当たり。{ distance: カメラからの奥行き, distanceToRay: レイからの距離, color: 元の RGB(反射強度の表示でも元の色), intensity: 反射強度の値 }。
-// centers: 中心の点。{ position: [x, y, z](画面に出ている座標), color: [r, g, b], intensity, match: 'color' | 'intensity' }。1つのスキャンで同じ色の印は1つだけ。
+// pointHits: スキャンの普通の点の当たり。{ scan, distance: カメラからの奥行き, distanceToRay: レイからの距離, color: 元の RGB(反射強度の表示でも元の色), intensity: 反射強度の値 }。
+// centers: 中心の点。{ scan, position: [x, y, z](画面に出ている座標), color: [r, g, b], intensity, match: 'color' | 'intensity' }。1つのスキャンで同じ色の印は1つだけ。
+// scan は、その点が属するスキャン名。
 // pxWorld: 画面上の当たりの幅(px)が、奥行き1 m で何 m になるか。minWidthM: 当たりの幅の下限(m)。描かれている点が押した所を覆う、レイからの距離にする(四角に描かれる点なら、その外接円の半径)。
 // frontBandM: 手前の面とみなす奥行きの幅(m)。colorMode: いまの表示('rgb' か 'intensity')。RGBの表示では、反射強度でだけ見える印は選べない。
 // どの点も、その点の奥行きでの幅(pxWorld x 奥行き。ただし minWidthM 以上)の中だけを当たりにする。

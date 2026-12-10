@@ -38,16 +38,25 @@ test('置き場所:TはSの左で、外形の横が設定の幅だけあいて�
   }
 });
 
-test('置き場所:現れるスキャン(A)と段にないスキャンは、Tの外形の中心に重ねる', () => {
+test('置き場所:現れるスキャン(A)は、基準(T)の右に、設定のすきまをあけて置く。奥行きの中心は0、底は床(FR12.1、AC7)', () => {
+  for (const gap of [GAP, 0.1, 2]) {
+    const places = placeScans(BOUNDS, STAGE, gap);
+    const t = placed(BOUNDS.get('T'), places.get('T'));
+    const a = placed(BOUNDS.get('A'), places.get('A'));
+    assert.ok(Math.abs(a.min[0] - t.max[0] - gap) < 1e-9, `TとAの横のあき ${gap}`);
+    assert.ok(Math.abs(a.min[1]) < 1e-9, 'Aの底が床');
+    assert.ok(Math.abs(center(a, 2)) < 1e-9, 'Aの奥行きの中心が z = 0');
+  }
+});
+
+test('置き場所:段にないスキャンは、Tの外形の中心に重ねる', () => {
   const bounds = new Map([...BOUNDS, ['X', { min: [0, 0, 0], max: [3, 1, 3] }]]);
   const places = placeScans(bounds, STAGE, GAP);
   const t = placed(bounds.get('T'), places.get('T'));
-  for (const name of ['A', 'X']) {
-    const b = placed(bounds.get(name), places.get(name));
-    assert.ok(Math.abs(center(b, 0) - center(t, 0)) < 1e-9, `${name} の x`);
-    assert.ok(Math.abs(center(b, 2) - center(t, 2)) < 1e-9, `${name} の z`);
-    assert.ok(Math.abs(b.min[1]) < 1e-9, `${name} の底が床`);
-  }
+  const x = placed(bounds.get('X'), places.get('X'));
+  assert.ok(Math.abs(center(x, 0) - center(t, 0)) < 1e-9, 'x');
+  assert.ok(Math.abs(center(x, 2) - center(t, 2)) < 1e-9, 'z');
+  assert.ok(Math.abs(x.min[1]) < 1e-9, '底が床');
 });
 
 test('placementOf:つなぐ前は自分の置き場所、つないだSはつなぎ先(T)の置き場所', () => {
@@ -82,4 +91,15 @@ test('表示の変換は「置き場所 × 位置合わせの変換」。つな�
   const onS = displayTransform(placementOf('S', places, connections), a);
   const onT = displayTransform(placementOf('T', places, connections), identityTransform());
   sPoints.forEach((p, i) => assertClose(assert, applyTransform(onS, p), applyTransform(onT, tPoints[i]), 1e-6));
+});
+
+test('placementOf:つなぎ先を根までたどる。Sにつないだ A も、つなぐとTの置き場所になる。つなぐ順は関係ない(FR12.4、AC7)', () => {
+  const places = placeScans(BOUNDS, STAGE, GAP);
+  const connections = [
+    { base: 'T', moving: 'S' },
+    { base: 'S', moving: 'A' },
+  ];
+  assert.deepEqual(placementOf('A', places, connections), places.get('T'));
+  assert.deepEqual(placementOf('A', places, [...connections].reverse()), places.get('T'));
+  assert.deepEqual(placementOf('A', places, connections.slice(0, 1)), places.get('A')); // Aはまだつないでいない
 });

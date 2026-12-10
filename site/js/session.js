@@ -69,14 +69,13 @@ export class AlignSession {
     const side = this.picks.length % 2 === 0 ? 'base' : 'moving';
     return {
       side,
-      scan: side === 'base' ? this.base : this.moving,
       scans: side === 'base' ? this.baseScans : [this.moving],
       pair: Math.floor(this.picks.length / 2) + 1,
       total: PAIRS_REQUIRED,
     };
   }
 
-  // scan は expectedPick().scan か、基準の側なら baseScans のどれか(呼ぶ側の StageFlow と画面が保つ)。
+  // scan は expectedPick().scans のどれか(呼ぶ側の StageFlow と画面が保つ)。
   // 重複と一直線の確かめは、スキャン名ではなく、同じ側(基準の側、動かす側)の点の全体で行う。
   pickPoint(scan, point) {
     const turn = this.picks.length % 2;
