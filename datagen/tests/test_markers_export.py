@@ -216,6 +216,26 @@ def test_default_config_stage_2_marks_the_star_and_the_nose_follow_the_requireme
     assert nose.texture_path == DEFAULT_CONFIG.parent / "assets" / "holiday" / "Textures" / "colormap.png"
 
 
+# FR1.3、FR5: 段2の本物の3つは、場所は同じで、AとSで形を1つずつずらす(組は1枚謎のトランプの数字で決まり、色も形も手がかりにしない)。
+# 印の名前は場所の名前で、Aでの形。
+REAL_SHAPES = {
+    "spade": {"Red": "spade", "Green": "heart"},
+    "heart": {"Red": "heart", "Green": "diamond"},
+    "diamond": {"Red": "diamond", "Green": "spade"},
+}
+
+
+def test_default_config_real_marks_of_stage_2_change_shape_between_a_and_s(config, truth):
+    marks = {m.name: m for m in config.markers}
+    for name, shapes in REAL_SHAPES.items():
+        assert {scan: marks[name].shape_in(scan) for scan in shapes} == shapes, name
+    # 正解ファイルには、写るスキャンごとの形を書く(♠の場所は、Aで♠、Sで♥)。ダミーは1つの形(色の丸は丸)。
+    written = {m["name"]: m for m in truth[0]["markers"]}
+    assert {name: written[name]["shapes"] for name in REAL_SHAPES} == REAL_SHAPES
+    assert written["heart_t"]["shapes"] == {"Blue": "heart"} and written["star"]["shapes"] == {"Green": "star"}
+    assert written["red"]["shapes"] == {"Blue": "circle", "Green": "circle"}
+
+
 def test_default_config_file_writes_marker_min_points_at_the_top_level():
     # 見出し [scan] の後ろに書くと scan.marker_min_points になり、読まれずに既定値が使われる。
     data = tomllib.loads(DEFAULT_CONFIG.read_text(encoding="utf-8"))
