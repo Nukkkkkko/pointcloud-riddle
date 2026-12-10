@@ -58,6 +58,22 @@ class MarkerSpec:
 
 
 @dataclass(frozen=True)
+class NoseSpec:
+    """トナカイの鼻。object の三角形のうち、箱に入り、テクスチャの色が範囲に入るものを鼻とする。"""
+
+    object: str  # 鼻の三角形を探す物の名前
+    # 鼻を見分けるためにだけ読むテクスチャ(点の色はベース色のまま)。
+    texture_path: Path
+    # 共通座標の箱と、赤とみなす色の範囲(RGBごとの下の端と上の端)。
+    box_min: tuple[float, float, float]
+    box_max: tuple[float, float, float]
+    color_min: tuple[int, int, int]
+    color_max: tuple[int, int, int]
+    scans: tuple[str, ...]  # 鼻の点を残すスキャン。ほかのスキャンでは、外す物と一緒に外す
+    intensity: int  # 残した鼻の点の反射強度(1〜255)
+
+
+@dataclass(frozen=True)
 class StageSpec:
     """段1つの設定。base に moving を合わせ、判定が通ると reveal が現れる。"""
 
@@ -101,6 +117,8 @@ class Config:
     anchor: str | None
     # スキャンの点から外す物の名前。
     exclude: tuple[str, ...]
+    # トナカイの鼻。None のときは、鼻を残さない。
+    nose: NoseSpec | None = None
 
 
 def _required(table: dict, key: str, where: str):
@@ -244,6 +262,55 @@ def _parse_marker_colors(table: dict, where: str, known: set[str], visible_in: t
     if missing:
         raise ConfigError(f"{where}.color: visible_in のスキャン {missing} の色がありません")
     return {name: _parse_color(value, f"{where}.color", name) for name in value}
+
+
+def _parse_vector(table: dict, key: str, where: str) -> tuple[float, float, float]:
+    value = _required(table, key, where)
+    if (
+        not isinstance(value, list)
+        or len(value) != 3
+        or not all(isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c) for c in value)
+    ):
+        raise ConfigError(f"{where}.{key}: 有限の数3つ(x, y, z)の配列である必要があります(値: {value!r})")
+    return (float(value[0]), float(value[1]), float(value[2]))
+
+
+def _parse_nose(table: dict, base_dir: Path, known: set[str]) -> NoseSpec:
+    where = "nose"
+    if not isinstance(table, dict):
+        raise ConfigError(f"{where}: テーブルである必要があります(値: {table!r})")
+    for key in ("object", "texture"):
+        value = _required(table, key, where)
+        if not isinstance(value, str) or not value:
+            raise ConfigError(f"{where}.{key}: 空でない文字列である必要があります(値: {value!r})")
+    box_min, box_max = (_parse_vector(table, key, where) for key in ("box_min", "box_max"))
+    if any(high <= low for low, high in zip(box_min, box_max, strict=True)):
+        raise ConfigError(
+            f"{where}.box_max: どの軸も box_min({list(box_min)})より大きい必要があります(値: {list(box_max)})"
+        )
+    for key in ("color_min", "color_max"):
+        _required(table, key, where)
+    color_min, color_max = _parse_color(table, where, "color_min"), _parse_color(table, where, "color_max")
+    if any(high < low for low, high in zip(color_min, color_max, strict=True)):
+        raise ConfigError(
+            f"{where}.color_max: どのチャンネルも color_min({list(color_min)})以上である必要があります(値: {list(color_max)})"
+        )
+    scans = _scanner_names(table, "scans", where, known)
+    if not scans:
+        raise ConfigError(f"{where}.scans: 鼻を残すスキャンが1つ以上要ります")
+    intensity = _parse_intensity(table, where)
+    if intensity is None:
+        raise ConfigError(f"{where}.intensity: 必須の項目がありません")
+    return NoseSpec(
+        object=table["object"],
+        texture_path=base_dir / table["texture"],
+        box_min=box_min,
+        box_max=box_max,
+        color_min=color_min,
+        color_max=color_max,
+        scans=scans,
+        intensity=intensity,
+    )
 
 
 def _parse_stage(index: int, table: dict, known: set[str]) -> StageSpec:
@@ -390,6 +457,7 @@ def parse_config(data: dict, base_dir: Path) -> Config:
         pick_px_touch=_positive(viewer, "pick_px_touch", "viewer", default=14),
         anchor=anchor,
         exclude=exclude,
+        nose=_parse_nose(data["nose"], base_dir, scanner_names) if "nose" in data else None,
     )
 
 

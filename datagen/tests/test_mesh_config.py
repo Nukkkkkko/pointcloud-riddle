@@ -591,3 +591,63 @@ def test_obj_whose_face_count_differs_from_open3d_is_refused(tmp_path):
     obj = write_obj(tmp_path, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf\t1 2 3\n")
     with pytest.raises(MeshError, match=r"三角形の数\(0\)が、読み込んだ三角形の数\(1\)と合いません"):
         load_target(obj, None, 1.0)
+
+
+# ---- 鼻の設定([nose]) ----
+
+NOSE = {
+    "object": "reindeer",
+    "texture": "colormap.png",
+    "box_min": [-0.15, 0.5, 0.8],
+    "box_max": [-0.03, 0.6, 0.92],
+    "color_min": [170, 0, 0],
+    "color_max": [255, 100, 100],
+    "scans": ["Red", "Green"],
+    "intensity": 255,
+}
+
+
+def with_nose(**fields):
+    return modified() | {"nose": NOSE | fields}
+
+
+def test_nose_is_optional_and_its_items_are_parsed(tmp_path):
+    # FR7、FR7.1: 鼻がなければ None。あれば、物の名前、箱、赤の範囲、残すスキャン、反射強度を持つ。
+    assert parse_config(GOOD, tmp_path).nose is None
+    nose = parse_config(with_nose(), tmp_path).nose
+    assert (nose.object, nose.texture_path) == ("reindeer", tmp_path / "colormap.png")
+    assert (nose.box_min, nose.box_max) == ((-0.15, 0.5, 0.8), (-0.03, 0.6, 0.92))
+    assert (nose.color_min, nose.color_max) == ((170, 0, 0), (255, 100, 100))
+    assert (nose.scans, nose.intensity) == (("Red", "Green"), 255)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("object", ""),
+        ("texture", 3),
+        ("box_min", [0, 0]),
+        ("box_max", [-0.03, 0.6, "x"]),
+        ("box_max", [-0.03, 0.4, 0.92]),  # 箱の下の端より小さい
+        ("color_min", [170, 0, 256]),
+        ("color_max", [255, 100, -1]),
+        ("color_max", [169, 100, 100]),  # 赤の下の端より小さい
+        ("scans", []),
+        ("scans", ["Blue"]),  # 設定にないスキャン
+        ("scans", "Red"),
+        ("intensity", 0),
+        ("intensity", 256),
+        ("intensity", True),
+    ],
+)
+def test_invalid_nose_item_names_the_field(tmp_path, field, value):
+    with pytest.raises(ConfigError, match=rf"nose\.{field}"):
+        parse_config(with_nose(**{field: value}), tmp_path)
+
+
+@pytest.mark.parametrize("field", list(NOSE))
+def test_missing_nose_item_is_rejected_with_its_name(tmp_path, field):
+    data = with_nose()
+    del data["nose"][field]
+    with pytest.raises(ConfigError, match=rf"nose\.{field}"):
+        parse_config(data, tmp_path)
