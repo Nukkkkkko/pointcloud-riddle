@@ -20,7 +20,14 @@ from helpers import box_target, grid_residuals, mean_error_mm, min_triangle_angl
 from pcgen.cli import generate, main
 from pcgen.config import MarkerSpec, load_config, parse_config
 from pcgen.export import ExportError, write_excluded, write_ground_truth, write_scans
-from pcgen.markers import SHAPES, MarkerPlacementError, center_points, check_visibility, paint_markers
+from pcgen.markers import (
+    SHAPES,
+    MarkerPlacementError,
+    center_points,
+    check_bright_intensity,
+    check_visibility,
+    paint_markers,
+)
 from pcgen.mesh import load_target
 from pcgen.scanner import build_scene, scan, split_by_objects, yaw_matrix
 
@@ -741,7 +748,9 @@ def write_cube_config(tmp_path, visible_in):
     )
     path = tmp_path / "config.toml"
     path.write_text(
-        'seed = 3\n[object]\nmesh = "cube.obj"\nlength_m = 1.0\n[scan]\nangular_step_deg = 0.5\njitter_deg = 0.0\n'
+        # 立方体の面を正面から見ると、自然な反射強度が 204(0.8 × 255)になるので、境の値は 255 にする。
+        'seed = 3\nbright_intensity_min = 255\n[object]\nmesh = "cube.obj"\nlength_m = 1.0\n'
+        "[scan]\nangular_step_deg = 0.5\njitter_deg = 0.0\n"
         '[[stage]]\nbase = "B"\nmoving = "C"\nreveal = []\nthreshold_mm = 20.0\nhint = ""\n'
         '[[marker]]\nname = "red"\nshape = "circle"\ncenter = [0.5, 0.5, 0.0]\nradius_m = 0.1\n'
         f"direction_deg = 0.0\ndepth_m = 0.05\ncolor = [230, 25, 75]\nvisible_in = {json.dumps(visible_in)}\n{scanners}",
@@ -959,6 +968,19 @@ def test_check_visibility_accepts_the_expected_scans_and_names_the_mismatch():
     counts = {"red": {"A": 30, "B": 12, "C": 0}, "blue": {"A": 30, "B": 11, "C": 0}}
     with pytest.raises(MarkerPlacementError, match=r"blue.*B.*11"):
         check_visibility([FACE_MARKER, second], counts, 12)
+
+
+def test_check_bright_intensity_stops_at_a_point_at_or_over_the_limit_and_names_the_scan(fresh_scans):
+    # FR3.3、AC2: 反射強度でだけ見える印と鼻を塗る前に、ほかの点が最も明るい色になる値(境の値)に届いていないことを確かめる。
+    # 境目:境の値の1つ下は通り、境の値ちょうどで止まる。
+    scan_b = fresh_scans[1]
+    for s in fresh_scans:
+        s.intensity[:] = 100
+    scan_b.intensity[7] = 203
+    check_bright_intensity(fresh_scans, 204)
+    scan_b.intensity[7] = 204
+    with pytest.raises(MarkerPlacementError, match=r"スキャン B.*204.*1 点"):
+        check_bright_intensity(fresh_scans, 204)
 
 
 def test_center_points_are_in_scanner_coordinates_and_only_for_scans_that_got_paint(cube_scans):

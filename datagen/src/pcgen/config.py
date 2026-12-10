@@ -119,6 +119,8 @@ class Config:
     exclude: tuple[str, ...]
     # トナカイの鼻。None のときは、鼻を残さない。
     nose: NoseSpec | None = None
+    # 反射強度の表示で最も明るい色になる値(ビューアの INTENSITY_FULL_SCALE)。反射強度でだけ見える印と鼻のほかの点は、これ未満。
+    bright_intensity_min: int = 204
 
 
 def _required(table: dict, key: str, where: str):
@@ -433,6 +435,15 @@ def parse_config(data: dict, base_dir: Path) -> Config:
     min_points = data.get("marker_min_points", 12)
     if isinstance(min_points, bool) or not isinstance(min_points, int) or min_points < 1:
         raise ConfigError(f"marker_min_points: 1以上の整数である必要があります(値: {min_points!r})")
+    bright = data.get("bright_intensity_min", 204)
+    if isinstance(bright, bool) or not isinstance(bright, int) or not 1 <= bright <= 255:
+        raise ConfigError(f"bright_intensity_min: 1〜255の整数である必要があります(値: {bright!r})")
+    nose = _parse_nose(data["nose"], base_dir, scanner_names) if "nose" in data else None
+    if nose is not None:
+        # 鼻の値の点は、印として見分けない。反射強度でだけ見える印と同じ値だと、見分けられなくなる。
+        for i, m in enumerate(parsed_markers):
+            if m.intensity == nose.intensity:
+                raise ConfigError(f"nose.intensity: marker[{i}]({m.name})の反射強度と同じ値です(値: {nose.intensity})")
 
     return Config(
         seed=seed,
@@ -457,7 +468,8 @@ def parse_config(data: dict, base_dir: Path) -> Config:
         pick_px_touch=_positive(viewer, "pick_px_touch", "viewer", default=14),
         anchor=anchor,
         exclude=exclude,
-        nose=_parse_nose(data["nose"], base_dir, scanner_names) if "nose" in data else None,
+        nose=nose,
+        bright_intensity_min=bright,
     )
 
 

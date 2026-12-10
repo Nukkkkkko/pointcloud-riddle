@@ -10,7 +10,16 @@ import numpy as np
 
 from .config import Config, ConfigError, ScannerSpec, load_config
 from .export import ExportError, write_excluded, write_ground_truth, write_scans
-from .markers import Centers, Counts, MarkerPlacementError, center_points, check_nose, check_visibility, paint_markers
+from .markers import (
+    Centers,
+    Counts,
+    MarkerPlacementError,
+    center_points,
+    check_bright_intensity,
+    check_nose,
+    check_visibility,
+    paint_markers,
+)
 from .mesh import NOSE_OBJECT, MeshError, load_target
 from .scanner import ScannerPose, ScanResult, build_scene, scan, split_by_objects
 
@@ -71,6 +80,7 @@ def generate(config: Config) -> tuple[list[ScanResult], list[ScanResult], Counts
             raise RuntimeError(f"スキャン {spec.name}: 外す物を除くと、点が1つも残りません(位置を確認してください)")
         kept.append(kept_points)
         excluded.append(excluded_points)
+    check_bright_intensity(kept, config.bright_intensity_min)
     counts = paint_markers(config.markers, kept)
     check_visibility(config.markers, counts, config.marker_min_points)
     nose_counts = {}

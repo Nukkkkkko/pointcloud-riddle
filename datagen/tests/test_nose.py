@@ -1,7 +1,7 @@
 """トナカイの鼻(モデルの読み込み mesh.py、スキャンの分け方 cli.py、写り方の確かめ markers.py、書き出し)のテスト。
 
 小さなモデルで確かめる。床(物 floor)の上に立方体(物 deer。外す物)が立ち、立方体の +x の面の2つの三角形のうち、
-1つだけが赤、もう1つは青のテクスチャを指す。スキャナ A(方角0°)は +x の面を正面から、B(45°)は斜めから見る。
+1つだけが赤、もう1つは青のテクスチャを指す。スキャナ A(方角0°)と B(45°)は、高さ5mから見下ろして +x の面を見る(ふつうの点の反射強度が小さくなる)。
 C(90°)からは、+x の面は裏側で見えない。
 """
 
@@ -27,7 +27,7 @@ NOSE_TOML = f"""
 seed = 3
 [object]
 mesh = "nose.obj"
-length_m = 6.0
+length_m = 3.0
 exclude = ["deer"]
 [scan]
 angular_step_deg = 0.5
@@ -51,26 +51,26 @@ intensity = {NOSE_INTENSITY}
 name = "A"
 azimuth_deg = 0
 distance_m = 3.0
-height_m = 0.5
+height_m = 5.0
 color = {BASE_COLOR}
 [[scanner]]
 name = "B"
 azimuth_deg = 45
 distance_m = 3.0
-height_m = 0.5
+height_m = 5.0
 color = {BASE_COLOR}
 [[scanner]]
 name = "C"
 azimuth_deg = 90
 distance_m = 3.0
-height_m = 0.5
+height_m = 5.0
 color = {BASE_COLOR}
 """
 
 
 def write_model(tmp_path):
     """モデル(nose.obj)とテクスチャ(nose.png。左の画素が赤、右が青)を書く。赤の三角形の3頂点 (3, 3) を返す。"""
-    floor = o3d.geometry.TriangleMesh.create_box(6.0, 0.1, 6.0).translate((-3.0, 0.0, -3.0))
+    floor = o3d.geometry.TriangleMesh.create_box(3.0, 0.1, 3.0).translate((-1.5, 0.0, -1.5))
     deer = o3d.geometry.TriangleMesh.create_box(1.0, 1.0, 1.0).translate((-0.5, 0.1, -0.5))
     deer_vertices, deer_triangles = np.asarray(deer.vertices), np.asarray(deer.triangles)
     face = [i for i, t in enumerate(deer_triangles) if np.all(deer_vertices[t][:, 0] == 0.5)]
@@ -122,9 +122,9 @@ def test_only_red_triangles_in_the_box_are_kept_as_the_nose_in_the_listed_scans_
     assert (kept["B"].colors[nose_b] == BASE_COLOR).all()
     assert not above_floor(kept["A"]).any() and not above_floor(kept["C"]).any()
     assert nose_counts == {"A": 0, "B": nose_counts["B"], "C": 0}
-    face_a = excluded["A"].exact_world[excluded["A"].exact_world[:, 0] > 0.49]
+    face_a = excluded["A"].exact_world[np.abs(excluded["A"].exact_world[:, 0] - 0.5) < 1e-4]
     assert on_triangle(face_a, red).any()
-    face_b = excluded["B"].exact_world[excluded["B"].exact_world[:, 0] > 0.49]
+    face_b = excluded["B"].exact_world[np.abs(excluded["B"].exact_world[:, 0] - 0.5) < 1e-4]
     assert len(face_b) > 0 and not on_triangle(face_b, red).any()
 
 
@@ -154,6 +154,14 @@ def test_generate_stops_when_a_listed_scan_has_too_few_nose_points(tmp_path):
     write_model(tmp_path)
     with pytest.raises(MarkerPlacementError, match=r"鼻.*スキャン B に \d+ 点しか"):
         generate(nose_config(tmp_path, marker_min_points=100_000))
+
+
+def test_generate_stops_when_an_ordinary_point_is_as_bright_as_the_limit(tmp_path):
+    # FR3.3: 鼻と反射強度でだけ見える印のほかに、最も明るい色になる値以上の点があれば止まる(印を塗る前の、自然な値で確かめる)。
+    # スキャナは高さ5mから見下ろすので、ふつうの点の反射強度は小さい(最大でも46)。40 を境にすると止まる。
+    write_model(tmp_path)
+    with pytest.raises(MarkerPlacementError, match=r"スキャン .*反射強度が 40 以上"):
+        generate(nose_config(tmp_path, bright_intensity_min=40))
 
 
 def test_without_a_nose_setting_every_point_of_the_excluded_object_is_dropped(tmp_path):

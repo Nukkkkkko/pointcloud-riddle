@@ -651,3 +651,22 @@ def test_missing_nose_item_is_rejected_with_its_name(tmp_path, field):
     del data["nose"][field]
     with pytest.raises(ConfigError, match=rf"nose\.{field}"):
         parse_config(data, tmp_path)
+
+
+def test_nose_intensity_must_differ_from_the_intensity_of_an_intensity_only_marker(tmp_path):
+    # FR3.3: 鼻と、反射強度でだけ見える印が同じ値だと、ビューアで見分けられない(鼻の値の点を♦と取り違える)。
+    data = with_base_colors(with_nose(intensity=250))
+    data["marker"][0] = {k: v for k, v in data["marker"][0].items() if k != "color"} | {"intensity": 250}
+    with pytest.raises(ConfigError, match=r"nose\.intensity.*marker\[0\]"):
+        parse_config(data, tmp_path)
+    data["nose"]["intensity"] = 255  # 違う値なら通る
+    assert parse_config(data, tmp_path).nose.intensity == 255
+
+
+@pytest.mark.parametrize("value", [0, 256, 1.5, True])
+def test_bright_intensity_min_must_be_an_integer_from_1_to_255(tmp_path, value):
+    # FR3.3: 反射強度の表示で最も明るくなる値(ビューアの INTENSITY_FULL_SCALE)。省くと204。
+    with pytest.raises(ConfigError, match="bright_intensity_min"):
+        parse_config(modified() | {"bright_intensity_min": value}, tmp_path)
+    assert parse_config(GOOD, tmp_path).bright_intensity_min == 204
+    assert parse_config(modified() | {"bright_intensity_min": 180}, tmp_path).bright_intensity_min == 180

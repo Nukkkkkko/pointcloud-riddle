@@ -119,6 +119,18 @@ def check_visibility(specs: tuple[MarkerSpec, ...], counts: Counts, min_points: 
                 )
 
 
+def check_bright_intensity(scans: list[ScanResult], limit: int) -> None:
+    """反射強度が limit 以上の点があれば止まる。印と鼻に反射強度を付ける前に確かめる(ほかの点は、これ未満が前提)。"""
+    for scan in scans:
+        n = int((scan.intensity >= limit).sum())
+        if n:
+            raise MarkerPlacementError(
+                f"スキャン {scan.name}:反射強度が {limit} 以上の点が {n} 点あります(最大 {int(scan.intensity.max())})。"
+                "反射強度でだけ見える印と鼻のほかに、最も明るい色になる値の点があってはいけません"
+                "(直し方:スキャナの位置や反射率を直す)"
+            )
+
+
 def check_nose(nose: NoseSpec, counts: dict[str, int], min_points: int) -> None:
     """鼻を残すスキャンで、鼻の点が min_points 以上なければ止まる。counts はスキャンの名前 → 鼻の点の数。"""
     for name in nose.scans:
