@@ -63,10 +63,17 @@ function makePoints(position, color, size) {
   return new THREE.Points(geometry, new THREE.PointsMaterial({ size, vertexColors: true, sizeAttenuation: true }));
 }
 
+// 色の切り替えに従う点の層。points は描く点(大きさは、点サイズの scale 倍)、rgb と intensity は、それぞれの表示のときの頂点色。
+function makeLayer(position, rgb, intensity, pointSize, scale) {
+  return { points: makePoints(position, new Uint8Array(rgb), pointSize * scale), rgb, intensity, scale };
+}
+
 export class PointViewer {
   constructor(container) {
     this.container = container;
-    // name -> { group, points, centers, centerSpecs: 当たりの判定用の中心の点、rgb, intensity: 色の切り替え用、placement: 置き場所 [x, y, z] }
+    // name -> { group, points: スキャンの点、rgb: その元の色、values: その反射強度の値、
+    //           layers: 色の切り替えに従う層(スキャンの点、中心の点、反射強度でだけ見える印の中心の点)、
+    //           intensityOnly: 反射強度の表示のときだけ見せる中心の点、centerSpecs: 当たりの判定用の中心の点、placement: 置き場所 [x, y, z] }
     this.entries = new Map();
     this.pickMarkers = [];
     this.needsRender = true;
@@ -103,27 +110,43 @@ export class PointViewer {
   // centerPointScale: 中心の点の大きさ。点サイズの何倍か(loader.js の戻り値の centerPointScale)。
   // pick: 印を押すときの当たり(loader.js の戻り値の pick。{ bandM, px: { mouse, pen, touch } })。
   setScans(scans, centerPointScale, pick) {
-    this.centerPointScale = centerPointScale;
     this.pick = pick;
     for (const scan of scans) {
-      const rgb = new Uint8Array(scan.colors);
       const intensity = new Uint8Array(scan.count * 3);
       scan.intensity.forEach((v, i) => intensity.set(intensityColor(v), i * 3));
-      const points = makePoints(scan.positions, new Uint8Array(rgb), this.pointSize);
-      // 暫定:反射強度でだけ見える印(match が 'intensity')の中心の点は描かない。ステップ20で、描き分けに置き換える。
-      const drawn = scan.centers.filter((c) => c.match !== 'intensity');
-      // 中心の点は、スキャンと同じグループに入れる(つないだときに一緒に動く)。色は印の色で、色の切り替えの対象外。
-      const centers = makePoints(
-        new Float32Array(drawn.flatMap((c) => c.position)),
-        new Uint8Array(drawn.flatMap((c) => c.color)),
-        this.pointSize * centerPointScale,
-      );
+      const main = makeLayer(scan.positions, new Uint8Array(scan.colors), intensity, this.pointSize, 1);
+      // 中心の点は、スキャンと同じグループに入れる(つないだときに一緒に動く)。色は表示の切り替えに従う(RGBでは印の色)。
+      // 反射強度でだけ見える印の中心の点は、RGBの表示では描かない(ほかの点と同じで、場所が分からないように)。
+      const centerLayer = (list) =>
+        makeLayer(
+          new Float32Array(list.flatMap((c) => c.position)),
+          new Uint8Array(list.flatMap((c) => c.color)),
+          new Uint8Array(list.flatMap((c) => intensityColor(c.intensity))),
+          this.pointSize,
+          centerPointScale,
+        );
+      const centers = centerLayer(scan.centers.filter((c) => c.match !== 'intensity'));
+      const intensityOnly = centerLayer(scan.centers.filter((c) => c.match === 'intensity'));
       const group = new THREE.Group();
       group.matrixAutoUpdate = false;
-      group.add(points, centers);
+      group.add(main.points, centers.points, intensityOnly.points);
       this.scene.add(group);
-      const centerSpecs = drawn.map((c) => ({ local: new THREE.Vector3(...c.position), color: c.color }));
-      this.entries.set(scan.name, { group, points, centers, centerSpecs, rgb, intensity, placement: [0, 0, 0] });
+      const centerSpecs = scan.centers.map(({ position, color, intensity: value, match }) => ({
+        local: new THREE.Vector3(...position),
+        color,
+        intensity: value,
+        match,
+      }));
+      this.entries.set(scan.name, {
+        group,
+        points: main.points,
+        rgb: main.rgb,
+        layers: [main, centers, intensityOnly],
+        intensityOnly: intensityOnly.points,
+        centerSpecs,
+        values: scan.intensity,
+        placement: [0, 0, 0],
+      });
     }
     this.setColorMode(this.colorMode);
   }
@@ -148,18 +171,20 @@ export class PointViewer {
   setColorMode(mode) {
     this.colorMode = mode;
     for (const entry of this.entries.values()) {
-      const attr = entry.points.geometry.getAttribute('color');
-      attr.array.set(mode === 'intensity' ? entry.intensity : entry.rgb);
-      attr.needsUpdate = true;
+      for (const { points, rgb, intensity } of entry.layers) {
+        const attr = points.geometry.getAttribute('color');
+        attr.array.set(mode === 'intensity' ? intensity : rgb);
+        attr.needsUpdate = true;
+      }
+      entry.intensityOnly.visible = mode === 'intensity';
     }
     this.requestRender();
   }
 
   setPointSize(size) {
     this.pointSize = size;
-    for (const { points, centers } of this.entries.values()) {
-      points.material.size = size;
-      centers.material.size = size * this.centerPointScale;
+    for (const { layers } of this.entries.values()) {
+      for (const { points, scale } of layers) points.material.size = size * scale;
     }
     this.requestRender();
   }
@@ -206,10 +231,11 @@ export class PointViewer {
     this.requestRender();
   }
 
-  // 画面上の位置から、スキャン name の印の中心の点を1つ選び、位置合わせの座標(いまの変換をかけた、置き場所を除く座標)[x, y, z] を返す(pick.js)。
+  // 画面上の位置から、スキャン names(基準の側なら、つないだ組の全部)の印の中心の点を、まとめて1つ選ぶ(pick.js)。
+  // { scan: 選んだ中心の点があるスキャン名, point: 位置合わせの座標(いまの変換をかけた、置き場所を除く座標)[x, y, z] } を返す。
   // 押した所の手前の面に印の色の点がなければ null。
-  pickPoint(name, clientX, clientY, pointerType = 'mouse') {
-    const entry = this.#entry(name);
+  pickPoint(names, clientX, clientY, pointerType = 'mouse') {
+    const entries = names.map((name) => [name, this.#entry(name)]);
     const rect = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(
       ((clientX - rect.left) / rect.width) * 2 - 1,
@@ -222,24 +248,38 @@ export class PointViewer {
     // 描かれている点が押した所を覆う、レイからの距離(世界の長さ)。Three.js の点は、一辺が サイズ x tan(視野角/2) の四角で
     // 描かれるので、その外接円の半径(半辺 x √2)にする。半辺にすると、四角の角で覆っている手前の点を見落とし、隠れた印を選んでしまう。
     const minWidthM = (this.pointSize / 2) * Math.tan((this.camera.fov * Math.PI) / 360) * Math.SQRT2;
-    entry.group.updateMatrixWorld(true);
-    // Points の当たりは円柱なので、スキャンの遠い端での幅で広めに集める。奥行きに応じた幅への絞り込みは pick.js が行う。
-    const { center, radius } = entry.points.geometry.boundingSphere;
-    const reach = this.camera.position.distanceTo(center.clone().applyMatrix4(entry.group.matrixWorld)) + radius;
-    this.raycaster.params.Points.threshold = Math.max(pxWorld * reach, minWidthM);
-    const hits = this.raycaster.intersectObject(entry.points, false).map((h) => ({
-      distance: h.distance,
-      distanceToRay: h.distanceToRay,
-      color: entry.rgb.subarray(3 * h.index, 3 * h.index + 3), // 反射強度の表示でも、元の RGB で判断する
-    }));
-    const centers = entry.centerSpecs.map(({ local, color }) => ({
-      position: local.clone().applyMatrix4(entry.group.matrixWorld).toArray(),
-      color,
-    }));
+    const hits = [];
+    const centers = [];
+    for (const [scan, entry] of entries) {
+      entry.group.updateMatrixWorld(true);
+      // Points の当たりは円柱なので、スキャンの遠い端での幅で広めに集める。奥行きに応じた幅への絞り込みは pick.js が行う。
+      const { center, radius } = entry.points.geometry.boundingSphere;
+      const reach = this.camera.position.distanceTo(center.clone().applyMatrix4(entry.group.matrixWorld)) + radius;
+      this.raycaster.params.Points.threshold = Math.max(pxWorld * reach, minWidthM);
+      for (const h of this.raycaster.intersectObject(entry.points, false)) {
+        hits.push({
+          scan,
+          distance: h.distance,
+          distanceToRay: h.distanceToRay,
+          color: entry.rgb.subarray(3 * h.index, 3 * h.index + 3), // 反射強度の表示でも、元の RGB で判断する
+          intensity: entry.values[h.index],
+        });
+      }
+      for (const { local, ...spec } of entry.centerSpecs) {
+        centers.push({ scan, position: local.clone().applyMatrix4(entry.group.matrixWorld).toArray(), ...spec });
+      }
+    }
     const { origin, direction } = this.raycaster.ray;
     const ray = { origin: origin.toArray(), direction: direction.toArray() };
-    const best = choosePick(ray, hits, centers, { pxWorld, minWidthM, frontBandM: this.pick.bandM });
-    return best ? best.position.map((v, i) => v - entry.placement[i]) : null;
+    const best = choosePick(ray, hits, centers, {
+      pxWorld,
+      minWidthM,
+      frontBandM: this.pick.bandM,
+      colorMode: this.colorMode,
+    });
+    if (!best) return null;
+    const { placement } = this.#entry(best.scan);
+    return { scan: best.scan, point: best.position.map((v, i) => v - placement[i]) };
   }
 
   #entry(name) {
