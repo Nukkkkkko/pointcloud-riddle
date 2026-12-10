@@ -58,6 +58,12 @@ RESERVED_SPOTS = [
 ]
 
 
+def only_color(marker):
+    """色が1つだけ(どのスキャンでも同じ)の印の色。"""
+    (color,) = set(marker.colors.values())
+    return color
+
+
 def read_scans(directory: Path, manifest_name: str) -> dict[str, dict]:
     """一覧(manifest)に従ってバイナリを読み、スキャンの名前ごとに位置・色・反射強度を返す。"""
     manifest = json.loads((directory / manifest_name).read_text(encoding="utf-8"))
@@ -155,7 +161,7 @@ def test_default_config_values_match_the_requirements(config):
         ("pink", "circle", True, ("Blue",)),
         ("black", "circle", True, ("Green",)),
     ]
-    assert {m.radius_m for m in config.markers} == {0.05}  # 依頼者がビューアで確かめて決めた半径(5 cm)
+    assert {m.size_m for m in config.markers} == {0.1}  # 依頼者がビューアで確かめて決めた半径(5 cm)の直径
     assert (config.marker_min_points, config.center_point_scale) == (12, 2.0)
     assert config.scan_gap_m == 0.5
     assert (config.grid_size_m, config.grid_step_m, config.grid_color) == (6.0, 0.5, (48, 54, 61))
@@ -210,7 +216,7 @@ def test_scans_have_no_reindeer_points_and_red_dropped_some(scans, reindeer, tru
 
 def test_every_point_has_the_scanner_base_color_except_the_painted_markers(config, scans, reindeer):
     # FR5: 印を塗った点のほかは、スキャンの色はすべてスキャナのベース色。外した点は印を塗らないので、全部ベース色。
-    marker_colors = [m.color for m in config.markers]
+    marker_colors = [only_color(m) for m in config.markers]
     for spec in config.scanners:
         colors = scans[spec.name]["colors"]
         painted = np.any([np.all(colors == c, axis=1) for c in marker_colors], axis=0)
@@ -233,7 +239,8 @@ def test_ground_truth_scanner_positions_follow_azimuth_distance_and_height(confi
 def painted_counts(config, scans):
     """書き出したバイナリから数えた、印ごと・スキャンごとの、印の色の点の数。"""
     return {
-        m.name: {n: int(np.all(s["colors"] == m.color, axis=1).sum()) for n, s in scans.items()} for m in config.markers
+        m.name: {n: int(np.all(s["colors"] == only_color(m), axis=1).sum()) for n, s in scans.items()}
+        for m in config.markers
     }
 
 
@@ -316,7 +323,7 @@ def test_center_points_are_the_marker_centers_in_scanner_coordinates_and_within_
     data, transforms = truth
     checked = 0
     for marker in data["markers"]:
-        color = next(m.color for m in config.markers if m.name == marker["name"])
+        color = next(only_color(m) for m in config.markers if m.name == marker["name"])
         for name, center in marker["centers"].items():
             rotation, translation = np.array(transforms[name]["rotation"]), np.array(transforms[name]["translation"])
             assert np.allclose(center, rotation.T @ (np.array(marker["center"]) - translation), atol=1e-6)
@@ -713,14 +720,15 @@ def test_cli_writes_center_points_and_marker_color_when_visibility_matches(tmp_p
     assert painted["A"] >= 12 and painted["B"] >= 12 and painted["C"] == 0
 
 
+RED = (230, 25, 75)
 FACE_MARKER = MarkerSpec(  # 立方体の +x の面(x = 0.5)に、方角0°(+x の側)から見て円を型抜きする
     name="red",
     shape="circle",
     center=(0.5, 0.5, 0.0),
-    radius_m=0.1,
+    size_m=0.2,
     direction_deg=0.0,
     depth_m=0.05,
-    color=(230, 25, 75),
+    colors=dict.fromkeys("ABC", RED),
     dummy=False,
     visible_in=("A", "B"),
 )
@@ -778,11 +786,11 @@ def test_paint_markers_paints_only_inside_the_circle_and_counts_every_scan(marke
     counts = paint_markers([marker], scans)[marker.name]
     assert counts[hidden_from] == 0 and all(counts[name] > 20 for name in seen_by)
     for s in scans:
-        painted = painted_mask(s, marker.color)
+        painted = painted_mask(s, RED)
         assert painted.sum() == counts[s.name]
         distance = np.linalg.norm(s.exact_world - marker.center, axis=1)
-        assert (distance[painted] <= marker.radius_m).all()  # 円の外は塗らない
-        assert painted[distance <= 0.95 * marker.radius_m].all()  # 円の内側は塗る(面の上なので3Dの距離でよい)
+        assert (distance[painted] <= marker.size_m / 2).all()  # 円の外は塗らない
+        assert painted[distance <= 0.95 * marker.size_m / 2].all()  # 円の内側は塗る(面の上なので3Dの距離でよい)
 
 
 def test_paint_markers_paints_scans_outside_visible_in_too(fresh_scans):
@@ -790,12 +798,12 @@ def test_paint_markers_paints_scans_outside_visible_in_too(fresh_scans):
     counts = paint_markers([dataclasses.replace(FACE_MARKER, visible_in=("A",))], fresh_scans)
     by_name = {s.name: s for s in fresh_scans}
     assert counts["red"]["B"] > 20
-    assert painted_mask(by_name["B"], FACE_MARKER.color).sum() == counts["red"]["B"]
+    assert painted_mask(by_name["B"], RED).sum() == counts["red"]["B"]
 
 
 def test_paint_markers_stops_when_two_markers_paint_the_same_point(fresh_scans):
     # 重なると、あとの印が点を上書きして、数と中心の点が食い違う。どの印とどの印かを名前で示して止まる。
-    other = dataclasses.replace(FACE_MARKER, name="blue", color=(1, 2, 3))
+    other = dataclasses.replace(FACE_MARKER, name="blue", colors=dict.fromkeys("ABC", (1, 2, 3)))
     with pytest.raises(MarkerPlacementError, match=r"red.*blue"):
         paint_markers([FACE_MARKER, other], fresh_scans)
 
@@ -805,7 +813,58 @@ def test_paint_markers_skips_points_outside_the_depth_range(fresh_scans):
     deep = dataclasses.replace(FACE_MARKER, center=(0.2, 0.5, 0.0))
     counts = paint_markers([deep], fresh_scans)
     assert counts["red"] == {"A": 0, "B": 0, "C": 0}
-    assert not any(painted_mask(s, deep.color).any() for s in fresh_scans)
+    assert not any(painted_mask(s, RED).any() for s in fresh_scans)
+
+
+# 形ごとの、型抜きの枠(差し渡しを1とした座標。横と高さが -1〜1)の中の点と外の点。形の式から離れた所を選んだ。
+SHAPE_PROBES = [
+    ("circle", (0.6, 0.6), (0.8, 0.8)),
+    ("square", (0.6, 0.6), (0.8, 0.0)),
+    ("triangle", (0.0, 0.5), (0.7, 0.5)),
+    ("diamond", (0.4, 0.2), (0.6, 0.5)),
+    ("heart", (0.0, -0.8), (0.0, 0.95)),  # 下の先と、上のくぼみ
+    ("spade", (0.0, -0.8), (0.9, -0.9)),  # 足と、足の横
+    ("club", (0.48, -0.15), (0.48, 0.45)),  # 右の葉と、上の葉と右の葉のあいだ
+    ("star", (0.0, 0.6), (0.7, 0.7)),  # 上の角と、角と角のあいだ
+]
+
+
+@pytest.mark.parametrize(("shape", "inside", "outside"), SHAPE_PROBES)
+def test_paint_markers_paints_inside_each_shape_and_not_outside(fresh_scans, shape, inside, outside):
+    # FR1.1: 形ごとに、型抜きの枠の中の点は塗り、外の点は塗らない。+x の面の中心(0.5, 0.5, 0)から、横は -z の向き。
+    marker = dataclasses.replace(FACE_MARKER, shape=shape, size_m=0.8)
+    counts = paint_markers([marker], fresh_scans)
+    scan_a = fresh_scans[0]
+    painted = painted_mask(scan_a, RED)
+    assert painted.sum() == counts["red"]["A"] > 12
+
+    def painted_at(x, y):
+        distance = np.linalg.norm(scan_a.exact_world - [0.5, 0.5 + y * 0.4, -x * 0.4], axis=1)
+        assert distance.min() < 0.03  # 調べる場所に、スキャンの点がある
+        return painted[distance.argmin()]
+
+    assert painted_at(*inside) and not painted_at(*outside)
+
+
+def test_paint_markers_paints_each_scan_in_its_own_color(fresh_scans):
+    # FR2、FR2.1: スキャンごとの色で塗る。A は赤、B は緑。
+    green = (60, 180, 75)
+    counts = paint_markers([dataclasses.replace(FACE_MARKER, colors={"A": RED, "B": green})], fresh_scans)
+    scan_a, scan_b = fresh_scans[:2]
+    assert painted_mask(scan_a, RED).sum() == counts["red"]["A"] > 0
+    assert painted_mask(scan_b, green).sum() == counts["red"]["B"] > 0
+    assert not painted_mask(scan_a, green).any() and not painted_mask(scan_b, RED).any()
+
+
+def test_paint_markers_with_an_intensity_only_marker_keeps_the_colors_and_sets_the_intensity(fresh_scans):
+    # FR3.1: 反射強度だけの印は、色を変えず、塗る点の反射強度だけを決めた値にする。ほかの点の反射強度は変えない。
+    before = [(s.colors.copy(), s.intensity.copy()) for s in fresh_scans]
+    counts = paint_markers([dataclasses.replace(FACE_MARKER, colors={}, intensity=200)], fresh_scans)
+    for s, (colors, intensity) in zip(fresh_scans, before, strict=True):
+        assert np.array_equal(s.colors, colors)
+        changed = s.intensity != intensity
+        assert (s.intensity[changed] == 200).all() and changed.sum() <= counts["red"][s.name]
+    assert counts["red"]["A"] > 20 and (fresh_scans[0].intensity == 200).sum() >= counts["red"]["A"]
 
 
 def test_check_visibility_accepts_the_expected_scans_and_names_the_mismatch():
@@ -832,3 +891,11 @@ def test_center_points_are_in_scanner_coordinates_and_only_for_scans_that_got_pa
     for name, position in centers["red"].items():
         world = by_name[name].pose.rotation @ position + by_name[name].pose.position
         assert np.allclose(world, FACE_MARKER.center, atol=1e-9)
+
+
+def test_center_points_leave_out_a_marker_without_a_center_point(cube_scans):
+    # FR4: center_point = false の印(星)は、塗られていても中心の点を返さない。ほかの印には影響しない。
+    star = dataclasses.replace(FACE_MARKER, name="star", shape="star", center_point=False)
+    counts = {"red": {"A": 10, "B": 30, "C": 0}, "star": {"A": 10, "B": 30, "C": 0}}
+    centers = center_points([FACE_MARKER, star], counts, cube_scans)
+    assert centers["star"] == {} and set(centers["red"]) == {"A", "B"}
