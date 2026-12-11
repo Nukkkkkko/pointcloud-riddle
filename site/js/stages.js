@@ -24,7 +24,7 @@ export class StageFlow {
     this.names = [...names];
     this.stages = stages;
     this.index = 0; // いま遊んでいるステージ。stages.length なら、全部済んだあと(ステージ3)
-    this.baseNames = ''; // 基準の側のスキャン名(組なら「と」でつなぐ)。ステージを始めるときに決め、全部済んだあとも残す
+    this.baseNames = ''; // 基準の側のスキャン名(組なら「・」でつなぐ)。ステージを始めるときに決め、全部済んだあとも残す
     this.session = new AlignSession(this.names, stages[0].thresholdMm);
     this.#start();
   }
@@ -58,6 +58,11 @@ export class StageFlow {
     return this.stage.hint.replace(/\{(base|moving)\}/g, (_, key) =>
       key === 'base' ? this.baseNames : this.stage.moving,
     );
+  }
+
+  // 表示切替(RGB と反射強度)を出すか。intensitySwitch のステージから先は、ずっと出す(反射強度のまま隠れないように)。
+  intensitySwitch() {
+    return this.stages.slice(0, this.#current() + 1).some((s) => s.intensitySwitch);
   }
 
   guide() {
@@ -101,6 +106,6 @@ export class StageFlow {
 
   #start() {
     this.session.select(this.stage.base, this.stage.moving);
-    this.baseNames = this.session.baseScans.join('と');
+    this.baseNames = this.session.baseScans.join('・');
   }
 }
