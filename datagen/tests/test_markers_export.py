@@ -29,7 +29,7 @@ from pcgen.markers import (
     check_visibility,
     paint_markers,
 )
-from pcgen.mesh import load_target, read_texture
+from pcgen.mesh import load_target, read_texture, texture_colors
 from pcgen.pairing import PairingError, mean_error_mm, min_triangle_angle_deg, pairing_sides, worst_pairing
 from pcgen.scanner import build_scene, scan, split_by_objects, yaw_matrix
 
@@ -534,7 +534,9 @@ def test_viewer_output_has_the_model_colored_reindeer_points_and_the_hashes_of_t
     assert manifest["finale"]["texts"] == config.finale.texts
 
 
-def test_finale_points_keep_the_reindeer_coordinates_and_intensity_but_have_the_model_colors(config, finale, reindeer):
+def test_finale_points_keep_the_reindeer_coordinates_and_intensity_but_have_the_model_colors(
+    config, finale, reindeer, truth
+):
     # FR1.1、FR1.2: 座標と反射強度は、正解ファイルの場所のトナカイの点(外した点)と同じ。色はスキャナのベース色ではなく、
     # テクスチャにある色(トナカイの毛や角など、1色ではない)。
     palette = {tuple(c) for c in read_texture(config.finale.texture_path).reshape(-1, 3)}
@@ -544,6 +546,19 @@ def test_finale_points_keep_the_reindeer_coordinates_and_intensity_but_have_the_
         assert np.array_equal(written["intensity"], dropped["intensity"]), spec.name
         colors = {tuple(c) for c in written["colors"]}
         assert colors <= palette and spec.color not in colors and len(colors) > 1, spec.name
+
+    # FR1.1: どの点にどの色が付くか。正解の変換で共通の座標に直した点の、最も近い面のテクスチャの色と、完全に一致する点が
+    # 6割以上(点にはノイズがあり、面の境目では隣の面の色になるので、全部は一致しない。いまの実装で約0.8)。
+    # モデルは、設定の値から読み直す(cli が読むモデルの倍率などが狂うと、色の付く場所がずれて割合が落ちる)。
+    model = load_target(config.mesh_path, config.finale.texture_path, config.length_m, config.anchor)
+    scene = build_scene(model)
+    uvs = np.asarray(model.mesh.triangle_uvs).reshape(-1, 3, 2)
+    for name, points in ((n, to_world(w["points"], truth[1][n])) for n, w in finale.items()):
+        hit = scene.compute_closest_points(o3d.core.Tensor(points.astype(np.float32)))
+        corner = uvs[hit["primitive_ids"].numpy()]
+        u, v = (hit["primitive_uvs"].numpy()[:, i : i + 1] for i in (0, 1))
+        expected = texture_colors(model.texture, (1 - u - v) * corner[:, 0] + u * corner[:, 1] + v * corner[:, 2])
+        assert np.all(expected == finale[name]["colors"], axis=1).mean() >= 0.6, name
 
 
 def test_viewer_output_never_has_the_answer_words_in_the_manifest_or_the_file_names(config, built):
