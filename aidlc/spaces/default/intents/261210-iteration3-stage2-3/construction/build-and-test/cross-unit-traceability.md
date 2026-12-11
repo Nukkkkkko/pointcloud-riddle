@@ -46,7 +46,8 @@
 | FR12.4 | code-generation | `site/js/layout.js` | 作られている |
 | FR13.1 | code-generation | `site/js/viewer.js` | 作られている |
 | FR13.2 | code-generation | `site/js/viewer.js` | 作られている |
-| FR14.1 | code-generation | `site/js/stages.js` | 作られている |
+| FR14.1 | code-generation | `site/js/stages.js` | 作られている(2つのステージの説明の文を、ビルドとテストの段階で `datagen/config.toml` のひな形にそろえた) |
+| FR14.3 | build-and-test | `site/js/stages.js`、`site/js/main.js`、`site/index.html` | 作られている(下の注を参照) |
 | FR14.2 | code-generation | `datagen/config.toml` | 作られている |
 | FR15 | code-generation | `site/index.html` | 作られている |
 | NFR1 | code-generation | `datagen/config.toml` | 作られている |
@@ -58,4 +59,5 @@
 ## 注
 
 - **FR1.3 が自動の一覧に出ない理由**:FR1.3(S で形をずらす)は、依頼者の直し(2026-12-11)で、要件の段階が終わったあとに足した要件です。そのため、自動の一覧のもとになる、要件の段階の ID の一覧には入っていません。コード生成の対応表(`traceability.json`)には行があり、`datagen/src/pcgen/config.py` で作られています。テストは、データ生成のテスト 11 件です。
+- **FR14.3 が自動の一覧に出ない理由**:FR14.3(「表示切替」のスイッチをステージ2から出す)は、ビルドとテストの承認のときの依頼者の直し(2026-12-11)で足した要件です。設定の `intensity_switch`(`datagen/src/pcgen/config.py`、`site/js/loader.js`)と、ステージの流れの `intensitySwitch()`(`site/js/stages.js`)で作り、`stages.test.js`、`loader.test.js`、`test_mesh_config.py` でテストしています。画面はブラウザの通しで確かめました(`images/panel-sheet.png`)。
 - **受け入れの条件(AC1〜AC9)**:どう確かめたかは、`build-and-test-summary.md` の Target Verification Matrix にあります。AC6(公開後の実機での確かめ)だけが Unverified で、依頼者の判断でイテレーション6に回しました。

@@ -4,8 +4,8 @@
 
 走らせたブランチは次の2つです。
 
-- **ビルド、テスト、結合の確かめ、ブラウザの通し**:`feature/it3-suit-shift`(PR #38 の先頭。コミット 3c4843c)
-- **ステージ2の説明の文の直し**:`feature/it3-hint-sep`(PR #39)。直したあとに、テスト、検査、ブラウザの通しを、もう一度走らせた。
+- **初めに通したもの**:`feature/it3-suit-shift`(PR #38 の先頭。コミット 3c4843c)で、ビルド、テスト、結合の確かめ、ブラウザの通しを走らせた。
+- **最後に通したもの**:依頼者の直しを入れた `feature/it3-hint-sep`(PR #39。コミット eb18108)で、ビルド(2回作って比べる)、テスト、検査、結合の確かめ、ブラウザの通しを、もう一度走らせた。下の表の数は、この最後の結果。依頼者の直しは、説明の文と、表示切替のスイッチ。
 
 ## ビルド
 
@@ -22,8 +22,8 @@
 
 | コマンド | 結果 |
 |---|---|
-| `uv run --project datagen pytest datagen/tests` | 277 passed(失敗0、飛ばし0) |
-| `uv run --no-project --with nodejs-wheel node --test 'tests/viewer/*.test.js'` | tests 91、pass 91、fail 0、skipped 0(Node で動く。ブラウザではない)。説明の文を直したあとも 91 件とも通った |
+| `uv run --project datagen pytest datagen/tests` | 280 passed(失敗0、飛ばし0) |
+| `uv run --no-project --with nodejs-wheel node --test 'tests/viewer/*.test.js'` | tests 93、pass 93、fail 0、skipped 0(Node で動く。ブラウザではない) |
 | `uv run --project datagen ruff check datagen` | All checks passed! |
 | `uv run --project datagen ruff format --check datagen` | 24 files already formatted |
 | `uv run --no-project --with nodejs-wheel npm run lint` | 指摘なし(終了コード0) |
@@ -33,8 +33,8 @@
 
 テストの数は次のとおりです。
 
-- ビューア:align 9、layout 7、loader 15、pick 19、session 20、stages 21
-- データ生成:test_markers_export 68、test_mesh_config 153、test_nose 17、test_pairing 17、test_scanner 22(パラメータ違いを含む)
+- ビューア:align 9、layout 7、loader 15、pick 19、session 20、stages 23
+- データ生成:test_markers_export 68、test_mesh_config 156、test_nose 17、test_pairing 17、test_scanner 22(パラメータ違いを含む)
 
 ## 結合の確かめ
 
@@ -60,13 +60,18 @@
 - 反射強度の表示に替えると、3組目がつながりました。
 - 3つともつながったあとは、A が S と T の組に重なりました。
 - 「全部戻す」で、ステージ1のつながりを残したまま、ステージ2の始めに戻りました。
-- 説明の文を直したあとにもう一度通し、「つなげたい印をGreen・BlueとRedの順に選んでください。」と出ることを確かめました。
+- 依頼者の直しを入れたあとにもう一度通し、次を確かめました。
+  - ステージ1の説明の文は「つなげたい印をBlue、Greenの順に選んでください。」で、表示切替のスイッチは出ない。
+  - ステージ2の説明の文は「つなげたい印をGreen・Blue、Redの順に選んでください。」で、「表示切替」のスイッチと、その下の「いまの表示:RGB」が出る。スイッチを入れると「いまの表示:反射強度」と凡例が出る。
+  - ステージ3と「全部戻す」のあとも、スイッチは出たまま。
 
-撮った画像は次の4つです。
+撮った画像は次のとおりです。
 
 - `closeup-sheet.png`、`closeup-S-pair.png`:ステージ2の本物の3つを寄って撮ったもの。S の形をずらしたことを確かめる。
 - `walk-3-stage2-intensity.png`:♦ と鼻が光る反射強度の表示。
 - `stage3-sheet.png`:A の撮影位置から見た星。3つとも表示、A だけ、S だけの3通り。
+- `panel-sheet.png`:右の欄を、ステージ1(スイッチなし)、ステージ2の始め(RGB)、反射強度に替えたあと、ステージ3、全部戻したあとの順に並べたもの。
+- `walk-1-start.png`〜`walk-5-after-reset.png`、`walk-2b-stage2-switch-on.png`:通しの各場面の画面全体。
 
 ## 依頼者の手での確かめ(実際のブラウザ)
 
@@ -85,6 +90,20 @@
 - ステージ2の説明の文は「Green・BlueとRedの順」にする。基準の組のスキャン名を「・」でつなぐよう直した(コミット 5b5a2af。PR #39)。直したあと、Claude がブラウザで通し直した。
 - 公開ページを置き換えたあとの、実機での確かめ(AC6)は「あとで確かめる」。`docs/progress.md` のイテレーション6のタスクに回した。
 
+## 依頼者の直し(ビルドとテストの承認のとき)
+
+承認の問いに、依頼者から次の直しの依頼がありました(2026-12-11)。
+
+- ステージ1の説明の文を「つなげたい印をBlue、Greenの順に選んでください」にする。ステージ2は「つなげたい印をGreen・Blue、Redの順に選んでください」にする。
+- 反射強度の切り替えは、ステージ2まで出さない。
+- 切り替えは、ラジオボタンではなくスイッチにする。ラベルは「表示切替」で、その下に、いまの表示を出す。
+
+直したことは次のとおりです(コミット 1999165、eb18108。PR #39)。
+
+- 2つのステージの説明の文を、同じひな形「つなげたい印を{base}、{moving}の順に選んでください。」にそろえた。
+- ステージの設定に `intensity_switch` を足し、ステージ2で true にした。この設定のステージから先は、スイッチを出したままにする(反射強度のまま、スイッチが隠れないように)。
+- 3つのレビュー(要件と正しさ、冗長さ、テスト)を別々に行った。Major の指摘は、上の「出したままにする」の1つで、直してテストを足した。もう1つ、スイッチの見た目がチェックボックスの決まりに上書きされていたのを、ブラウザの通しで見つけて直した。
+
 ## カバレッジ
 
 行カバレッジの下限はありません。Testing Contract の `scope_floor` は「狙った回帰のテストを足す」と「いまのテストを保つ」だけです。この作業は Unit に分けていないので、Unit ごとの目安もありません。
@@ -92,7 +111,7 @@
 狙った回帰のテストは、次の2つです。
 
 - 依頼者の直し(S で形をずらす)の分:データ生成のテスト 11 件
-- 説明の文の分:`stages.test.js` の説明の文のテスト
+- 説明の文と表示切替の分:`stages.test.js` の説明の文とスイッチのテスト、`loader.test.js` と `test_mesh_config.py` の `intensity_switch` の検証のテスト
 
 ## Target Verification Matrix
 

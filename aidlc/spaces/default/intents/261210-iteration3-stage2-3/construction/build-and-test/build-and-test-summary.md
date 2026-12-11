@@ -38,14 +38,14 @@
 
 | Target ID | Source | Expected | Actual | Evidence | Owning Stage | Verdict |
 |---|---|---|---|---|---|---|
-| TC-strategy | `code-generation-plan.md` > Testing Contract > `obligations.strategy_volume` | 部品ごとに5〜8のテスト。単体のテストと、境目の結合の確かめ | ビューアは、部品ごとに 7〜21 件(align 9、layout 7、loader 15、pick 19、session 20、stages 21)。データ生成は pytest 277 件。境目の結合の確かめ(作ったデータ → 読み込み → ステージの流れ)を走らせた | `test-results.md` の「テストと検査」「結合の確かめ」 | build-and-test | Met |
-| TC-scope-floor | `code-generation-plan.md` > Testing Contract > `obligations.scope_floor` | 狙った回帰のテストがあり、いまのテストが通ったまま | 依頼者の直しの分のテスト 11 件と、説明の文のテスト。pytest 277/277、node 91/91 | `test-results.md` の「テストと検査」「カバレッジ」 | build-and-test | Met |
+| TC-strategy | `code-generation-plan.md` > Testing Contract > `obligations.strategy_volume` | 部品ごとに5〜8のテスト。単体のテストと、境目の結合の確かめ | ビューアは、部品ごとに 7〜23 件(align 9、layout 7、loader 15、pick 19、session 20、stages 23)。データ生成は pytest 280 件。境目の結合の確かめ(作ったデータ → 読み込み → ステージの流れ)を走らせた | `test-results.md` の「テストと検査」「結合の確かめ」 | build-and-test | Met |
+| TC-scope-floor | `code-generation-plan.md` > Testing Contract > `obligations.scope_floor` | 狙った回帰のテストがあり、いまのテストが通ったまま | 依頼者の直しの分のテスト 11 件と、説明の文と表示切替のテスト。pytest 280/280、node 93/93 | `test-results.md` の「テストと検査」「カバレッジ」 | build-and-test | Met |
 | TC-ci | `code-generation-plan.md` > Testing Contract | CI で走らせる決まり | the plan runs no CI Pipeline(`aidlc-state.md` で ci-pipeline は SKIP)。なお、PR #33〜#38 の GitHub Actions は通っている | `aidlc-state.md` | build-and-test | N/A |
 | NFR1 | `requirements.md` > NFR1 | 仮の値を、設定ファイルに持つ | 印の形、色、大きさ、場所、方角、反射強度、鼻の箱と赤、境の値、文は、どれも `datagen/config.toml` にある | `code-generation/traceability.json`、`test_mesh_config.py` | build-and-test | Met |
 | NFR2 | `requirements.md` > NFR2 | manifest に、本物、形、星、鼻の場所を入れない | manifest に、該当する言葉が0件。中心の点は、本物にもダミーにも同じ形で付く | `test-results.md` の「ビルド」 | build-and-test | Met |
 | NFR3 | `requirements.md` > NFR3 | 自動でテストできる部品は、失敗するテストを先に書く。いまのテストは通ったまま | コード生成の段階の計画どおり。説明の文の直しも、テストを先に直して失敗を見てから直した | `code-generation/code-summary.md`、`test-results.md` | build-and-test | Met |
 | NFR4 | `requirements.md` > NFR4 | データ生成が、イテレーション2と比べて大きく遅くならない | イテレーション2 2.30 秒、今 2.11 秒 | `test-results.md` の「ビルド」 | build-and-test | Met |
-| NFR5 | `requirements.md` > NFR5 | 手での確かめを頼む前に、Claude が実際のブラウザでステージ1〜3を通す | ヘッドレスの Chromium で、ステージ1からステージ3まで押して通した。エラーなし | `images/walk-log.md` | build-and-test | Met |
+| NFR5 | `requirements.md` > NFR5 | 手での確かめを頼む前に、Claude が実際のブラウザでステージ1〜3を通す | ヘッドレスの Chromium で、ステージ1からステージ3まで押して通した。依頼者の直し(説明の文、表示切替)を入れたあとにも通した。エラーなし | `images/walk-log.md` | build-and-test | Met |
 | AC1 | `requirements.md` > AC1 | RGB で見える本物とダミーを組むと、つながらない | Node で全組み方を試し、つながるのは本物の組だけ。依頼者が手元のブラウザで確かめた | `test-results.md` の「結合の確かめ」「依頼者の手での確かめ」 | build-and-test | Met |
 | AC2 | `requirements.md` > AC2 | 反射強度で ♦ と鼻が最も明るい色で見え、RGB では見えない。204 以上の点は ♦ と鼻だけ | Chromium の画像で、反射強度のときだけ黄色に光る。データ生成の確かめが通る。依頼者が確かめた | `images/closeup-sheet.png`、`walk-3-stage2-intensity.png`、pytest | build-and-test | Met |
 | AC3 | `requirements.md` > AC3 | 3組を選ぶと A がつながり、影がベース色の違いで残る | Chromium で3組を選んでつながった(ずれ 0.0 mm)。依頼者が確かめた | `images/walk-log.md`、`walk-4-cleared.png` | build-and-test | Met |
@@ -77,6 +77,7 @@ A の影は、角が2本とも読めるトナカイの形です(`images/stage3-s
 
 - **実機の確かめ(AC6)**:公開ページの置き換えのあとに、PC とスマホの実機で確かめる。依頼者の判断で、イテレーション6に回した。
 - **Claude のブラウザの通し**:ヘッドレスの Chromium と SwiftShader で行った。日本語のフォントがないので、画像の中の文字は四角になる。画面の文は、ページ(DOM)から読み取った。
-- **説明の文の直し**:依頼者の答えで、基準の組の名前を「・」でつないだ(「Green・Blue」)。次に選ぶ点の案内と警告は「GreenとBlue」のまま。
+- **説明の文と表示切替の直し**:依頼者の直しで、2つのステージの説明の文を「つなげたい印を{base}、{moving}の順に選んでください。」にそろえ、基準の組の名前は「・」でつないだ(「Green・Blue」)。次に選ぶ点の案内と警告は「GreenとBlue」のまま。RGB と反射強度の切り替えは、「表示切替」のスイッチにし、ステージ2から出す(要件の FR14.3)。
+- **依頼者の手での確かめ(直しのあと)**:新しい説明の文とスイッチは、Claude がブラウザで通して確かめた(`images/panel-sheet.png`)。依頼者の手元のブラウザでは、まだ見ていない。
 - **反射強度の表示の明るさ**:全体の見直しはしていない(要件の「しないこと」)。♦ と鼻が最も明るい色で見えることは確かめた。
-- **traceability**:要件の FR1.3(S で形をずらす)は、コード生成の対応表にはある。ただし、要件の段階の ID の一覧より後に足したため、下の `cross-unit-traceability.md` の自動の一覧には出ない。
+- **traceability**:要件の FR1.3(S で形をずらす)は、コード生成の対応表にはある。FR14.3(表示切替のスイッチ)は、ビルドとテストの段階の直しで足した。どちらも、要件の段階の ID の一覧より後に足したため、`cross-unit-traceability.md` の自動の一覧には出ない。
