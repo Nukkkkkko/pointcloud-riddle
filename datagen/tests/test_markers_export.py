@@ -603,9 +603,10 @@ def test_cli_reports_config_errors_without_traceback(tmp_path, capsys, toml_text
 
 def test_cli_reports_a_model_error_with_the_offending_item(tmp_path, capsys):
     # 基準の名前がモデルにないときは、どの項目かを示して止まる。
-    text = DEFAULT_CONFIG.read_text(encoding="utf-8").replace(
-        'mesh = "assets/', f'mesh = "{DEFAULT_CONFIG.parent.as_posix()}/assets/'
-    )
+    # 設定をほかの場所に写すので、モデルとテクスチャ(finale.texture は読み込みで存在を確かめる)のパスを絶対パスにする。
+    assets = f'"{DEFAULT_CONFIG.parent.as_posix()}/assets/'
+    text = DEFAULT_CONFIG.read_text(encoding="utf-8").replace('mesh = "assets/', f"mesh = {assets}")
+    text = text.replace('texture = "assets/', f"texture = {assets}")
     config_path = tmp_path / "bad_anchor.toml"
     config_path.write_text(text.replace('anchor = "tree-decorated-snow"', 'anchor = "forest"'), encoding="utf-8")
     code = main(["--config", str(config_path), "--out", str(tmp_path / "data")])
