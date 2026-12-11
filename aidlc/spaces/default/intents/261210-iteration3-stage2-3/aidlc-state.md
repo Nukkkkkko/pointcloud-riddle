@@ -40,13 +40,7 @@
 - **In Progress**: code-generation
 
 ## Runtime State
-- **Revision Count**: 1
-
-- **Parked**: 2026-12-10T17:04:32Z
-
-- **Parked At Stage**: code-generation
-
-- **Parked By**: person
+- **Revision Count**: 2
 
 ## Phase Progress
 <!-- Status values: Pending, Active, Verified, Skipped -->
@@ -90,7 +84,7 @@
 - [ ] nfr-requirements — SKIP
 - [ ] nfr-design — SKIP
 - [ ] infrastructure-design — SKIP
-- [-] code-generation — EXECUTE
+- [R] code-generation — EXECUTE
 - [ ] build-and-test — EXECUTE
 - [ ] ci-pipeline — SKIP
 
@@ -108,7 +102,7 @@
 - **Current Stage**: code-generation
 - **Next Stage**: build-and-test
 - **Status**: Running
-- **Last Updated**: 2026-12-10T17:04:32Z
+- **Last Updated**: 2026-12-11T00:17:03Z
 
 ## Session Resume Point
 - **Last Completed Stage**: requirements-analysis

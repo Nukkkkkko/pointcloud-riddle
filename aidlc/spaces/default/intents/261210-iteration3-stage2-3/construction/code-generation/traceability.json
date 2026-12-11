@@ -3,6 +3,7 @@
   "upstream_ids": [
     "FR1.1",
     "FR1.2",
+    "FR1.3",
     "FR2.1",
     "FR2.2",
     "FR3.1",
@@ -47,6 +48,11 @@
     },
     {
       "id": "FR1.2",
+      "status": "OK",
+      "target": "datagen/src/pcgen/config.py"
+    },
+    {
+      "id": "FR1.3",
       "status": "OK",
       "target": "datagen/src/pcgen/config.py"
     },
@@ -223,7 +229,7 @@
     {
       "id": "NFR5",
       "status": "OK",
-      "target": "aidlc/spaces/default/intents/261210-iteration3-stage2-3/construction/code-generation/images/walk-4-cleared.png"
+      "target": "aidlc/spaces/default/intents/261210-iteration3-stage2-3/construction/code-generation/images/walk-log.md"
     }
   ]
 }
