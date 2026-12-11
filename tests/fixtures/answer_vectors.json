@@ -1,0 +1,16 @@
+{
+  "_note": "答えの表記の正規化(NFKC → 半角の空白・タブ・CR・LF だけを前後から除く → 英字を小文字)と、正規化した表記の UTF-8 の SHA-256(小文字16進)の正解の例。ビューア(finale.js)とデータ生成(finale.py)のテストが同じ例に合うことを確かめる。",
+  "cases": [
+    { "name": "そのままのカタカナ", "input": "トナカイ", "normalized": "トナカイ", "sha256": "0065128c7a383ae81b24f3c48437d233cc1df86613912e8a66f2ffb97f5ca34c" },
+    { "name": "半角カタカナは全角になる", "input": "ﾄﾅｶｲ", "normalized": "トナカイ", "sha256": "0065128c7a383ae81b24f3c48437d233cc1df86613912e8a66f2ffb97f5ca34c" },
+    { "name": "前後の半角の空白を除き、英字は小文字になる", "input": " ReIndeer ", "normalized": "reindeer", "sha256": "6e84cef3835a51f334a6d4f637f22766c1474a884869304a23929bd74dbf153e" },
+    { "name": "全角の英字は半角の小文字になる", "input": "ＲＥＩＮＤＥＥＲ", "normalized": "reindeer", "sha256": "6e84cef3835a51f334a6d4f637f22766c1474a884869304a23929bd74dbf153e" },
+    { "name": "ひらがなはカタカナとは別の表記(末尾の改行は除く)", "input": "となかい\n", "normalized": "となかい", "sha256": "27f8d4a93666f33fd8cdb4c80241826de9da8bbb3eff7b68b292bf173dca1f62" },
+    { "name": "半角の空白、タブ、CR、LF だけなら空になる", "input": "   \t\r\n ", "normalized": "", "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" },
+    { "name": "全角の空白だけでも、NFKC で半角の空白になり、空になる", "input": "　　", "normalized": "", "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" },
+    { "name": "末尾の全角の空白も除く", "input": "トナカイ　", "normalized": "トナカイ", "sha256": "0065128c7a383ae81b24f3c48437d233cc1df86613912e8a66f2ffb97f5ca34c" },
+    { "name": "末尾の NBSP も NFKC で半角の空白になり、除く", "input": "トナカイ ", "normalized": "トナカイ", "sha256": "0065128c7a383ae81b24f3c48437d233cc1df86613912e8a66f2ffb97f5ca34c" },
+    { "name": "改ページは除く空白に入らない", "input": "\u000cトナカイ", "normalized": "\u000cトナカイ", "sha256": "e1e9c381afbcc60fb399f180a9900b40fd855c0979ccfa73847b90042600642d" },
+    { "name": "文字の間の空白は除かない", "input": "ト ナカイ", "normalized": "ト ナカイ", "sha256": "b6c1607f52b3f5a8de0f97978394423f6adddf2179d714c390bf097a44e0dd4f" }
+  ]
+}
