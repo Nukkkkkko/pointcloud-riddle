@@ -170,7 +170,7 @@ def test_default_config_values_match_the_requirements(config):
     ]
     assert [s.cleared for s in config.stages] == [
         "ステージ1クリア。",
-        "ステージ2クリア。続きのステージは、まだありません。",
+        "ステージ2クリア。",  # FR3.1: 「続きのステージは、まだありません。」は消す
     ]
     # 依頼者の直し(2026-12-11):説明の文はどちらのステージも同じ形。反射強度の切り替えは、ステージ2から出す。
     assert [s.hint for s in config.stages] == ["つなげたい印を{base}、{moving}の順に選んでください。"] * 2
@@ -183,6 +183,22 @@ def test_default_config_values_match_the_requirements(config):
     assert [scanners[n].yaw_deg for n in scanners] == [25, 140, 290]
     assert [scanners[n].azimuth_deg for n in scanners] == [90, 135, 225]
     assert all(s.distance_m == 3.5 and s.height_m == 1.0 for s in scanners.values())
+
+
+def test_default_config_finale_has_the_three_answers_the_texture_and_the_screen_texts(config):
+    # FR2、FR3.2、NFR1: 既定の設定の受け付ける表記と画面の文(仮の値。設定で差し替えられる)。
+    finale = config.finale
+    assert finale.answers == ("トナカイ", "となかい", "reindeer")
+    assert finale.texture_path == DEFAULT_CONFIG.parent / "assets" / "holiday" / "Textures" / "colormap.png"
+    assert finale.texture_path.is_file()
+    assert finale.texts == {
+        "label": "答え",
+        "button": "答える",
+        "correct": "正解です。",
+        "wrong": "ちがうようです。",
+        "unavailable": "このページでは答えを判定できません(https で開いてください)。",
+    }
+    assert not any("段" in text for text in finale.texts.values())  # 画面に出す言葉は「ステージ」
 
 
 def test_default_config_stage_2_marks_the_star_and_the_nose_follow_the_requirements(config):
