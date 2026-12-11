@@ -375,6 +375,13 @@ def _parse_finale(table: dict, base_dir: Path) -> FinaleSpec:
         value = _required(table, key, where)
         if not isinstance(value, str) or not value.strip():
             raise ConfigError(f"{where}.{key}: 空でない文字列である必要があります(値: {value!r})")
+    # 画面の文は、公開する manifest にそのまま入る。答えの分かる言葉があったら止める(NFR2)。
+    secrets = {normalize_answer(a) for a in answers} | {"reindeer"}
+    for key in FINALE_TEXTS:
+        if any(secret in normalize_answer(table[key]) for secret in secrets):
+            raise ConfigError(
+                f"{where}.{key}: 受け付ける表記か reindeer を含む文は、公開する manifest に入るため使えません"
+            )
     texture_path = base_dir / table["texture"]
     if not texture_path.is_file():
         raise ConfigError(f"{where}.texture: ファイルが見つかりません({texture_path})")
