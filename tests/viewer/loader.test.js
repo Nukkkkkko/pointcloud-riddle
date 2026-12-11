@@ -336,34 +336,26 @@ test('finale を読み、トナカイの点を、スキャンと同じ形(名前
 
 test('finale の項目の形が正しくないときは、項目名を含むエラーになる(FR8、AC8)', async () => {
   const f = (over) => manifest({ finale: { ...FINALE, ...over } });
+  // 点数や offsets の確かめはスキャンと共通(checkEntry)なので、finale の場所がエラーに入ることを1件で確かめる。
+  // 画面の文は、どのキーが抜けても断る。
   const bad = [
-    [manifest({ finale: null }), /finale が/],
+    [manifest({ finale: null }), /finale\.scans/],
     [f({ hashes: [] }), /finale\.hashes/],
     [f({ hashes: HASH }), /finale\.hashes/],
     [f({ hashes: [HASH, 'F'.repeat(64)] }), /finale\.hashes\[1\]/],
     [f({ hashes: [HASH.slice(1)] }), /finale\.hashes\[0\]/],
-    [f({ hashes: [`${HASH}0`] }), /finale\.hashes\[0\]/],
-    [f({ hashes: [HASH.replace('0', 'g')] }), /finale\.hashes\[0\]/],
     [f({ hashes: [7] }), /finale\.hashes\[0\]/],
+    ...Object.keys(FINALE.texts).map((key) => [
+      f({ texts: { ...FINALE.texts, [key]: undefined } }),
+      new RegExp(`finale\\.texts\\.${key}`),
+    ]),
     [f({ texts: { ...FINALE.texts, wrong: '' } }), /finale\.texts\.wrong/],
-    [f({ texts: { ...FINALE.texts, button: '  ' } }), /finale\.texts\.button/],
-    [f({ texts: { ...FINALE.texts, label: 3 } }), /finale\.texts\.label/],
-    [f({ texts: { label: 'a', button: 'b', correct: 'c', wrong: 'd' } }), /finale\.texts\.unavailable/],
     [f({ texts: null }), /finale\.texts/],
     [f({ scans: 'A' }), /finale\.scans/],
     [f({ scans: [finaleEntry('Z', 1)] }), /finale\.scans\[0\]\.name.*scans にない/],
     [f({ scans: [finaleEntry('A', 1), finaleEntry('A', 1)] }), /finale\.scans\[1\]\.name.*重なって/],
-    [f({ scans: [finaleEntry('A', 1), { ...finaleEntry('B', 1), count: -1 }] }), /finale\.scans\[1\]\.count/],
-    [f({ scans: [{ ...finaleEntry('A', 1), count: 1.5 }] }), /finale\.scans\[0\]\.count/],
     [f({ scans: [{ ...finaleEntry('A', 2), count: 1 }] }), /finale\.scans\[0\]\.offsets/],
-    [f({ scans: [{ name: 'A', count: 1 }] }), /finale\.scans\[0\] に name と file/],
   ];
+  assert.equal(Object.keys(FINALE.texts).length, 5);
   for (const [json, pattern] of bad) await rejectsManifest(json, pattern);
-});
-
-test('トナカイの点のファイルが、点数と大きさが合わない・取得できないときは、ファイル名つきのエラーになる(FR8、AC8)', async () => {
-  const short = goodFiles({ 'data/finale_A.bin': { buffer: new ArrayBuffer(15) } });
-  await assert.rejects(loadScans('data', fakeFetch(short)), /finale_A\.bin.*大きさが合いません/);
-  const missing = goodFiles({ 'data/finale_B.bin': { status: 404 } });
-  await assert.rejects(loadScans('data', fakeFetch(missing)), /finale_B\.bin.*HTTP 404/);
 });

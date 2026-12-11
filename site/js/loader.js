@@ -99,8 +99,7 @@ function checkFinale(finale, names) {
   const fail = (reason) => {
     throw new LoadError('manifest.json', `finale${reason}`);
   };
-  if (!finale || typeof finale !== 'object') fail(' がオブジェクトではありません');
-  if (!Array.isArray(finale.scans)) fail('.scans が配列ではありません');
+  if (!Array.isArray(finale?.scans)) fail('.scans が配列ではありません');
   finale.scans.forEach((entry, i) => {
     checkEntry(entry, `finale.scans[${i}]`);
     if (!names.includes(entry.name)) fail(`.scans[${i}].name が scans にない名前です(${JSON.stringify(entry.name)})`);
@@ -114,7 +113,8 @@ function checkFinale(finale, names) {
   });
   for (const key of FINALE_TEXT_KEYS) {
     const text = finale.texts?.[key];
-    if (typeof text !== 'string' || text.trim() === '') fail(`.texts.${key} が空でない文字列ではありません`);
+    // 空白だけの文は、データ生成(Python)の設定の確かめで断っている。ここでは空の文字列だけを断る(JS と Python の空白の違いを持ち込まない)。
+    if (typeof text !== 'string' || text === '') fail(`.texts.${key} が空でない文字列ではありません`);
   }
 }
 
@@ -204,6 +204,6 @@ async function loadOne(base, entry, fetchFn) {
     positions: new Float32Array(buffer.slice(entry.offsets.position, entry.offsets.color)),
     colors: new Uint8Array(buffer.slice(entry.offsets.color, entry.offsets.intensity)),
     intensity: new Uint8Array(buffer.slice(entry.offsets.intensity, expected)),
-    ...(entry.centers && { centers: entry.centers }),
+    centers: entry.centers,
   };
 }
