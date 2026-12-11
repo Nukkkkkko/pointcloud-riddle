@@ -1,0 +1,189 @@
+# コード生成のまとめ:イテレーション2(段1が遊べる)
+
+計画(`code-generation-plan.md`)の Step 1〜18 を、プロジェクトの決まり(Testing Posture、custom)の順で実行した。自動テストできる部品(設定、印、書き出し、読み込み、位置合わせ、段の流れ、選び方)は、テストを先に書いて失敗を確かめ、実装し、整えた。手で確かめる部分(`viewer.js` の描画、`main.js` と `index.html` の画面、`datagen/trials/it2_discs.py`、見た目)は、実装してから、依頼者が手で確かめる。依頼者はまだ確かめていない。
+
+コードはワークスペースに置き、このフォルダには置いていない。変更は、`8729506`(計画を足したコミット)から `feature/it2s1-viewer-screen` までの43コミット。AI-DLC の記録と lock ファイルを除くと、23ファイルで挿入1,898行、削除632行。
+
+各区切り(Step 2〜10、11〜16、17〜18)で、code-review、ponytail、test-review を別々のサブエージェントで行い、指摘を直した(直したときに決めたことは `memory.md`)。
+
+## 何を作ったか
+
+### データ生成(`datagen/`)
+
+- **印の設定**:印を `[[marker]]` で1つずつ書く(名前、形、中心の座標、半径、型抜きの方角と奥行き、色、本物かダミーか、写るはずのスキャン)。段を `[[stage]]` で書く(基準、動かす、現れるスキャン、境の値、説明文)。`[viewer]` に中心の点の大きさと、点を選ぶときの奥行きの幅。トップレベルに `marker_min_points`。誤りは `marker[i].項目`、`stage[i].項目` を含む `ConfigError` で止まる。古い `[marker]`(接合部の自動配置の `radius_m`)は、`[[marker]]` への書き直しを案内して止まる。
+- **型抜きで塗る**(`markers.py` を書き直した):接合部の自動配置(`place_markers`、`PALETTE`、候補探し)を消し、`paint_markers`(全スキャンで、円の内側・奥行きの内の点を塗って点数を数える)、`check_visibility`(写るはずのスキャンで最低点数以上、それ以外で0点でなければ、印の名前・スキャン名・点数を含む `MarkerPlacementError`)、`center_points`(塗られたスキャンごとに、中心をスキャナ座標に直した点)にした。`generate` は、塗る、確かめる、中心の点を求める、の順。
+- **書き出し**:`manifest.json` に、`stages`、`center_point_scale`、`pick_depth_band_m`、スキャンごとの `centers`(座標の順。位置と色だけで、本物かダミーかは書かない)。正解ファイルに、印ごとの場所・形・色・本物かダミーか・スキャンごとの塗った点数・中心の点、段ごとの本物の印の名前(`real_markers`)。バイナリの形は変えていない。
+- **既定の設定**:段1(Blue を基準、Green を動かす、Red が現れる、境の値20 mm)と、色の丸5つ(本物は赤・黄・白、ダミーは桃と黒)。
+- **試しのスクリプト**(`datagen/trials/it2_discs.py`):段2・段3の場所を先に取り、そこから22 cm 以上離して、要件の条件を満たす色の丸の場所を選ぶ。結果を、`config.toml` に貼る TOML と、テストに貼る場所として出す。使い捨てで、自動テストはない。
+- **テスト**:設定、印、書き出し、既定の設定の通し(写り方、印どうし34 cm 以上、段2・段3の場所から22 cm 以上、三角形の最小の角30°以上、偽の組み方すべてでずれ40 mm 以上、中心の点から塗った点まで5 cm 以内、manifest に本物かダミーかが出ない)。ずれの計算は、`tests/fixtures/align-case.json` の共通の正解(3つ)で、`helpers.py` の `mean_error_mm`(Kabsch)と `align.js` の両方を照合する。
+
+### ビューア(`site/`)
+
+- **読み込み**(`loader.js`):manifest の `stages`、`center_point_scale`、`pick_depth_band_m`、スキャンごとの `centers` を確かめて返す。戻り値は `{ scans, stages, centerPointScale, pickDepthBandM }`。誤りは `stages[i].項目` や `scans[i].centers[j].項目` を含む `LoadError`。項目がない古い manifest は、データを作り直す案内つきで止める。
+- **位置合わせ**(`session.js`):`AlignSession` が境の値(`thresholdMm`)を持ち、ずれが超えたらスキャンを動かさず、選んだ組を全部消し、`{ ok: true, applied: false, rejected: true, errorMm }` を返す(ちょうど境の値ならつながる)。行ごとの「戻す」(`reset(name)`)、`isComplete`、`stuckMessage`、`getConnection`、`selectBase`/`selectMoving`(`select` の1つにした)、2つの断る分かれ道は消した。
+- **段の流れ**(`stages.js`、新):`StageFlow`(表示するスキャン、次に選ぶ点の案内、結果の文言、クリア後は点を選ばない、全部戻すで段1の最初に戻る)と、状態の行を作る `statusText`。Three.js と DOM に依存しない。
+- **選び方**(`pick.js`、新):`choosePick(pointHits, centerHits, depthBand)`。いちばん手前の当たり(点と中心の点の両方から数える)から奥行きの幅の内にある中心の点があれば、レイにいちばん近いもの。なければ今までと同じ選び方。
+- **描画**(`viewer.js`):スキャンごとに中心の点の `THREE.Points` を同じグループに足し、大きさは点サイズ × `centerPointScale`(スライダーに合わせる)。`pickPoint` は、点と中心の点の両方にレイを当てて `choosePick` で選ぶ。`makePoints` に、`Points` を作る処理をまとめた。
+- **画面**(`main.js`、`index.html`、`style.css`):基準と動かすの選択欄、行ごとの「戻す」、行の状態の文言、結果の行、行き詰まりの帯を消した。欄の上の説明は段の `hint`。「表示」の欄は、全スキャンの行を作り、`flow.visibleScans()` にないものを隠す(Aの行は、つながると現れ、全部戻すと隠れる)。状態の行は `statusText`。クリア後のタップは何も出さない。CSS に `[hidden] { display: none !important }` を足した。
+
+## 変えたファイル
+
+「データ生成」と「ビューア」の2つの表に分ける。ファイルごとの行数は `git diff` で見られる。
+
+| 場所 | 内容 |
+|---|---|
+| `datagen/config.toml` | `marker_min_points`、`[viewer]`、`[[stage]]`(段1)、`[[marker]]` 5つ |
+| `datagen/src/pcgen/config.py` | `MarkerSpec`、`StageSpec`、`Config.stages`/`markers`/`marker_min_points`/`center_point_scale`/`pick_depth_band_m`。`marker_radius_m` を消した。検証と、古い `[marker]` の案内 |
+| `datagen/src/pcgen/markers.py` | 書き直し(`paint_markers`、`check_visibility`、`center_points`)。接合部の自動配置を消した |
+| `datagen/src/pcgen/export.py` | `write_scans` に設定と中心の点を渡し、`stages`、`center_point_scale`、`pick_depth_band_m`、`centers` を書く。`write_ground_truth` を印と段の形にした |
+| `datagen/src/pcgen/cli.py` | `generate` の順(塗る、確かめる、中心の点)と戻り値、`report` に印ごとの点数 |
+| `datagen/trials/it2_discs.py`(新) | 色の丸の場所を選ぶ試しのスクリプト |
+| `datagen/tests/test_mesh_config.py` | 印・段・`[viewer]` の設定のテスト |
+| `datagen/tests/test_markers_export.py` | 印、書き出し、既定の設定の通し、ずれの計算の照合。古い接合部のテストを消した |
+| `datagen/tests/helpers.py` | `mean_error_mm`(Kabsch) |
+| `tests/fixtures/align-case.json`(新) | ずれの共通の正解3つ |
+| `site/js/loader.js` | 段、中心の点、大きさ、奥行きの幅の読み込みと確かめ |
+| `site/js/session.js` | 境の値の判定、使わなくなった処理を消した |
+| `site/js/stages.js`(新) | `StageFlow`、`statusText` |
+| `site/js/pick.js`(新) | `choosePick` |
+| `site/js/viewer.js` | 中心の点の描画と選び方、`makePoints` |
+| `site/js/main.js`、`site/index.html`、`site/css/style.css` | 画面を `StageFlow` につなぎ、選択欄などを消した |
+| `tests/viewer/loader.test.js`、`session.test.js`、`align.test.js` | 読み込み、境の値、共通の正解 |
+| `tests/viewer/stages.test.js`(新)、`pick.test.js`(新) | 段の流れ、選び方 |
+
+## 要件ごとの実装とテストの場所
+
+`traceability.json` と同じ内容。親の要件(FR1、FR2、FR3、FR4、FR5、FR15、FR6、FR7、FR9、FR12)は、子の行で追う(親と子は同じ実装とテストに対応させてある)。pytest は `datagen/tests/` の下、node は `tests/viewer/` の下。
+
+| 要件 | 実装 | テスト |
+|---|---|---|
+| FR1.1、FR1.2 | `config.py` | `test_mesh_config.py`:`test_markers_stages_and_viewer_values_are_parsed_with_defaults`、`test_invalid_marker_item_names_the_marker_and_the_field`、`test_missing_marker_item_is_rejected_with_its_name`、`test_marker_color_that_clashes_…` |
+| FR1.3 | `config.py`(形と項目を名前つきで足せる作り) | 自動テストなし |
+| FR1.4 | `config.py`、`markers.py`(自動配置を消した) | `test_duplicate_marker_names_and_old_marker_table_are_rejected` |
+| FR2.1、FR2.2 | `markers.py` の `paint_markers` | `test_markers_export.py`:`test_paint_markers_paints_only_inside_the_circle_and_counts_every_scan`、`…_skips_points_outside_the_depth_range`、`…_paints_scans_outside_visible_in_too`、`…_stops_when_two_markers_paint_the_same_point` |
+| FR3.1〜FR3.3 | `config.toml`の色の丸 | `test_real_discs_show_in_both_scans_and_dummies_in_one_and_none_in_the_third` |
+| FR3.4 | `markers.py` の `check_visibility` | `test_check_visibility_accepts_the_expected_scans_and_names_the_mismatch`、`test_generate_and_cli_stop_when_a_marker_shows_differently_from_visible_in` |
+| FR3.5 | `config.toml`、`it2_discs.py` | `test_discs_are_at_least_34_cm_apart_and_22_cm_from_the_spots_of_stage_2_and_3`、`test_the_three_real_discs_make_a_triangle_with_no_small_angle`、`test_every_wrong_way_of_pairing_…`。場所選びのスクリプトは手で走らせた |
+| FR4.1 | `markers.py` の `center_points` | `test_center_points_are_in_scanner_coordinates_and_only_for_scans_that_got_paint`、`test_center_points_are_the_marker_centers_in_scanner_coordinates_and_within_5_cm_of_the_painted_points` |
+| FR4.2 | `export.py`、`loader.js` | `test_manifest_has_stages_point_scale_and_centers_in_coordinate_order_…`、`loader.test.js` の段・中心の点・古い manifest の例 |
+| FR4.3、NFR2 | `export.py` | `test_manifest_gives_every_painted_disc_a_center_point_and_never_says_which_is_real` |
+| FR5、FR5.1 | `export.py` の `write_ground_truth` | `test_ground_truth_has_markers_with_painted_counts_and_the_real_pairs_of_each_stage` |
+| FR15、FR15.1、FR15.2 | `config.py`、`export.py` | `test_manifest_has_the_stage_and_point_scale_of_the_config`、`test_default_config_values_match_the_requirements`、`test_config_needs_at_least_one_stage_and_positive_viewer_values` |
+| FR15.3 | `config.py`、`loader.js` | `test_invalid_stage_item_names_the_stage_and_the_field`、`loader.test.js` の段の誤りの例 |
+| FR6、FR6.1 | `stages.js`(`visibleScans`、`statusText`)、`main.js` | `stages.test.js`:最初はTとSだけ、reveal が空の段、状態の行の数。画面は手で確かめる |
+| FR7、FR7.1 | `stages.js`、`main.js`、`index.html` | `stages.test.js`:基準と動かすは段の設定に従う、案内は段の hint。画面は手で確かめる |
+| FR7.2 | `main.js`(行ごとの「戻す」を消した) | 手で確かめる |
+| FR8 | `viewer.js` | 手で確かめる |
+| FR9、FR9.1、FR9.2 | `pick.js`、`viewer.js` | `pick.test.js` 6件。実際のクリックは手で確かめる。FR9.1 の中心の点の奥行きは、`test_center_points_are_the_marker_centers_…_within_5_cm_…` |
+| FR10 | `stages.js`、`session.js`(色を見ずに、ずれだけで判定) | 自動テストなし(下の「計画から変えたこと」)。実際の `site/data` で確かめた(下)。画面は手で確かめる |
+| FR11 | `session.js` | `session.test.js`:境の値ちょうどならつながる、超えたら動かさず組を消す。`stages.test.js`:境の値は段の設定から受け取る |
+| FR12、FR12.1、FR12.2 | `stages.js`、`main.js` | `stages.test.js`:つながったときの文言と S の重なり、A が表示に入る、クリア後の案内と押しても選ばれない。Aの行は手で確かめる |
+| FR13 | `session.js`、`stages.js` | `session.test.js`:超えたら動かさず組を消す。`stages.test.js`:失敗の文言と選び直し |
+| FR14 | `stages.js`、`session.js`、`main.js` | `stages.test.js`:全部戻すと段1の最初に戻る。`session.test.js`:全部戻す。画面の行と状態の行は手で確かめる |
+| NFR1 | `config.toml`、`config.py`、`loader.js` | `test_default_config_values_match_the_requirements`、`test_default_config_file_writes_marker_min_points_at_the_top_level`、`test_manifest_has_the_stage_and_point_scale_of_the_config` |
+| NFR3 | `cli.py`、`export.py` | `test_same_config_gives_identical_bytes_and_logs_the_counts` |
+| NFR4 | `config.toml` | `test_every_wrong_way_of_pairing_is_far_over_the_threshold_and_the_real_pairing_is_exact` |
+| NFR5 | `config.toml` | `test_the_three_real_discs_make_a_triangle_with_no_small_angle` |
+| NFR6 | `stages.js`、`pick.js`、`session.js` | `stages.test.js`、`pick.test.js`、`session.test.js` |
+| NFR7 | 全部 | 下の「テストと確認の結果」 |
+| NFR8 | `viewer.js`、`main.js` | 手で確かめる |
+| NFR9 | まだない | ビルドとテストの段階で、画像と3Dの窓を作る(`traceability.json` では `Deferred`) |
+
+## 計画から変えたこと
+
+`memory.md` の Interpretations、Deviations、Tradeoffs に、そのときの理由を残してある。
+
+- **ずれの共通の正解**:計画は「回転なしで1点だけずらす」だったが、最小二乗で回転も動くので手計算できない。正三角形を1.5倍に広げた対応(50 mm)、ぴったり重なる回転つきの対応(0 mm)、頂点1つだけを90 mm ずらした対応(30・30・60 mm で平均40 mm。平均、2乗平均、最大が区別できる)の3つにした。
+- **設定の項目を1つ足した**:計画の Assumptions は4つ(`stage.hint`、`marker_min_points`、`scans[].centers`、`marker.name`)。このほかに、点を選ぶときの奥行きの幅を、`[viewer] pick_depth_band_m`(既定 0.05)に足した。`viewer.js` に定数で埋め込むと、仮の値を埋め込まない決まりに反するため。設定、manifest(`pick_depth_band_m`)、loader(`pickDepthBandM`)、`setScans` の引数を通して渡す。
+- **印の重なりの確かめを足した**:1つの点を2つの印が塗ろうとしたら `MarkerPlacementError` で止める。印の色が、ほかの印やスキャナのベース色と同じなら `ConfigError`。`visible_in` の名前の重複も `ConfigError`。
+- **`marker_min_points` の置き場所**:最初は `[scan]` の後ろに書かれていて、`scan.marker_min_points` として読まれ、効いていなかった(既定値の12と同じで、テストが通っていた)。見出しより前に移し、置き場所を確かめるテストを足した。
+- **持ち方と引数の形**:`paint_markers` は印の名前→スキャン名→点数、`center_points` は印の名前→スキャン名→位置(スキャナ座標)を返す(設定の順ではなく名前の辞書)。manifest は書き出しのときに座標の順に並べ直す。`write_scans`、`write_ground_truth` は、設定と中心の点を渡す形にした。
+- **場所選びの絞り込み**:計画にない絞り込みを足した(塗る点は20点以上、塗った点が型抜きの向きに正対した面の上、中心の高さは0.25〜2.0 m)。足す前は、黒が地面際に出たり、黄が段の上の面にあって横に伸びた帯になったりした。値はスクリプトの定数で、`config.toml` には書かない。
+- **段2・段3の場所**:今のスキャンで数え直すと、星1、スート9、ダミーのスート10になり、試作の数(8と7)と違った。数え直した20か所の全部から22 cm 以上離す形で、`RESERVED_SPOTS` に書いた。
+- **既定の設定のテストを、計画にない所も直した**:再現性のテスト(印の行が最後に出る)と、揺らしのテスト(刻みを粗くすると印の点が足りず止まるので、印を置かない設定で呼ぶ)。
+- **黒のダミーの色**:(30,30,30) では背景(13,17,23)とほぼ同じ暗さで、点の抜けた穴に見えるため、依頼者の判断で (80,80,80) の濃い灰色にした。名前は `black` のまま。場所と点数は変わらなかった。
+- **「違う色の組も選べる」のテスト(FR10)は作らなかった**:`StageFlow` と `AlignSession` は色を入力に持たず、位置だけで判定するので、色の違いを渡す口がなく、ほかのテストと同じ確かめになる。色の取り違えが「つながらない」ことは、データ生成の NFR4 のテストで確かめている。代わりに、実際の `site/data` を `loadScans` と `StageFlow` に通して確かめた(使い捨ての `node -e`):正しい色の組はずれ0.0 mm でつながり、色を1つずつ取り違えた組は164.5 mm、ダミー(桃と黒)入りは326.7 mm でつながらなかった。
+- **状態の行を純粋な関数にした**:FR6.1 の状態の行(表示しているスキャンの数と点数)は、計画では Step 18 の画面の中だったが、`statusText` に切り出して確かめた。「表示しているスキャン」は、段の流れで現れているスキャンのこと(表示の欄のチェックを外した分は数えない)とした。
+- **`StageFlow` の形**:段1(`stages[0]`)だけを遊ぶ。`cleared` を持たず、動かすスキャンがつながったか(`session.isConnected`)から求める。クリア後の `pick` は `{ ok: false }` を返し、画面は何も出さない。
+- **`choosePick`**:「いちばん手前」は、点の当たりと中心の点の当たりの両方の中の最小の `distance`(中心の点だけが当たったときも選べる)。
+- **使わなくなった処理を消した**:`session.js` の2つの拒否の分かれ道(画面から届かない)、`main.js` の `nextPickText` など。`selectBase`/`selectMoving` は `select(base, moving)` の1つにした。
+- **CSS**:`.scan-list li` に `display: flex` があって `hidden` の行が隠れなかったので、`[hidden]` の規則を足した。反射強度の凡例(`.legend`)も同じ理由で隠れていなかった見込みで、これで隠れる(ブラウザでは確かめていない)。
+- **中心の点が0個のスキャン**(Red)は、空の `Points` を持つ(ブラウザで動かして確かめていない)。
+
+## 仮の値の一覧と、その置き場所
+
+どれも、コードに埋め込まず、設定ファイルの値にした(プロジェクトの決まり、NFR1)。
+
+| 値 | 置き場所 |
+|---|---|
+| 印5つの中心(共通の座標)、半径0.04 m、型抜きの方角(本物は180°、桃と黒は157.5°)、奥行き0.12 m | `datagen/config.toml` の `[[marker]]` |
+| 印の色(赤 230,25,75、黄 255,225,25、白 255,255,255、桃 255,150,210、黒 80,80,80) | `datagen/config.toml` の `[[marker]]` の `color` |
+| 本物かダミーか、写るはずのスキャン | `datagen/config.toml` の `[[marker]]` の `dummy`、`visible_in` |
+| 印が「写る」とみなす最低点数 12 | `datagen/config.toml` のトップレベルの `marker_min_points` |
+| 段1の基準 Blue、動かす Green、現れる Red、境の値20 mm | `datagen/config.toml` の `[[stage]]` |
+| 段1の説明文 | `datagen/config.toml` の `[[stage]]` の `hint`(仮の文) |
+| 中心の点の大きさ(点の2倍)、点を選ぶ奥行きの幅0.05 m | `datagen/config.toml` の `[viewer]`。manifest を通してビューアに渡す |
+| 場所選びの定数(印どうしの間34 cm、段2・段3の場所からの距離22 cm、中心から塗った点まで5 cm、三角形の最小の角30°、偽の組のずれ40 mm、塗る点20点、正対0.6、高さ0.25〜2.0 m) | `datagen/trials/it2_discs.py` の定数(使い捨ての試しの選び方。要件の値は既定の設定のテストが確かめる) |
+| 段2・段3の場所(20か所) | `datagen/tests/test_markers_export.py` の `RESERVED_SPOTS`(`it2_discs.py` の出力) |
+
+点を選ぶ当たり判定の大きさ(マウス10 px、ペン14 px、指28 px)は、要件の範囲外で、今までどおりコードにある。
+
+## 手で確かめる項目(依頼者がまだ確かめていない)
+
+この環境にはブラウザがなく、画面は動かして確かめていない。
+
+- 手元のビューアで画面が出る。最初はTとSだけが表示され、「表示」の欄もTとSの行だけで、状態の行が「2 つのスキャン、合計 N 点」になる(FR6、FR6.1)。
+- 位置合わせの欄の上に、段の説明が出る。基準と動かすの選択欄と、行ごとの「戻す」がない(FR7、FR7.1、FR7.2)。
+- 中心の点が、ほかの点より大きく描かれ、点サイズのスライダーに合わせて変わる(FR8)。中心の点の見え方(縁取りなど)を依頼者が見て決める(要件の未決事項)。
+- 中心の点が選べる。手前の面に隠れた中心の点や奥の中心の点には吸い付かない。中心の点が0個のスキャン(Red)で描画がエラーにならない(FR9)。
+- 色が違う印どうしを組にして選べ、ずれだけで判定される(FR10)。
+- 3組を選ぶと、つながって「つながりました(ずれ X.X mm)。」と出て、Aが元の位置に現れ、「表示」の欄にAの行が出て、状態の行が3つ分になる。そのあと押しても点は選ばれない(FR12、FR12.1、FR12.2)。
+- ダミー入りの組では「つながりませんでした(ずれ XX.X mm)。点を選び直してください。」と出て、Sは動かず、1組目から選び直せる(FR13)。
+- 「全部戻す」で、Sが戻り、Aと行が隠れ、状態の行が2つ分に戻る。Aのチェックを外したまま戻しても、次にクリアしたとき、Aが見える(FR14)。
+- 反射強度の凡例が、`hidden` で隠れる(CSS の直しによる見込み)。
+- 開発者ツールのスマホ表示とタッチ操作で、中心の点が選べる(NFR8)。
+- 画像と、正解の変換で重ねた点群を回して見られる3Dの窓(NFR9)。仮に決めたこと(色、大きさ、中心の点の見え方、境の値20 mm、説明文)を一緒に伝える。黒のダミー (80,80,80) が、背景や点の抜けた穴に紛れず、印として読めるかを見る。これはビルドとテストの段階で作る。
+- GitHub Actions:#15 は build が通った。#16〜#25 は、土台が feature ブランチなので Actions が走っていない。develop に向けて出した時点で確かめる。
+
+## プルリクエスト
+
+#15〜#25 は、前のブランチを土台に重ねて出してある(#15 だけ土台が `develop`)。行数は GitHub の表示で、AI-DLC の記録を含む。旧版の #11〜#14 は閉じている。
+
+| # | 題(段1の番号) | 中身 | 行数 |
+|---|---|---|---|
+| #15 | (1/4) | コード計画と、古い接合部の自動配置(`markers.py`)と `marker_radius_m` を消す。古い `[marker]` は案内つきで止める | +819 −292 |
+| #16 | (2/4) | `[[marker]]`、`[[stage]]`、`[viewer]`、`marker_min_points` の設定と検証。既定の設定に段1 | +330 −19 |
+| #17 | (3/4) | 型抜きで塗る、写り方を確かめる、中心の点を求める。`generate` の順 | +258 −12 |
+| #18 | (4/4) | manifest に段・中心の点、正解ファイルに印と本物の組。ずれの共通の正解(`align-case.json`)と `mean_error_mm` | +224 −14 |
+| #19 | (5) | 色の丸の場所を選ぶ試しのスクリプト(`it2_discs.py`) | +269 −1 |
+| #20 | (6) | 既定の設定に色の丸5つ。既定の設定の通しのテスト | +239 −21 |
+| #21 | (7) | ビューアで manifest の段と中心の点を読む(`loader.js`) | +183 −33 |
+| #22 | (8) | 境の値の判定(`session.js`)と段の流れ(`stages.js`)。使わなくなったメソッドを消す | +273 −118 |
+| #23 | (9) | 中心の点を優先して選ぶ規則(`pick.js`) | +69 −3 |
+| #24 | (10) | 中心の点を描いて選ぶ(`viewer.js`)。点を選ぶ奥行きの幅を設定の値にする(`pick_depth_band_m`) | +81 −41 |
+| #25 | (11) | 画面を `StageFlow` につなぐ(`main.js`、`index.html`、`style.css`)。使わなくなった選択欄と分かれ道を消す。状態の行の関数(`statusText`) | +89 −184 |
+
+## テストの件数
+
+イテレーション1の終わりは、pytest 106 件、node 24 件。いまは、次のとおり(どちらも通った)。
+
+| 確認 | 結果 |
+|---|---|
+| `uv run --project datagen pytest datagen/tests` | 157 件通過(`test_mesh_config.py` 91、`test_markers_export.py` 44、`test_scanner.py` 22。パラメータ違いを別々に数えた件数) |
+| `uv run --no-project --with nodejs-wheel node --test 'tests/viewer/*.test.js'` | 46 件通過(`loader` 12、`session` 10、`align` 9、`stages` 9、`pick` 6) |
+| `uv run --project datagen ruff check datagen` | 指摘なし |
+| `uv run --project datagen ruff format --check datagen` | 19 ファイルとも整形済み |
+| `uv run --no-project --with nodejs-wheel npm run lint`(ESLint) | 指摘なし |
+| `uv run --no-project --with nodejs-wheel npm run format:check`(Prettier) | 指摘なし |
+
+計画の見込みは、pytest 約28、node 約22。古い接合部の自動配置のテストと、消したメソッドのテストは消した。
+
+## 後回しにしたこと
+
+- **画面の規則を、純粋な関数に切り出してテストを広げる**:`main.js` の規則のうち、行を見せるか(`isShown`)、取り消せるか(`canUndo`)、当たりの半径(`pickThreshold`)などが候補。「余裕ができたら、手で確かめている部分の自動テストを広げる」の方針で、今回はやっていない。
+- **段が2つある場合の reveal の規則**:`StageFlow` は段1(`stages[0]`)だけを遊ぶ。表示するスキャンは「どの段の reveal にも入っていないもの+クリアした段の reveal」で、クリアしたかは動かすスキャンがつながったかから求めている(段1だけの間の形)。段が増えたら見直す。段2以降の流れと印は、イテレーション3と4。
+- **FR1.3(形と項目を足せる書き方)**:形(スート、星)と、反射強度でだけ見える印の項目は、使うイテレーション3と4で足す。いまは、足せる作りにしただけで、確かめるテストはない。
+- **中心の点の見え方**(縁取りなど):足していない。依頼者が見て決める。
+- **ビューアの描画と画面の自動テスト**:`viewer.js` と `main.js` は、Three.js と DOM に依存するので、自動テストはない(上の「手で確かめる項目」)。
+- **画像と3Dの窓**(NFR9):ビルドとテストの段階で作る。
+- **develop から main への反映**:要件の範囲外(公開ページは替えない)。
