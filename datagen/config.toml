@@ -40,15 +40,17 @@ pick_depth_band_m = 0.05
 # 段の設定。上から段1、段2、…。スキャンは名前(下の [[scanner]] の name)で指す。
 # base: 基準、moving: 動かす、reveal: つながると現れる。3つはすべて違うスキャンにする。
 # threshold_mm: つながったと判定する、ずれの境の値(mm)。hint: 位置合わせの欄の上に出す説明(仮の文)。
+# hint の {base}、{moving} は、ビューアが base、moving のスキャン名に入れ替える(ほかの {名前} は書けない)。
 [[stage]]
 base = "Blue"
 moving = "Green"
 reveal = ["Red"]
 threshold_mm = 20.0
-hint = "BlueとGreenの両方にある同じ色の印の中心を、Blue、Greenの順に3組選んでください。"
+hint = "{base}と{moving}の両方にある同じ色の印の中心を、{base}、{moving}の順に3組選んでください。"
 
 # 印は、1つずつ書く。ここにあるのは段1の色の丸(本物は赤・黄・白、ダミーは桃と黒)。場所は仮の値で、
-# datagen/trials/it2_discs.py で選んだ(段2・段3の印の場所を空け、互いに離し、偽の組のずれが境の値の2倍以上になるように)。
+# datagen/trials/it2_discs.py で選んだ(段2・段3の印の場所を空け、互いに離し、偽の組のずれが境の値の2倍以上になり、
+# TやSのどの3つの中心の点を選んでも一直線(ビューアは三角形の最小の角が10°未満)にならないように)。
 # 色は、スキャナのベース色とも、ほかの印とも違う色にする(重なると止まる)。
 #   name: 正解ファイルとエラーで印を指す名前(重ならない)
 #   shape: いまは "circle" だけ
@@ -61,8 +63,8 @@ hint = "BlueとGreenの両方にある同じ色の印の中心を、Blue、Green
 [[marker]]
 name = "red"
 shape = "circle"
-center = [-0.562, 0.493, -0.138]
-radius_m = 0.04
+center = [-0.292, 1.122, -0.205]
+radius_m = 0.05
 direction_deg = 180.0
 depth_m = 0.12
 color = [230, 25, 75]
@@ -72,8 +74,8 @@ visible_in = ["Blue", "Green"]
 [[marker]]
 name = "yellow"
 shape = "circle"
-center = [-0.380, 0.676, 0.112]
-radius_m = 0.04
+center = [-0.401, 0.719, 0.143]
+radius_m = 0.05
 direction_deg = 180.0
 depth_m = 0.12
 color = [255, 225, 25]
@@ -83,8 +85,8 @@ visible_in = ["Blue", "Green"]
 [[marker]]
 name = "white"
 shape = "circle"
-center = [-0.311, 1.085, -0.213]
-radius_m = 0.04
+center = [-0.551, 0.446, -0.122]
+radius_m = 0.05
 direction_deg = 180.0
 depth_m = 0.12
 color = [255, 255, 255]
@@ -96,8 +98,8 @@ visible_in = ["Blue", "Green"]
 [[marker]]
 name = "pink"
 shape = "circle"
-center = [0.167, 1.619, -0.194]
-radius_m = 0.04
+center = [0.166, 0.439, -0.530]
+radius_m = 0.05
 direction_deg = 157.5
 depth_m = 0.12
 color = [255, 150, 210]
@@ -107,8 +109,8 @@ visible_in = ["Blue"]
 [[marker]]
 name = "black"
 shape = "circle"
-center = [-0.216, 0.597, 0.419]
-radius_m = 0.04
+center = [-0.048, 0.255, 0.113]
+radius_m = 0.05
 direction_deg = 157.5
 depth_m = 0.12
 color = [80, 80, 80]

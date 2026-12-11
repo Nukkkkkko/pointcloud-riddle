@@ -45,6 +45,12 @@ export class StageFlow {
     return this.#cleared() ? null : this.session.expectedPick();
   }
 
+  // 欄の上の説明(FR7.1)。段の設定の hint の {base}、{moving} を、段のスキャン名に入れ替える。知らない名前はそのまま。
+  hint() {
+    const { base, moving } = this.stage;
+    return this.stage.hint.replace(/\{(base|moving)\}/g, (_, key) => (key === 'base' ? base : moving));
+  }
+
   guide() {
     const next = this.nextPick();
     return next ? `次に選ぶ点:スキャン ${next.scan} の点 ${next.pair}/${next.total}` : CLEARED_TEXT;

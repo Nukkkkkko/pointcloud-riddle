@@ -63,7 +63,7 @@
 | FR2.1、FR2.2 | `markers.py` の `paint_markers` | `test_markers_export.py`:`test_paint_markers_paints_only_inside_the_circle_and_counts_every_scan`、`…_skips_points_outside_the_depth_range`、`…_paints_scans_outside_visible_in_too`、`…_stops_when_two_markers_paint_the_same_point` |
 | FR3.1〜FR3.3 | `config.toml`の色の丸 | `test_real_discs_show_in_both_scans_and_dummies_in_one_and_none_in_the_third` |
 | FR3.4 | `markers.py` の `check_visibility` | `test_check_visibility_accepts_the_expected_scans_and_names_the_mismatch`、`test_generate_and_cli_stop_when_a_marker_shows_differently_from_visible_in` |
-| FR3.5 | `config.toml`、`it2_discs.py` | `test_discs_are_at_least_34_cm_apart_and_22_cm_from_the_spots_of_stage_2_and_3`、`test_the_three_real_discs_make_a_triangle_with_no_small_angle`、`test_every_wrong_way_of_pairing_…`。場所選びのスクリプトは手で走らせた |
+| FR3.5 | `config.toml`、`it2_discs.py` | `test_discs_are_at_least_34_cm_apart_and_22_cm_from_the_spots_of_stage_2_and_3`、`test_the_three_real_discs_make_a_triangle_with_no_small_angle`、`test_no_three_center_points_of_a_scan_are_close_to_a_line`、`test_every_wrong_way_of_pairing_…`。場所選びのスクリプトは手で走らせた |
 | FR4.1 | `markers.py` の `center_points` | `test_center_points_are_in_scanner_coordinates_and_only_for_scans_that_got_paint`、`test_center_points_are_the_marker_centers_in_scanner_coordinates_and_within_5_cm_of_the_painted_points` |
 | FR4.2 | `export.py`、`loader.js` | `test_manifest_has_stages_point_scale_and_centers_in_coordinate_order_…`、`loader.test.js` の段・中心の点・古い manifest の例 |
 | FR4.3、NFR2 | `export.py` | `test_manifest_gives_every_painted_disc_a_center_point_and_never_says_which_is_real` |
@@ -71,22 +71,22 @@
 | FR15、FR15.1、FR15.2 | `config.py`、`export.py` | `test_manifest_has_the_stage_and_point_scale_of_the_config`、`test_default_config_values_match_the_requirements`、`test_config_needs_at_least_one_stage_and_positive_viewer_values` |
 | FR15.3 | `config.py`、`loader.js` | `test_invalid_stage_item_names_the_stage_and_the_field`、`loader.test.js` の段の誤りの例 |
 | FR6、FR6.1 | `stages.js`(`visibleScans`、`statusText`)、`main.js` | `stages.test.js`:最初はTとSだけ、reveal が空の段、状態の行の数。画面は手で確かめる |
-| FR7、FR7.1 | `stages.js`、`main.js`、`index.html` | `stages.test.js`:基準と動かすは段の設定に従う、案内は段の hint。画面は手で確かめる |
-| FR7.2 | `main.js`(行ごとの「戻す」を消した) | 手で確かめる |
-| FR8 | `viewer.js` | 手で確かめる |
+| FR7、FR7.1 | `stages.js`、`main.js`、`index.html` | `stages.test.js`:基準と動かすは段の設定に従う、案内は段の hint、hint の `{base}`・`{moving}` はスキャン名に入れ替わる。`test_mesh_config.py`:知らない置き換えの名前は `ConfigError`。画面は手で確かめる |
+| FR7.2 | `main.js`(行ごとの「戻す」を消した) | **手での確かめが残っている**(ビルドとテストで依頼者が確かめる)。自動テストはなく、画面は動かしていない。`traceability.json` では `Deferred` |
+| FR8 | `viewer.js` | **手での確かめが残っている**(ビルドとテストで依頼者が確かめる)。自動テストはなく、描画は動かしていない。`traceability.json` では `Deferred` |
 | FR9、FR9.1、FR9.2 | `pick.js`、`viewer.js` | `pick.test.js` 6件。実際のクリックは手で確かめる。FR9.1 の中心の点の奥行きは、`test_center_points_are_the_marker_centers_…_within_5_cm_…` |
-| FR10 | `stages.js`、`session.js`(色を見ずに、ずれだけで判定) | 自動テストなし(下の「計画から変えたこと」)。実際の `site/data` で確かめた(下)。画面は手で確かめる |
+| FR10 | `stages.js`、`session.js`(色を見ずに、ずれだけで判定) | 自動テストなし(下の「計画から変えたこと」)。実際の `site/data` を `loadScans` と `StageFlow` に通して確かめた(下)。**画面での確かめが残っている**(ビルドとテストで依頼者が確かめる)。`traceability.json` では `Deferred` |
 | FR11 | `session.js` | `session.test.js`:境の値ちょうどならつながる、超えたら動かさず組を消す。`stages.test.js`:境の値は段の設定から受け取る |
 | FR12、FR12.1、FR12.2 | `stages.js`、`main.js` | `stages.test.js`:つながったときの文言と S の重なり、A が表示に入る、クリア後の案内と押しても選ばれない。Aの行は手で確かめる |
 | FR13 | `session.js`、`stages.js` | `session.test.js`:超えたら動かさず組を消す。`stages.test.js`:失敗の文言と選び直し |
 | FR14 | `stages.js`、`session.js`、`main.js` | `stages.test.js`:全部戻すと段1の最初に戻る。`session.test.js`:全部戻す。画面の行と状態の行は手で確かめる |
 | NFR1 | `config.toml`、`config.py`、`loader.js` | `test_default_config_values_match_the_requirements`、`test_default_config_file_writes_marker_min_points_at_the_top_level`、`test_manifest_has_the_stage_and_point_scale_of_the_config` |
 | NFR3 | `cli.py`、`export.py` | `test_same_config_gives_identical_bytes_and_logs_the_counts` |
-| NFR4 | `config.toml` | `test_every_wrong_way_of_pairing_is_far_over_the_threshold_and_the_real_pairing_is_exact` |
+| NFR4 | `config.toml` | `test_every_wrong_way_of_pairing_is_far_over_the_threshold_and_the_real_pairing_is_exact`(一直線で断られる組み方が0通りも確かめる)、`test_no_three_center_points_of_a_scan_are_close_to_a_line` |
 | NFR5 | `config.toml` | `test_the_three_real_discs_make_a_triangle_with_no_small_angle` |
 | NFR6 | `stages.js`、`pick.js`、`session.js` | `stages.test.js`、`pick.test.js`、`session.test.js` |
-| NFR7 | 全部 | 下の「テストと確認の結果」 |
-| NFR8 | `viewer.js`、`main.js` | 手で確かめる |
+| NFR7 | 全部 | 下の「テストの件数」 |
+| NFR8 | `viewer.js`、`main.js` | **手での確かめが残っている**(ビルドとテストで依頼者が確かめる)。自動テストはなく、タッチ操作は動かしていない。`traceability.json` では `Deferred` |
 | NFR9 | まだない | ビルドとテストの段階で、画像と3Dの窓を作る(`traceability.json` では `Deferred`) |
 
 ## 計画から変えたこと
@@ -102,7 +102,7 @@
 - **段2・段3の場所**:今のスキャンで数え直すと、星1、スート9、ダミーのスート10になり、試作の数(8と7)と違った。数え直した20か所の全部から22 cm 以上離す形で、`RESERVED_SPOTS` に書いた。
 - **既定の設定のテストを、計画にない所も直した**:再現性のテスト(印の行が最後に出る)と、揺らしのテスト(刻みを粗くすると印の点が足りず止まるので、印を置かない設定で呼ぶ)。
 - **黒のダミーの色**:(30,30,30) では背景(13,17,23)とほぼ同じ暗さで、点の抜けた穴に見えるため、依頼者の判断で (80,80,80) の濃い灰色にした。名前は `black` のまま。場所と点数は変わらなかった。
-- **「違う色の組も選べる」のテスト(FR10)は作らなかった**:`StageFlow` と `AlignSession` は色を入力に持たず、位置だけで判定するので、色の違いを渡す口がなく、ほかのテストと同じ確かめになる。色の取り違えが「つながらない」ことは、データ生成の NFR4 のテストで確かめている。代わりに、実際の `site/data` を `loadScans` と `StageFlow` に通して確かめた(使い捨ての `node -e`):正しい色の組はずれ0.0 mm でつながり、色を1つずつ取り違えた組は164.5 mm、ダミー(桃と黒)入りは326.7 mm でつながらなかった。
+- **「違う色の組も選べる」のテスト(FR10)は作らなかった**:`StageFlow` と `AlignSession` は色を入力に持たず、位置だけで判定するので、色の違いを渡す口がなく、ほかのテストと同じ確かめになる。色の取り違えが「つながらない」ことは、データ生成の NFR4 のテストで確かめている。代わりに、実際の `site/data` を `loadScans` と `StageFlow` に通して確かめた(使い捨ての `node -e`):正しい色の組はずれ0.0 mm でつながり、色を1つずつ取り違えた組は164.5 mm、ダミー(桃と黒)入りは326.7 mm でつながらなかった。(この数は、桃の場所を選び直す前のもの。選び直したあとは、下の「段階レビューの指摘の直し」。)
 - **状態の行を純粋な関数にした**:FR6.1 の状態の行(表示しているスキャンの数と点数)は、計画では Step 18 の画面の中だったが、`statusText` に切り出して確かめた。「表示しているスキャン」は、段の流れで現れているスキャンのこと(表示の欄のチェックを外した分は数えない)とした。
 - **`StageFlow` の形**:段1(`stages[0]`)だけを遊ぶ。`cleared` を持たず、動かすスキャンがつながったか(`session.isConnected`)から求める。クリア後の `pick` は `{ ok: false }` を返し、画面は何も出さない。
 - **`choosePick`**:「いちばん手前」は、点の当たりと中心の点の当たりの両方の中の最小の `distance`(中心の点だけが当たったときも選べる)。
@@ -116,14 +116,15 @@
 
 | 値 | 置き場所 |
 |---|---|
-| 印5つの中心(共通の座標)、半径0.04 m、型抜きの方角(本物は180°、桃と黒は157.5°)、奥行き0.12 m | `datagen/config.toml` の `[[marker]]` |
+| 印5つの中心(共通の座標)、半径0.05 m、型抜きの方角(本物は180°、桃と黒は157.5°)、奥行き0.12 m | `datagen/config.toml` の `[[marker]]` |
 | 印の色(赤 230,25,75、黄 255,225,25、白 255,255,255、桃 255,150,210、黒 80,80,80) | `datagen/config.toml` の `[[marker]]` の `color` |
 | 本物かダミーか、写るはずのスキャン | `datagen/config.toml` の `[[marker]]` の `dummy`、`visible_in` |
 | 印が「写る」とみなす最低点数 12 | `datagen/config.toml` のトップレベルの `marker_min_points` |
 | 段1の基準 Blue、動かす Green、現れる Red、境の値20 mm | `datagen/config.toml` の `[[stage]]` |
-| 段1の説明文 | `datagen/config.toml` の `[[stage]]` の `hint`(仮の文) |
+| 段1の説明文 | `datagen/config.toml` の `[[stage]]` の `hint`(仮の文)。スキャン名は `{base}`・`{moving}` で、`StageFlow.hint()` が段の設定の名前に入れ替える |
 | 中心の点の大きさ(点の2倍)、点を選ぶ奥行きの幅0.05 m | `datagen/config.toml` の `[viewer]`。manifest を通してビューアに渡す |
 | 場所選びの定数(印どうしの間34 cm、段2・段3の場所からの距離22 cm、中心から塗った点まで5 cm、三角形の最小の角30°、偽の組のずれ40 mm、塗る点20点、正対0.6、高さ0.25〜2.0 m) | `datagen/trials/it2_discs.py` の定数(使い捨ての試しの選び方。要件の値は既定の設定のテストが確かめる) |
+| どの3つの中心の点を選んでも、三角形の最小の角が15°以上(ビューアの一直線の境10°に余裕を足した値) | `it2_discs.py` の引数 `--min-pick-angle` と、テストの定数 `MIN_PICK_ANGLE_DEG`(場所を選ぶときの条件で、設定の値にはしていない) |
 | 段2・段3の場所(20か所) | `datagen/tests/test_markers_export.py` の `RESERVED_SPOTS`(`it2_discs.py` の出力) |
 
 点を選ぶ当たり判定の大きさ(マウス10 px、ペン14 px、指28 px)は、要件の範囲外で、今までどおりコードにある。
@@ -169,14 +170,23 @@
 
 | 確認 | 結果 |
 |---|---|
-| `uv run --project datagen pytest datagen/tests` | 157 件通過(`test_mesh_config.py` 91、`test_markers_export.py` 44、`test_scanner.py` 22。パラメータ違いを別々に数えた件数) |
-| `uv run --no-project --with nodejs-wheel node --test 'tests/viewer/*.test.js'` | 46 件通過(`loader` 12、`session` 10、`align` 9、`stages` 9、`pick` 6) |
+| `uv run --project datagen pytest datagen/tests` | 161 件通過(`test_mesh_config.py` 94、`test_markers_export.py` 45、`test_scanner.py` 22。パラメータ違いを別々に数えた件数) |
+| `uv run --no-project --with nodejs-wheel node --test 'tests/viewer/*.test.js'` | 47 件通過(`loader` 12、`session` 10、`align` 9、`stages` 10、`pick` 6) |
 | `uv run --project datagen ruff check datagen` | 指摘なし |
 | `uv run --project datagen ruff format --check datagen` | 19 ファイルとも整形済み |
 | `uv run --no-project --with nodejs-wheel npm run lint`(ESLint) | 指摘なし |
 | `uv run --no-project --with nodejs-wheel npm run format:check`(Prettier) | 指摘なし |
 
 計画の見込みは、pytest 約28、node 約22。古い接合部の自動配置のテストと、消したメソッドのテストは消した。
+
+## 段階レビューの指摘の直し
+
+段階のレビュー(`reviews/review-01.md`)の R-01〜R-04 を、依頼者の判断で全部直した。
+
+- **R-01(一直線で断られる配置)**:TやSのどの3つの中心の点を選んでも三角形の最小の角が15°以上、NFR4 の96通りで一直線で断られる組み方が0通り、をテストに足し、場所を選び直した。あわせて、依頼者が手で確かめて、印の半径を4 cm から5 cm にした。5つとも半径5 cm で選び直した(本物3つを動かさない選び方では、偽の組のずれが最大18.0 mm で足りなかった。条件は変えていない)。場所は、赤 (-0.292, 1.122, -0.205)、黄 (-0.401, 0.719, 0.143)、白 (-0.551, 0.446, -0.122)、桃 (0.166, 0.439, -0.530)、黒 (-0.048, 0.255, 0.113)。印どうしの間は最小 40.9 cm、段2・段3の場所から最小 24.6 cm、偽の組のずれは最小 73.1 mm、本物のずれは 0 mm、本物の三角形の最小の角は 33.7°、TとSのどの3つでも最小の角は 26.3° 以上。塗った点数は、赤 Green 31・Blue 113、黄 27・111、白 22・102、桃 Blue 21、黒 Green 65(Red はどれも0)。実際の `site/data` を `loadScans` と `StageFlow` に通すと、つながる1通り、「つながりませんでした」95通り、「一直線」で断られる0通り。
+- **R-02(手での確かめ)**:計画の Step 18 と、この文書と `traceability.json`(FR7.2、FR8、FR10、NFR8)で、画面での確かめが残っていることが分かる書き方にした。
+- **R-03**:`unit-test-instructions.md` を、実装に合わせた。
+- **R-04(説明文のスキャン名)**:`hint` の `{base}`・`{moving}` を、`StageFlow.hint()` が段の設定のスキャン名に入れ替える。知らない置き換えの名前は、設定の確かめで止める(ビューアでは触らない)。
 
 ## 後回しにしたこと
 

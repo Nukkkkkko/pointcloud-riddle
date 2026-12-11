@@ -68,7 +68,7 @@ function start(viewer, { scans, stages, centerPointScale, pickDepthBandM }) {
   );
   const { session } = flow;
   viewer.setScans(scans, centerPointScale, pickDepthBandM);
-  $('stage-hint').textContent = flow.stage.hint;
+  $('stage-hint').textContent = flow.hint();
 
   // 表示の欄の行は全部のスキャン分を作り、いま表示してよいものだけを見せる(FR6)。
   const scanRows = new Map();

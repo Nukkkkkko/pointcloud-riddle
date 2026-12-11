@@ -5,6 +5,7 @@
   本物3つ:TとSに12点以上、Aに0点。互いに34cm以上。三角形の最小の角30°以上。
   ダミー2つ:桃はTだけ、黒はSだけ(もう片方とAに0点)。
   偽の組み方(96通りのうち、正しい1通りを除く)は、どれもずれが40mm以上。
+  TやSのどの3つの中心の点を選んでも、三角形の最小の角が15°以上(ビューアは10°未満を一直線として断る)。
   中心は面の上の点にし、各スキャンで中心から塗った点まで5cm以内にする。
   丸が丸に見えるように、塗る点は20点以上で、型抜きの向きに正対した面(法線との内積が0.6以上)の上にあり、
   高さは0.25〜2.0m(地面際とてっぺんの星の近くを避ける)。
@@ -13,6 +14,7 @@
 (間、距離、ずれ、角、近さは、既定の設定の通しのテスト test_markers_export.py が確かめる)。
 使い方(リポジトリのルートで):
   uv run --project datagen python datagen/trials/it2_discs.py [--seed 0] [--tries 200000] [--candidates 10000]
+    [--min-pick-angle 15] [--keep-real]
 """
 
 import argparse
@@ -32,7 +34,7 @@ from pcgen.scanner import build_scene
 CONFIG = Path(__file__).resolve().parents[1] / "config.toml"
 UP = np.array([0.0, 1.0, 0.0])
 # 色の丸(試しの値。結果は config.toml に書く)。色は、スキャナのベース色と重ならない値にする。
-RADIUS, DEPTH = 0.04, 0.12
+RADIUS, DEPTH = 0.05, 0.12
 SUIT, STAR, CELL = 0.25, 0.22, 0.025  # twr_marksplan.py と同じ(段2のスート、段3の星、升目)
 SPACING, RESERVED_GAP, NEAREST, MIN_ANGLE, MIN_FALSE_MM = 0.34, 0.22, 0.05, 30.0, 40.0
 # 場所の選び方で求める点数、面の正対の度合い、中心の高さの範囲(地面際とてっぺんを避ける)
@@ -86,9 +88,17 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--tries", type=int, default=200_000, help="場所の組を試す回数")
     parser.add_argument("--candidates", type=int, default=10_000, help="SとTそれぞれの、場所の候補にする点の数")
+    parser.add_argument(
+        "--min-pick-angle",
+        type=float,
+        default=15.0,
+        help="TやSのどの3つの中心の点を選んでも、三角形の最小の角がこれ以上(度。仮の値。ビューアの一直線の境10°に余裕を足す)",
+    )
+    parser.add_argument("--keep-real", action="store_true", help="本物3つは config.toml のままにし、ダミーだけ選ぶ")
     args = parser.parse_args()
 
-    config = dataclasses.replace(load_config(CONFIG), markers=())
+    config_with_markers = load_config(CONFIG)
+    config = dataclasses.replace(config_with_markers, markers=())
     kept, excluded, _, _ = generate(config)
     stage = config.stages[0]
     T, S, A = stage.base, stage.moving, stage.reveal[0]
@@ -211,8 +221,9 @@ def main() -> None:
     pairings.remove(((0, 1, 2), (0, 1, 2)))
     t_index, s_index = np.array([p[0] for p in pairings]), np.array([p[1] for p in pairings])
     chosen, best_error = None, 0.0
+    kept_real = np.array([m.center for m in config_with_markers.markers if not m.dummy])
     for _ in range(args.tries):
-        r = reals[rng.choice(len(reals), 3, replace=False)]
+        r = kept_real if args.keep_real else reals[rng.choice(len(reals), 3, replace=False)]
         if min(np.linalg.norm(r[i] - r[j]) for i, j in ((0, 1), (0, 2), (1, 2))) < SPACING:
             continue
         if min_angle(*r) < MIN_ANGLE:
@@ -223,6 +234,9 @@ def main() -> None:
         if min(np.linalg.norm(others[i] - others[j]) for i, j in combinations(range(5), 2) if j >= 3) < SPACING:
             continue
         t_points, s_points = np.array([*r, pink[0]]), np.array([*r, black[0]])
+        # TやSのどの3つの中心の点を選んでも、三角形の最小の角が --min-pick-angle 以上(ビューアの一直線の境は10°)
+        if min(min_angle(*c) for p in (t_points, s_points) for c in combinations(p, 3)) < args.min_pick_angle:
+            continue
         error = mean_errors(s_points[s_index], t_points[t_index]).min()
         if error > best_error:
             chosen, best_error = (r, pink, black), error

@@ -330,12 +330,20 @@ def test_duplicate_marker_names_and_old_marker_table_are_rejected(tmp_path):
         ("threshold_mm", 0),
         ("hint", 3),
         ("hint", None),
+        ("hint", "{Blue}と{moving}を選ぶ"),  # 置き換えの名前は base と moving だけ。スキャン名を直接書くとここで止まる
+        ("hint", "{reveal}が現れる"),
         ("base", None),
     ],
 )
 def test_invalid_stage_item_names_the_stage_and_the_field(tmp_path, field, value):
     with pytest.raises(ConfigError, match=rf"stage\[0\]\.{field}"):
         parse_config(with_item("stage", **{field: value}), tmp_path)
+
+
+def test_stage_hint_may_use_base_and_moving_and_is_kept_as_written(tmp_path):
+    # FR7.1: スキャン名は、ビューアが段の設定から入れる({base}、{moving})。設定の文は、置き換える前のまま持つ。
+    config = parse_config(with_item("stage", hint="{base}と{moving}の{base}"), tmp_path)
+    assert config.stages[0].hint == "{base}と{moving}の{base}"
 
 
 def test_config_needs_at_least_one_stage_and_positive_viewer_values(tmp_path):

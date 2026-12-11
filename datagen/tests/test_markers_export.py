@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import open3d as o3d
 import pytest
-from helpers import box_target, grid_residuals, mean_error_mm, pose, two_boxes_target
+from helpers import box_target, grid_residuals, mean_error_mm, min_triangle_angle_deg, pose, two_boxes_target
 
 from pcgen.cli import generate, main
 from pcgen.config import MarkerSpec, load_config, parse_config
@@ -27,6 +27,12 @@ from pcgen.scanner import build_scene, scan, split_by_objects, yaw_matrix
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config.toml"
 # NFR1:ツリーの点数の範囲(スキャンの名前 → (下限, 上限))。仮の位置・刻みでの試作から決めた値。
 POINT_RANGES = {"Red": (10_016, 15_022), "Green": (13_335, 20_001), "Blue": (13_157, 19_735)}
+# ビューア(site/js/session.js の MIN_TRIANGLE_ANGLE_DEG)は、同じスキャンで選んだ3点の三角形の最小の角がこれ未満だと
+# 「ほぼ一直線」で断り、ずれの判定(FR13)まで進まない。
+VIEWER_LINE_ANGLE_DEG = 10.0
+# 場所選びで、どの3つの中心の点も、ビューアの境より余裕を持たせる角(仮の値。置き場所は、場所選び
+# datagen/trials/it2_discs.py の引数 --min-pick-angle と、このテストの定数で足りる。設定の値にはしない)。
+MIN_PICK_ANGLE_DEG = 15.0
 # 段2・段3で印を置く場所(共通の座標)。星1、スート9、ダミーのスート10。
 # 値の出どころは、datagen/trials/it2_discs.py の出力(RESERVED_SPOTS)。
 RESERVED_SPOTS = [
@@ -150,6 +156,7 @@ def test_default_config_values_match_the_requirements(config):
         ("pink", "circle", True, ("Blue",)),
         ("black", "circle", True, ("Green",)),
     ]
+    assert {m.radius_m for m in config.markers} == {0.05}  # 依頼者がビューアで確かめて決めた半径(5 cm)
     assert (config.marker_min_points, config.center_point_scale, config.pick_depth_band_m) == (12, 2.0, 0.05)
     (stage,) = config.stages
     assert (stage.base, stage.moving, stage.reveal, stage.threshold_mm) == ("Blue", "Green", ("Red",), 20.0)
@@ -259,12 +266,17 @@ def test_discs_are_at_least_34_cm_apart_and_22_cm_from_the_spots_of_stage_2_and_
 
 def test_the_three_real_discs_make_a_triangle_with_no_small_angle(config):
     # NFR5: 本物3つの中心がつくる三角形の最小の角が30°以上(ビューアが一直線とみなす10°より十分大きい)。
-    a, b, c = (np.array(m.center) for m in config.markers if not m.dummy)
-    angles = [
-        np.degrees(np.arccos((q - p) @ (r - p) / np.linalg.norm(q - p) / np.linalg.norm(r - p)))
-        for p, q, r in ((a, b, c), (b, a, c), (c, a, b))
-    ]
-    assert min(angles) >= 30.0
+    assert min_triangle_angle_deg([m.center for m in config.markers if not m.dummy]) >= 30.0
+
+
+def test_no_three_center_points_of_a_scan_are_close_to_a_line(config, roles):
+    # NFR4 の前提:ダミーを含む、どのスキャンの、どの3つの中心の点を選んでも、ビューアが一直線で断る(session.js の
+    # MIN_TRIANGLE_ANGLE_DEG = 10°)ことがない。余裕を見て MIN_PICK_ANGLE_DEG(仮の値)以上にする。
+    # 中心の点は印の中心を剛体で動かしたものなので、三角形の角は共通の座標の中心で測れる。
+    for name in roles[:2]:
+        centers = {m.name: m.center for m in config.markers if name in m.visible_in}
+        for marks in combinations(centers, 3):
+            assert min_triangle_angle_deg([centers[m] for m in marks]) >= MIN_PICK_ANGLE_DEG, (name, marks)
 
 
 def test_every_wrong_way_of_pairing_is_far_over_the_threshold_and_the_real_pairing_is_exact(config, truth):
@@ -274,16 +286,26 @@ def test_every_wrong_way_of_pairing_is_far_over_the_threshold_and_the_real_pairi
     stage = config.stages[0]
     base = {m["name"]: m["centers"][stage.base] for m in data["markers"] if stage.base in m["centers"]}
     moving = {m["name"]: m["centers"][stage.moving] for m in data["markers"] if stage.moving in m["centers"]}
-    right, wrong = [], []
+    right, wrong, narrow = [], [], []
     for on_base in combinations(base, 3):
         for chosen in combinations(moving, 3):
             for order in permutations(chosen):
                 error = mean_error_mm([moving[n] for n in order], [base[n] for n in on_base])
                 # 同じ印を同じ順に選んだ組だけが本物(基準にだけ写る桃、動かすにだけ写る黒は、同じ組に入れない)
                 (right if on_base == order else wrong).append(error)
+                # ビューアが一直線で断る(判定まで行かない)組み方
+                if (
+                    min(
+                        min_triangle_angle_deg([base[n] for n in on_base]),
+                        min_triangle_angle_deg([moving[n] for n in order]),
+                    )
+                    < VIEWER_LINE_ANGLE_DEG
+                ):
+                    narrow.append((on_base, order))
     assert len(right) == 1 and len(wrong) == 95
     assert right[0] <= 1.0
     assert min(wrong) >= 2 * stage.threshold_mm
+    assert narrow == []
 
 
 def test_center_points_are_the_marker_centers_in_scanner_coordinates_and_within_5_cm_of_the_painted_points(
