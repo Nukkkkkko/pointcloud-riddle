@@ -30,5 +30,13 @@
     "scope": "bugfix",
     "status": "complete",
     "request": "4bb0d4ff"
+  },
+  {
+    "uuid": "01a262ed-506a-71b6-a8d3-6e82387669f4",
+    "slug": "iteration5-stage4",
+    "dirName": "261211-iteration5-stage4",
+    "scope": "bugfix",
+    "status": "in-flight",
+    "request": "910faafa"
   }
 ]
