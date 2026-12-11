@@ -121,7 +121,7 @@ export async function loadScans(baseUrl, fetchFn = fetch) {
   if (isOld) {
     throw new LoadError(
       'manifest.json',
-      `古い形式です(stages[].cleared、intensity_switch、${SCALAR_KEYS.join('、')}、grid、pick、scans[].centers[].intensity、match が必要です)。データを作り直してください`,
+      `古い形式です(stages[].cleared、stages[].intensity_switch、${SCALAR_KEYS.join('、')}、grid、pick、scans[].centers[].intensity、match が必要です)。データを作り直してください`,
     );
   }
   manifest.scans.forEach(checkEntry);

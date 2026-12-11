@@ -176,6 +176,10 @@ test('段・中心の点の大きさ・スキャンごとの中心の点を読�
       intensitySwitch: true,
     },
   ]);
+  // false もそのまま渡す(段ごとに値を読んでいる)
+  const offManifest = { json: manifest({ stages: [{ ...STAGE, intensity_switch: false }] }) };
+  const off = await loadScans('data', fakeFetch(goodFiles({ 'data/manifest.json': offManifest })));
+  assert.equal(off.stages[0].intensitySwitch, false);
   assert.equal(centerPointScale, 2);
   assert.equal(scanGapM, 0.5);
   assert.deepEqual(grid, { sizeM: 6, stepM: 0.5, color: [48, 54, 61] });
@@ -198,6 +202,8 @@ test('manifestの段が、知らないスキャン名・名前の重なり・形
     [{ ...STAGE, hint: 3 }, /hint/],
     [{ ...STAGE, cleared: 3 }, /cleared/],
     [{ ...STAGE, intensity_switch: 'yes' }, /intensity_switch/],
+    [{ ...STAGE, intensity_switch: 1 }, /intensity_switch/],
+    [{ ...STAGE, intensity_switch: null }, /intensity_switch/], // undefined ではないので古い形式でなく、形の誤りで止まる
   ];
   for (const [stage, pattern] of bad) await rejectsManifest(manifest({ stages: [stage] }), pattern);
 });

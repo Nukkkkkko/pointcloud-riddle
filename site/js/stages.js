@@ -60,9 +60,9 @@ export class StageFlow {
     );
   }
 
-  // 表示切替(RGB と反射強度)を出すか。全部済んだあとは、最後のステージの設定のまま。
+  // 表示切替(RGB と反射強度)を出すか。intensitySwitch のステージから先は、ずっと出す(反射強度のまま隠れないように)。
   intensitySwitch() {
-    return this.stage.intensitySwitch;
+    return this.stages.slice(0, this.#current() + 1).some((s) => s.intensitySwitch);
   }
 
   guide() {
