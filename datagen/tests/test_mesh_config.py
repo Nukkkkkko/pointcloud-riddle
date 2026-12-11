@@ -812,6 +812,21 @@ def test_finale_text_that_is_empty_or_not_a_string_is_rejected(tmp_path, value):
         parse_config(with_finale(tmp_path, label=value), tmp_path)
 
 
+@pytest.mark.parametrize(
+    ("field", "text"),
+    [
+        ("wrong", "これは Reindeer ではない"),  # 「reindeer」(大文字小文字は区別しない)
+        ("correct", "答えは ﾄﾅｶｲ です"),  # 受け付ける表記(正規化すると「トナカイ」)
+    ],
+)
+def test_finale_text_that_contains_an_answer_is_rejected_because_it_goes_into_the_public_manifest(
+    tmp_path, field, text
+):
+    # NFR2: 画面の文は、公開する manifest にそのまま入る。答えの分かる言葉が入っていたら、項目名を示して止める。
+    with pytest.raises(ConfigError, match=rf"finale\.{field}"):
+        parse_config(with_finale(tmp_path, **{field: text}), tmp_path)
+
+
 @pytest.mark.parametrize("field", ["answers", "texture", "label"])
 def test_missing_finale_item_is_rejected_with_its_name(tmp_path, field):
     with pytest.raises(ConfigError, match=rf"finale\.{field}.*必須"):

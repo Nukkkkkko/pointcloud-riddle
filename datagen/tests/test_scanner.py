@@ -1,10 +1,14 @@
 """仮想スキャン(scanner.py)のテスト。小さな立方体と平面をその場で作ってスキャンする。"""
 
+from dataclasses import replace
+
 import numpy as np
+import open3d as o3d
 import pytest
 from helpers import angles_deg, box_target, grid_residuals, pose, solid_texture, split_texture, two_boxes_target
 
-from pcgen.scanner import build_scene, scan, split_by_objects, yaw_matrix
+from pcgen.mesh import Target
+from pcgen.scanner import build_scene, model_colored, scan, split_by_objects, yaw_matrix
 
 
 def run_scan(target, scanner_pose, step=1.0, noise=0.0, seed=1, **options):
@@ -239,3 +243,55 @@ def test_base_color_works_without_a_texture_and_missing_both_is_refused():
     assert np.all(result.colors == [1, 2, 3])
     with pytest.raises(ValueError, match="base_color"):
         run_scan(target, pose((0.0, 0.5, 3.0)))
+
+
+# ---- モデルの色(FR1.1、FR1.2) ----
+
+
+def pattern_target() -> Target:
+    """UV が三角形の中で変わる立方体。UV は頂点の座標の1次式(u と v で係数が違う)、テクスチャは種を決めた乱数の模様。"""
+    texture = np.random.default_rng(7).integers(0, 256, size=(16, 16, 3), dtype=np.uint8)
+    target = box_target(texture=texture)
+    x, y, z = np.asarray(target.mesh.vertices)[np.asarray(target.mesh.triangles)].reshape(-1, 3).T
+    uv = np.stack([0.05 + 0.5 * (x + 0.5) + 0.3 * y, 0.05 + 0.3 * (z + 0.5) + 0.5 * y], axis=1)
+    target.mesh.triangle_uvs = o3d.utility.Vector2dVector(uv)
+    return target
+
+
+# +x、+y、+z の3つの面が写る位置(角を外す)。
+VIEW = pose((2.0, 2.0, 1.7))
+
+
+def test_model_colored_gives_each_point_the_texture_color_the_scan_would_have_and_keeps_the_rest():
+    # FR1.1、FR1.2: ベース色で撮ったスキャンを塗ると、テクスチャの色で撮ったスキャン(別の経路)と、全点で同じ色になる。
+    # UV の補間(三角形の中で変わる)が壊れると合わない。色のほかは、スキャンの値のまま。
+    target = pattern_target()
+    truth = run_scan(target, VIEW)
+    based = run_scan(target, VIEW, base_color=(10, 20, 30))
+    painted = model_colored(based, build_scene(target), target)
+    assert len({tuple(c) for c in truth.colors}) > 50  # 模様の色が、いろいろ出ている
+    assert painted.colors.dtype == np.uint8
+    assert np.array_equal(painted.colors, truth.colors)
+    assert np.all(based.colors == [10, 20, 30])  # 元のスキャンは変えない
+    for field in ("points", "intensity", "exact_world", "normals_world", "object_ids"):
+        assert np.array_equal(getattr(painted, field), getattr(based, field)), field
+    assert (painted.name, painted.pose) == (based.name, based.pose)
+
+
+def test_model_colored_looks_up_the_face_by_the_exact_coordinates_not_the_noisy_points():
+    # FR1.1: 面は、ノイズなしの座標(exact_world)で引く。ノイズのある座標(points)を壊しても、色は変わらない。
+    target = pattern_target()
+    truth = run_scan(target, VIEW)
+    noisy = run_scan(target, VIEW, noise=0.002, base_color=(10, 20, 30))
+    broken = replace(noisy, points=np.zeros_like(noisy.points))
+    assert np.array_equal(model_colored(broken, build_scene(target), target).colors, truth.colors)
+
+
+def test_model_colored_works_for_a_scan_with_no_points():
+    # FR1.4: 点が0のスキャン。
+    target = two_boxes_target()
+    result = run_scan(target, pose((0.0, 0.5, 5.0)), step=1.0)
+    _, nothing = split_by_objects(result, [])
+    painted = model_colored(nothing, build_scene(target), target)
+    assert painted.colors.shape == (0, 3) and painted.colors.dtype == np.uint8
+    assert len(painted.points) == 0
