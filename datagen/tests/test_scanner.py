@@ -1,10 +1,12 @@
 """仮想スキャン(scanner.py)のテスト。小さな立方体と平面をその場で作ってスキャンする。"""
 
 import numpy as np
+import open3d as o3d
 import pytest
 from helpers import angles_deg, box_target, grid_residuals, pose, solid_texture, split_texture, two_boxes_target
 
-from pcgen.scanner import build_scene, scan, split_by_objects, yaw_matrix
+from pcgen.mesh import Target
+from pcgen.scanner import build_scene, model_colored, scan, split_by_objects, yaw_matrix
 
 
 def run_scan(target, scanner_pose, step=1.0, noise=0.0, seed=1, **options):
@@ -239,3 +241,50 @@ def test_base_color_works_without_a_texture_and_missing_both_is_refused():
     assert np.all(result.colors == [1, 2, 3])
     with pytest.raises(ValueError, match="base_color"):
         run_scan(target, pose((0.0, 0.5, 3.0)))
+
+
+# ---- モデルの色(FR1.1、FR1.2) ----
+
+RED, BLUE = (255, 0, 0), (0, 0, 255)
+
+
+def red_front_blue_sides() -> Target:
+    """+z の面だけテクスチャの上の行(赤)、ほかの面は下の行(青)になる立方体。"""
+    target = box_target(texture=split_texture(top=RED, bottom=BLUE))
+    centers = np.asarray(target.mesh.vertices)[np.asarray(target.mesh.triangles)].mean(axis=1)
+    v = np.where(centers[:, 2] > 0.49, 0.9, 0.1)
+    uvs = np.repeat(np.stack([np.full_like(v, 0.5), v], axis=1), 3, axis=0)
+    target.mesh.triangle_uvs = o3d.utility.Vector2dVector(uvs)
+    return target
+
+
+def test_model_colored_gives_each_point_the_texture_color_of_its_face_not_the_base_color():
+    # FR1.1: ベース色で塗ったスキャンの点が、当たった面のテクスチャの色になる(ノイズがあっても。ノイズなしの座標で面を引く)。
+    target = red_front_blue_sides()
+    based = run_scan(target, pose((2.0, 0.5, 2.0)), noise=0.002, base_color=(10, 20, 30))
+    painted = model_colored(based, build_scene(target), target)
+    on_front = based.exact_world[:, 2] > 0.49
+    assert on_front.any() and (~on_front).any()  # 2つの面が写っている
+    assert np.all(painted.colors[on_front] == RED) and np.all(painted.colors[~on_front] == BLUE)
+    assert painted.colors.dtype == np.uint8
+    assert np.all(based.colors == [10, 20, 30])  # 元のスキャンは変えない
+
+
+def test_model_colored_keeps_coordinates_and_intensity_of_the_scan():
+    # FR1.2: 色のほかは、スキャンの値のまま。
+    target = red_front_blue_sides()
+    based = run_scan(target, pose((2.0, 0.5, 2.0)), noise=0.002, base_color=(10, 20, 30))
+    painted = model_colored(based, build_scene(target), target)
+    for field in ("points", "intensity", "exact_world", "normals_world", "object_ids"):
+        assert np.array_equal(getattr(painted, field), getattr(based, field)), field
+    assert (painted.name, painted.pose) == (based.name, based.pose)
+
+
+def test_model_colored_works_for_a_scan_with_no_points():
+    # FR1.4: 点が0のスキャン。
+    target = two_boxes_target()
+    result = run_scan(target, pose((0.0, 0.5, 5.0)), step=1.0)
+    _, nothing = split_by_objects(result, [])
+    painted = model_colored(nothing, build_scene(target), target)
+    assert painted.colors.shape == (0, 3) and painted.colors.dtype == np.uint8
+    assert len(painted.points) == 0
