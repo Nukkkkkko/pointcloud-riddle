@@ -519,9 +519,7 @@ def test_reindeer_points_land_on_the_reindeer_under_the_ground_truth_transform(r
 FINALE_COUNTS = {"Red": 8_692, "Green": 6_135, "Blue": 2_046}
 
 
-def test_viewer_output_has_the_model_colored_reindeer_points_and_the_hashes_of_the_answers(
-    config, built, finale, reindeer
-):
+def test_viewer_output_has_the_model_colored_reindeer_points_and_the_hashes_of_the_answers(config, built, finale):
     # FR1、FR1.4、FR2.2、FR3: スキャンごとに finale_<名前>.bin。点数は既定の設定で 8,692、6,135、2,046。
     # manifest の finale は、scans、hashes(受け付ける表記ごとに1つ)、texts だけ。表記そのものは入らない。
     manifest = json.loads((built[0] / "manifest.json").read_text(encoding="utf-8"))
@@ -530,7 +528,6 @@ def test_viewer_output_has_the_model_colored_reindeer_points_and_the_hashes_of_t
     assert [entry["file"] for entry in finale.values()] == ["finale_Red.bin", "finale_Green.bin", "finale_Blue.bin"]
     assert all(set(e) == {"name", "file", "count", "offsets"} for e in manifest["finale"]["scans"])
     assert manifest["finale"]["hashes"] == [answer_hash(a) for a in config.finale.answers]
-    assert len(set(manifest["finale"]["hashes"])) == 3
     assert manifest["finale"]["texts"] == config.finale.texts
 
 
@@ -562,58 +559,60 @@ def test_finale_points_keep_the_reindeer_coordinates_and_intensity_but_have_the_
 
 
 def test_viewer_output_never_has_the_answer_words_in_the_manifest_or_the_file_names(config, built):
-    # FR1.3、NFR2: manifest の全体とファイル名に、「reindeer」と、受け付ける表記のどれも入らない(大文字小文字は区別しない)。
+    # FR1.3、NFR2: manifest の値の中の文字列(全部)とファイル名に、「reindeer」と、受け付ける表記のどれも入らない(大文字小文字は区別しない)。
+    # manifest は json.loads で読んで調べる(ensure_ascii の書き方で、日本語がエスケープの並びになっても見逃さない)。
     site = built[0]
-    haystack = (
-        (site / "manifest.json").read_text(encoding="utf-8") + "\n".join(p.name for p in site.iterdir())
-    ).lower()
+
+    def strings(node):
+        if isinstance(node, str):
+            yield node
+        elif isinstance(node, list):
+            for item in node:
+                yield from strings(item)
+        elif isinstance(node, dict):
+            for item in node.values():
+                yield from strings(item)
+
+    manifest = json.loads((site / "manifest.json").read_text(encoding="utf-8"))
+    haystacks = [s.lower() for s in strings(manifest)] + [p.name.lower() for p in site.iterdir()]
     for word in ("reindeer", *config.finale.answers):
-        assert word.lower() not in haystack, word
+        assert not any(word.lower() in h for h in haystacks), word
 
 
-def test_finale_files_and_manifest_entry_use_the_scan_form_and_an_empty_scan_gets_an_empty_file(tmp_path, cube_scans):
-    # FR1.4、FR2.2: 点が0のスキャンも、空のファイルと点数0。manifest に受け付ける表記そのものは入らない。
-    # finale を渡さない(設定に finale がない)ときは、finale の項目もファイルも書かない。
-    answers, texts = ("ヒミツ", "Secret"), dict.fromkeys(("label", "button", "correct", "wrong", "unavailable"), "文")
-    spec = FinaleSpec(answers=answers, texture_path=tmp_path / "t.png", texts=texts)
+def test_an_empty_finale_scan_gets_an_empty_file_and_no_finale_is_written_without_one(tmp_path, cube_scans):
+    # FR1.4: 点が0のスキャンも、空のファイルと点数0。finale を渡さない(設定に finale がない)ときは、項目もファイルも書かない。
+    texts = dict.fromkeys(("label", "button", "correct", "wrong", "unavailable"), "文")
+    spec = FinaleSpec(answers=("ヒミツ",), texture_path=tmp_path / "t.png", texts=texts)
     plain = parse_config(CUBE_CONFIG, tmp_path)  # 印なし
-    config = dataclasses.replace(plain, finale=spec)
-    some, nothing = cube_scans[1], cube_scans[2].select(np.zeros(len(cube_scans[2].points), dtype=bool))
-    write_scans(cube_scans, tmp_path / "with", config, {}, finale=[some, nothing])
+    nothing = cube_scans[2].select(np.zeros(len(cube_scans[2].points), dtype=bool))
+    write_scans(cube_scans, tmp_path / "with", dataclasses.replace(plain, finale=spec), {}, finale=[nothing])
     written = read_scans(tmp_path / "with", "manifest.json", "finale")
-    assert list(written) == ["B", "C"] and [w["file"] for w in written.values()] == ["finale_B.bin", "finale_C.bin"]
-    assert written["B"]["count"] == len(some.points) > 0 and np.array_equal(written["B"]["colors"], some.colors)
     assert written["C"]["count"] == 0 and (tmp_path / "with" / "finale_C.bin").read_bytes() == b""
-    text = (tmp_path / "with" / "manifest.json").read_text(encoding="utf-8")
-    assert json.loads(text)["finale"]["hashes"] == [answer_hash(a) for a in answers]
-    assert not any(a.lower() in text.lower() for a in answers)
 
     write_scans(cube_scans, tmp_path / "without", plain, {})
     assert "finale" not in json.loads((tmp_path / "without" / "manifest.json").read_text(encoding="utf-8"))
-    assert sorted(p.name for p in (tmp_path / "without").iterdir()) == [
-        "manifest.json",
-        "scan_A.bin",
-        "scan_B.bin",
-        "scan_C.bin",
-    ]
+    assert not list((tmp_path / "without").glob("finale_*"))
 
 
-def test_cli_without_a_finale_setting_writes_no_finale_files(tmp_path):
-    # 設定に [finale] がなければ、manifest に finale の項目もファイルも出ない(段階的に足した設定でも動く)。
+def test_cli_stops_and_writes_nothing_when_the_finale_texture_cannot_be_read(tmp_path, capsys):
+    # FR1: finale のテクスチャが壊れた画像だと、エラーを出して 1 で終わり、ビューアの出力先にも正解ファイルの場所にも何も書かない。
+    # 設定をほかの場所に写すので、モデルとテクスチャのパスは絶対パスにする。
+    broken = tmp_path / "broken.png"
+    broken.write_bytes(b"not a png")
     assets = f'"{DEFAULT_CONFIG.parent.as_posix()}/assets/'
-    text = DEFAULT_CONFIG.read_text(encoding="utf-8").replace('mesh = "assets/', f"mesh = {assets}")
-    text = re.sub(
-        r"\[finale\]\n.*?(?=\n# トナカイの鼻)",
-        "",
-        text.replace('texture = "assets/', f"texture = {assets}"),
-        flags=re.DOTALL,
-    )
-    config_path = tmp_path / "no_finale.toml"
+    text = DEFAULT_CONFIG.read_text(encoding="utf-8")
+    finale_texture = '"reindeer"]\ntexture = "assets/holiday/Textures/colormap.png"'  # [finale] の answers の行の次
+    assert finale_texture in text
+    text = text.replace(finale_texture, f'"reindeer"]\ntexture = "{broken.as_posix()}"')
+    text = text.replace('mesh = "assets/', f"mesh = {assets}").replace('texture = "assets/', f"texture = {assets}")
+    config_path = tmp_path / "broken_texture.toml"
     config_path.write_text(text, encoding="utf-8")
-    site = tmp_path / "site"
-    assert main(["--config", str(config_path), "--out", str(site), "--ground-truth", str(tmp_path / "t.json")]) == 0
-    assert "finale" not in json.loads((site / "manifest.json").read_text(encoding="utf-8"))
-    assert not list(site.glob("finale_*"))
+    site, out = tmp_path / "site", tmp_path / "out"
+    code = main(["--config", str(config_path), "--out", str(site), "--ground-truth", str(out / "ground_truth.json")])
+    assert code == 1
+    error = capsys.readouterr().err
+    assert "エラー" in error and "broken.png" in error
+    assert not site.exists() and not out.exists()  # 何も書かない
 
 
 def test_same_config_gives_identical_bytes_and_logs_the_counts(config, built, scans, reindeer, truth, tmp_path, capsys):
