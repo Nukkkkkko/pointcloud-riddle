@@ -22,7 +22,7 @@ from .markers import (
 )
 from .mesh import NOSE_OBJECT, MeshError, load_target
 from .pairing import check_pairings
-from .scanner import ScannerPose, ScanResult, build_scene, scan, split_by_objects
+from .scanner import ScannerPose, ScanResult, build_scene, model_colored, scan, split_by_objects
 
 
 def scanner_pose(spec: ScannerSpec, yaw_deg: float) -> ScannerPose:
@@ -99,6 +99,13 @@ def generate(
     return kept, excluded, counts, centers, nose_counts, check_pairings(config, centers)
 
 
+def finale_scans(config: Config, excluded: list[ScanResult]) -> list[ScanResult]:
+    """外した点を、モデルの元の色(config.finale のテクスチャ)にしたスキャンを返す。座標と反射強度はそのまま。"""
+    target = load_target(config.mesh_path, config.finale.texture_path, config.length_m, config.anchor)
+    scene = build_scene(target)
+    return [model_colored(e, scene, target) for e in excluded]
+
+
 def report(
     scans: list[ScanResult],
     excluded: list[ScanResult],
@@ -142,7 +149,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         config = load_config(args.config)
         scans, excluded, counts, centers, nose_counts, minimums = generate(config)
-        write_scans(scans, args.out, config, centers)
+        finale = finale_scans(config, excluded) if config.finale else None
+        write_scans(scans, args.out, config, centers, finale)
         write_excluded(excluded, truth_path.parent)
         write_ground_truth(scans, config, counts, centers, truth_path, nose_counts)
     except (ConfigError, MeshError, MarkerPlacementError, ExportError, RuntimeError) as e:

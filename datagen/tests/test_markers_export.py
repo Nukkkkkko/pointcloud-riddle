@@ -561,9 +561,10 @@ def test_finale_files_and_manifest_entry_use_the_scan_form_and_an_empty_scan_get
     # finale を渡さない(設定に finale がない)ときは、finale の項目もファイルも書かない。
     answers, texts = ("ヒミツ", "Secret"), dict.fromkeys(("label", "button", "correct", "wrong", "unavailable"), "文")
     spec = FinaleSpec(answers=answers, texture_path=tmp_path / "t.png", texts=texts)
-    config = dataclasses.replace(export_config(tmp_path), finale=spec)
+    plain = parse_config(CUBE_CONFIG, tmp_path)  # 印なし
+    config = dataclasses.replace(plain, finale=spec)
     some, nothing = cube_scans[1], cube_scans[2].select(np.zeros(len(cube_scans[2].points), dtype=bool))
-    write_scans(cube_scans, tmp_path / "with", config, EXPORT_CENTERS, finale=[some, nothing])
+    write_scans(cube_scans, tmp_path / "with", config, {}, finale=[some, nothing])
     written = read_scans(tmp_path / "with", "manifest.json", "finale")
     assert list(written) == ["B", "C"] and [w["file"] for w in written.values()] == ["finale_B.bin", "finale_C.bin"]
     assert written["B"]["count"] == len(some.points) > 0 and np.array_equal(written["B"]["colors"], some.colors)
@@ -572,7 +573,7 @@ def test_finale_files_and_manifest_entry_use_the_scan_form_and_an_empty_scan_get
     assert json.loads(text)["finale"]["hashes"] == [answer_hash(a) for a in answers]
     assert not any(a.lower() in text.lower() for a in answers)
 
-    write_scans(cube_scans, tmp_path / "without", export_config(tmp_path), EXPORT_CENTERS)
+    write_scans(cube_scans, tmp_path / "without", plain, {})
     assert "finale" not in json.loads((tmp_path / "without" / "manifest.json").read_text(encoding="utf-8"))
     assert sorted(p.name for p in (tmp_path / "without").iterdir()) == [
         "manifest.json",

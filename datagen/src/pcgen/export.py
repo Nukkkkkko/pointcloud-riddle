@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from .config import Config, MarkerSpec
+from .finale import answer_hash
 from .markers import Centers, Counts
 from .scanner import ScanResult
 
@@ -93,8 +94,23 @@ def _scan_centers(config: Config, centers: Centers, scan: ScanResult) -> list[di
     return sorted(found, key=lambda c: c["position"])
 
 
-def write_scans(scans: list[ScanResult], out_dir: Path, config: Config, centers: Centers) -> None:
-    """スキャンごとのバイナリと manifest.json(段、中心の点の大きさ、スキャンごとの中心の点を含む)を out_dir に書く。"""
+def finale_file_name(scan: ScanResult) -> str:
+    """答えたあとに出すトナカイの点のファイル名。答えの分かる言葉を入れない(FR1.3)。"""
+    return f"finale_{scan.name}.bin"
+
+
+def write_scans(
+    scans: list[ScanResult],
+    out_dir: Path,
+    config: Config,
+    centers: Centers,
+    finale: list[ScanResult] | None = None,
+) -> None:
+    """スキャンごとのバイナリと manifest.json(段、中心の点の大きさ、スキャンごとの中心の点を含む)を out_dir に書く。
+
+    finale(モデルの色を付けた、外したトナカイの点)があれば、スキャンごとに finale_<名前>.bin と、
+    manifest の finale(scans、受け付ける表記のハッシュ、画面の文)も書く。表記そのものは書かない。
+    """
     for scan in scans:
         _write(out_dir / scan_file_name(scan), scan_to_bytes(scan))
     manifest = {
@@ -108,6 +124,14 @@ def write_scans(scans: list[ScanResult], out_dir: Path, config: Config, centers:
             "px": {"mouse": config.pick_px_mouse, "pen": config.pick_px_pen, "touch": config.pick_px_touch},
         },
     }
+    if finale is not None:
+        for scan in finale:
+            _write(out_dir / finale_file_name(scan), scan_to_bytes(scan))
+        manifest["finale"] = {
+            "scans": [manifest_entry(scan, finale_file_name(scan)) for scan in finale],
+            "hashes": [answer_hash(answer) for answer in config.finale.answers],
+            "texts": dict(config.finale.texts),
+        }
     _write(out_dir / "manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
 
 
