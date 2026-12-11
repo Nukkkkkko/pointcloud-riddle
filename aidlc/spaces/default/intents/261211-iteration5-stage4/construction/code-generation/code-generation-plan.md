@@ -36,9 +36,9 @@
 
 ## プルリクエスト3:答えの判定と読み込み(ビューア)
 
-- [ ] Step 11: 正規化と判定のテストを先に書く(`tests/viewer/finale.test.js`)。例のファイル(`tests/fixtures/answer_vectors.json`)のとおりの正規化とハッシュになること。判定が、正解、間違い、空(正規化すると空)、判定できない(Web Crypto がない)を返すこと。空の確かめが、Web Crypto の確かめより先であること。(FR5.1、FR5.3、FR5.4、NFR6、AC2、AC6)
-- [ ] Step 12: 新しいファイル `site/js/finale.js` に、正規化、ハッシュ(Web Crypto の SHA-256)、判定を書いて Step 11 を通す。Web Crypto は引数で渡せるようにし、テストでは Node の `crypto.subtle` と、ないときを渡す。(FR5.1、NFR6)
-- [ ] Step 13: 読み込みのテストを先に書き(`tests/viewer/loader.test.js`)、`loader.js` を直す。`finale` がない manifest は古い形式のエラー。`hashes` が64桁の小文字16進でない、`texts` の文が空、`scans` の名前がスキャンにない、点数が0以上の整数でない、ファイルの長さが点数と合わない、のどれかで項目名を含むエラーになること。トナカイの点を、スキャンと同じ形で読むこと。(FR8、AC8)
+- [x] Step 11: 正規化と判定のテストを先に書く(`tests/viewer/finale.test.js`)。例のファイル(`tests/fixtures/answer_vectors.json`)のとおりの正規化とハッシュになること。判定が、正解、間違い、空(正規化すると空)、判定できない(Web Crypto がない)を返すこと。空の確かめが、Web Crypto の確かめより先であること。(FR5.1、FR5.3、FR5.4、NFR6、AC2、AC6)
+- [x] Step 12: 新しいファイル `site/js/finale.js` に、正規化、ハッシュ(Web Crypto の SHA-256)、判定を書いて Step 11 を通す。Web Crypto は引数で渡せるようにし、テストでは Node の `crypto.subtle` と、ないときを渡す。(FR5.1、NFR6)
+- [x] Step 13: 読み込みのテストを先に書き(`tests/viewer/loader.test.js`)、`loader.js` を直す。`finale` がない manifest は古い形式のエラー。`hashes` が64桁の小文字16進でない、`texts` の文が空、`scans` の名前がスキャンにない、点数が0以上の整数でない、ファイルの長さが点数と合わない、のどれかで項目名を含むエラーになること。トナカイの点を、スキャンと同じ形で読むこと。(FR8、AC8)
 
 ## プルリクエスト4:ステージ4の流れと画面(ビューア)
 
