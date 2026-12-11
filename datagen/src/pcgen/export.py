@@ -130,7 +130,7 @@ def write_scans(
         manifest["finale"] = {
             "scans": [manifest_entry(scan, finale_file_name(scan)) for scan in finale],
             "hashes": [answer_hash(answer) for answer in config.finale.answers],
-            "texts": dict(config.finale.texts),
+            "texts": config.finale.texts,
         }
     _write(out_dir / "manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
 

@@ -140,10 +140,8 @@ def model_colored(result: ScanResult, scene: o3d.t.geometry.RaycastingScene, tar
 
     座標と反射強度はそのまま。target にはテクスチャが要る。点が0でもよい。
     """
-    colors = np.empty((0, 3), dtype=np.uint8)
-    if len(result.points):
-        hit = scene.compute_closest_points(o3d.core.Tensor(result.exact_world.astype(np.float32)))
-        colors = _texture_colors(target, hit["primitive_ids"].numpy(), hit["primitive_uvs"].numpy())
+    hit = scene.compute_closest_points(o3d.core.Tensor(result.exact_world.astype(np.float32)))
+    colors = _texture_colors(target, hit["primitive_ids"].numpy(), hit["primitive_uvs"].numpy())
     return replace(result, colors=colors)
 
 
