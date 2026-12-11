@@ -25,7 +25,8 @@ def test_only_ascii_space_tab_cr_and_lf_are_stripped_from_the_ends(space):
     assert normalize_answer(f"{space}x{space}") == "x"
 
 
-@pytest.mark.parametrize("other", ["\u000b", "\u000c", "​", "﻿"])
+# 垂直タブ、改ページ、ゼロ幅の空白(U+200B)、BOM(U+FEFF)
+@pytest.mark.parametrize("other", [chr(0x0B), chr(0x0C), chr(0x200B), chr(0xFEFF)])
 def test_other_whitespace_like_characters_are_kept(other):
     # FR2.1: 垂直タブ、改ページ、ゼロ幅の空白、BOM は、除く空白に入らない(str.strip() の既定の空白とは違う)。
     assert normalize_answer(f"{other}x") == f"{other}x"
