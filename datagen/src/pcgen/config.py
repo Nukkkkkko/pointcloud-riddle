@@ -11,6 +11,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .finale import normalize_answer
 from .markers import SHAPES
 
 MIN_SCANNERS = 2
@@ -81,6 +82,15 @@ class NoseSpec:
 
 
 @dataclass(frozen=True)
+class FinaleSpec:
+    """ステージ4(答える)の設定。受け付ける表記、トナカイの色のテクスチャ、画面の文。"""
+
+    answers: tuple[str, ...]  # 受け付ける表記(書いたまま。ハッシュにするときに正規化する)
+    texture_path: Path  # トナカイの点の色を引くテクスチャ
+    texts: dict[str, str]  # 画面の文(label、button、correct、wrong、unavailable)
+
+
+@dataclass(frozen=True)
 class StageSpec:
     """段1つの設定。base に moving を合わせ、判定が通ると reveal が現れる。"""
 
@@ -128,6 +138,8 @@ class Config:
     exclude: tuple[str, ...]
     # トナカイの鼻。None のときは、鼻を残さない。
     nose: NoseSpec | None
+    # ステージ4の答えと画面の文。None のときは、ステージ4を作らない。
+    finale: FinaleSpec | None
     # 反射強度の表示で最も明るい色になる値(ビューアの INTENSITY_FULL_SCALE)。反射強度でだけ見える印と鼻のほかの点は、これ未満。
     bright_intensity_min: int
 
@@ -339,6 +351,36 @@ def _parse_nose(table: dict, base_dir: Path, known: set[str]) -> NoseSpec:
     )
 
 
+FINALE_TEXTS = ("label", "button", "correct", "wrong", "unavailable")
+
+
+def _parse_finale(table: dict, base_dir: Path) -> FinaleSpec:
+    where = "finale"
+    if not isinstance(table, dict):
+        raise ConfigError(f"{where}: テーブルである必要があります(値: {table!r})")
+    answers = _required(table, "answers", where)
+    if not isinstance(answers, list) or not answers or not all(isinstance(a, str) for a in answers):
+        raise ConfigError(f"{where}.answers: 文字列が1つ以上ある配列である必要があります(値: {answers!r})")
+    seen: dict[str, int] = {}
+    for i, answer in enumerate(answers):
+        normalized = normalize_answer(answer)
+        if not normalized:
+            raise ConfigError(f"{where}.answers[{i}]: 正規化すると空になります(値: {answer!r})")
+        if normalized in seen:
+            raise ConfigError(
+                f"{where}.answers[{i}]: answers[{seen[normalized]}] と、正規化すると同じ表記です(値: {answer!r})"
+            )
+        seen[normalized] = i
+    for key in ("texture", *FINALE_TEXTS):
+        value = _required(table, key, where)
+        if not isinstance(value, str) or not value.strip():
+            raise ConfigError(f"{where}.{key}: 空でない文字列である必要があります(値: {value!r})")
+    texture_path = base_dir / table["texture"]
+    if not texture_path.is_file():
+        raise ConfigError(f"{where}.texture: ファイルが見つかりません({texture_path})")
+    return FinaleSpec(answers=tuple(answers), texture_path=texture_path, texts={k: table[k] for k in FINALE_TEXTS})
+
+
 def _parse_stage(index: int, table: dict, known: set[str]) -> StageSpec:
     where = f"stage[{index}]"
     if not isinstance(table, dict):
@@ -513,6 +555,7 @@ def parse_config(data: dict, base_dir: Path) -> Config:
         anchor=anchor,
         exclude=exclude,
         nose=nose,
+        finale=_parse_finale(data["finale"], base_dir) if "finale" in data else None,
         bright_intensity_min=bright,
     )
 

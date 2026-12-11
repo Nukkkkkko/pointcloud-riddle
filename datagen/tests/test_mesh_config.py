@@ -747,3 +747,89 @@ def test_bright_intensity_min_must_be_an_integer_from_1_to_255(tmp_path, value):
         parse_config(modified() | {"bright_intensity_min": value}, tmp_path)
     assert parse_config(GOOD, tmp_path).bright_intensity_min == 204
     assert parse_config(modified() | {"bright_intensity_min": 180}, tmp_path).bright_intensity_min == 180
+
+
+# ---- ステージ4の答えと画面の文の設定([finale]) ----
+
+FINALE = {
+    "answers": ["トナカイ", "となかい", "reindeer"],
+    "texture": "colormap.png",
+    "label": "答え",
+    "button": "答える",
+    "correct": "正解です。",
+    "wrong": "ちがうようです。",
+    "unavailable": "このページでは答えを判定できません(https で開いてください)。",
+}
+
+
+def with_finale(tmp_path, **fields):
+    """[finale] のある設定(テクスチャのファイルも用意する)。値が None の項目は取り除く。"""
+    (tmp_path / "colormap.png").write_bytes(b"png")
+    finale = {k: v for k, v in (FINALE | fields).items() if v is not None}
+    return modified() | {"finale": finale}
+
+
+def test_finale_is_optional_and_its_items_are_parsed(tmp_path):
+    # FR2、FR3、FR3.2: [finale] がなければ None。あれば、受け付ける表記(書いたまま)、テクスチャ(設定からの相対パス)、画面の文を持つ。
+    assert parse_config(GOOD, tmp_path).finale is None
+    finale = parse_config(with_finale(tmp_path), tmp_path).finale
+    assert finale.answers == ("トナカイ", "となかい", "reindeer")
+    assert finale.texture_path == tmp_path / "colormap.png"
+    assert finale.texts == {k: FINALE[k] for k in ("label", "button", "correct", "wrong", "unavailable")}
+
+
+def test_a_single_answer_is_accepted(tmp_path):
+    # FR2.3の境目:表記が1つだけでもよい。
+    assert parse_config(with_finale(tmp_path, answers=["x"]), tmp_path).finale.answers == ("x",)
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        [],  # 空の一覧
+        "トナカイ",  # 一覧でない
+        ["トナカイ", 3],  # 文字列でない要素
+        ["トナカイ", chr(0x3000)],  # 正規化すると空(全角の空白は NFKC で半角の空白になり、除かれる)
+        ["トナカイ", "ﾄﾅｶｲ"],  # 正規化すると同じ表記
+    ],
+)
+def test_invalid_answers_name_the_field(tmp_path, answers):
+    # FR2.3: 一覧が空、文字列でない、正規化すると空、正規化すると重なる、のどれかで、項目名を含む ConfigError になる。
+    # 正規化そのものの細かな例は test_finale.py(共通の例)で確かめる。
+    with pytest.raises(ConfigError, match=r"finale\.answers"):
+        parse_config(with_finale(tmp_path, answers=answers), tmp_path)
+
+
+def test_duplicate_answer_names_both_positions(tmp_path):
+    with pytest.raises(ConfigError, match=r"answers\[1\].*answers\[0\]"):
+        parse_config(with_finale(tmp_path, answers=["トナカイ", "ﾄﾅｶｲ"]), tmp_path)
+
+
+@pytest.mark.parametrize("value", ["", "  ", 3])
+def test_finale_text_that_is_empty_or_not_a_string_is_rejected(tmp_path, value):
+    # FR3、FR3.2: 画面の文が空(空白だけも含む)や文字列でないとエラー。5つの文は同じループで確かめるので、1つで代表する。
+    with pytest.raises(ConfigError, match=r"finale\.label"):
+        parse_config(with_finale(tmp_path, label=value), tmp_path)
+
+
+@pytest.mark.parametrize("field", ["answers", "texture", "label"])
+def test_missing_finale_item_is_rejected_with_its_name(tmp_path, field):
+    with pytest.raises(ConfigError, match=rf"finale\.{field}.*必須"):
+        parse_config(with_finale(tmp_path, **{field: None}), tmp_path)
+
+
+def test_finale_texture_must_be_a_nonempty_string_and_an_existing_file(tmp_path):
+    # NFR1: テクスチャのパスは設定の値。ファイルがなければ、項目名とパスを示して止まる。
+    with pytest.raises(ConfigError, match=r"finale\.texture"):
+        parse_config(with_finale(tmp_path, texture=""), tmp_path)
+    with pytest.raises(ConfigError, match=r"finale\.texture"):
+        parse_config(with_finale(tmp_path, texture=3), tmp_path)
+    with pytest.raises(ConfigError, match=r"finale\.texture.*none\.png"):
+        parse_config(with_finale(tmp_path, texture="none.png"), tmp_path)
+    with pytest.raises(ConfigError, match=r"finale\.texture"):  # フォルダはファイルではない
+        parse_config(with_finale(tmp_path, texture="."), tmp_path)
+
+
+def test_finale_must_be_a_table(tmp_path):
+    with pytest.raises(ConfigError, match=r"finale.*テーブル"):
+        parse_config(modified() | {"finale": 3}, tmp_path)
