@@ -10,6 +10,7 @@ import numpy as np
 
 from .config import Config, ConfigError, ScannerSpec, load_config
 from .export import ExportError, write_excluded, write_ground_truth, write_scans
+from .markers import Centers, Counts, MarkerPlacementError, center_points, check_visibility, paint_markers
 from .mesh import MeshError, load_target
 from .scanner import ScannerPose, ScanResult, build_scene, scan, split_by_objects
 
@@ -35,10 +36,10 @@ def make_poses(config: Config) -> list[ScannerPose]:
     ]
 
 
-def generate(config: Config) -> tuple[list[ScanResult], list[ScanResult]]:
-    """設定どおりにスキャンして、(残した点のスキャン、外した物の点のスキャン)を返す。
+def generate(config: Config) -> tuple[list[ScanResult], list[ScanResult], Counts, Centers]:
+    """設定どおりにスキャンして、(残した点のスキャン、外した物の点のスキャン、印ごとの塗った点数、中心の点)を返す。
 
-    外した物の点は捨てずに、スキャンごとに返す。
+    外した物の点は捨てずに、スキャンごとに返す。印は、塗る→写り方を確かめる→中心の点を求める、の順。
     乱数は、種から4つに分ける(0: 向き、1: ノイズ、2: 使わない、3: 揺らし)。分け方を変えると、できるデータが変わる。
     """
     _, noise_rng, _, jitter_rng = (np.random.default_rng(s) for s in np.random.SeedSequence(config.seed).spawn(4))
@@ -64,13 +65,18 @@ def generate(config: Config) -> tuple[list[ScanResult], list[ScanResult]]:
             raise RuntimeError(f"スキャン {spec.name}: 外す物を除くと、点が1つも残りません(位置を確認してください)")
         kept.append(kept_points)
         excluded.append(excluded_points)
-    return kept, excluded
+    counts = paint_markers(config.markers, kept)
+    check_visibility(config.markers, counts, config.marker_min_points)
+    return kept, excluded, counts, center_points(config.markers, counts, kept)
 
 
-def report(scans: list[ScanResult], excluded: list[ScanResult]) -> None:
+def report(scans: list[ScanResult], excluded: list[ScanResult], config: Config, counts: Counts) -> None:
     for s, e in zip(scans, excluded, strict=True):
         print(f"スキャン {s.name}: {len(s.points):,} 点(外した点: {len(e.points):,} 点)")
     print(f"合計: {sum(len(s.points) for s in scans):,} 点(外した点: {sum(len(e.points) for e in excluded):,} 点)")
+    for m in config.markers:
+        painted = " ".join(f"{name}={n}" for name, n in counts[m.name].items())
+        print(f"印 {m.name}{'(ダミー)' if m.dummy else ''}: 塗った点 {painted}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -95,14 +101,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     try:
         config = load_config(args.config)
-        scans, excluded = generate(config)
-        write_scans(scans, args.out)
+        scans, excluded, counts, centers = generate(config)
+        write_scans(scans, args.out, config, centers)
         write_excluded(excluded, truth_path.parent)
-        write_ground_truth(scans, truth_path)
-    except (ConfigError, MeshError, ExportError, RuntimeError) as e:
+        write_ground_truth(scans, config, counts, centers, truth_path)
+    except (ConfigError, MeshError, MarkerPlacementError, ExportError, RuntimeError) as e:
         print(f"エラー: {e}", file=sys.stderr)
         return 1
-    report(scans, excluded)
+    report(scans, excluded, config, counts)
     return 0
 
 

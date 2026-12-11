@@ -79,6 +79,8 @@ class Config:
     marker_min_points: int
     # 中心の点の大きさ(ほかの点の何倍か)。
     center_point_scale: float
+    # 点を選ぶとき、いちばん手前の当たりから、この奥行き(m)の中にある中心の点を優先する。
+    pick_depth_band_m: float
     # 位置の基準にする物の名前(OBJ の o の名前)。None のときはモデル全体。
     anchor: str | None
     # スキャンの点から外す物の名前。
@@ -314,6 +316,7 @@ def parse_config(data: dict, base_dir: Path) -> Config:
         markers=parsed_markers,
         marker_min_points=min_points,
         center_point_scale=_positive(viewer, "center_point_scale", "viewer", default=2.0),
+        pick_depth_band_m=_positive(viewer, "pick_depth_band_m", "viewer", default=0.05),
         anchor=anchor,
         exclude=exclude,
     )

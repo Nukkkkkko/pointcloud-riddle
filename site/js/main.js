@@ -2,6 +2,7 @@
 
 import { LoadError, loadScans } from './loader.js';
 import { AlignSession } from './session.js';
+import { resultMessage } from './stages.js';
 import { PointViewer } from './viewer.js';
 
 const DATA_URL = 'data';
@@ -59,14 +60,14 @@ function main() {
     return;
   }
   loadScans(DATA_URL)
-    .then((scans) => start(viewer, scans))
+    .then((data) => start(viewer, data))
     .catch(showLoadError);
 }
 
-function start(viewer, scans) {
+function start(viewer, { scans, stages, centerPointScale, pickDepthBandM }) {
   const names = scans.map((s) => s.name);
-  const session = new AlignSession(names);
-  viewer.setScans(scans);
+  const session = new AlignSession(names, stages[0].thresholdMm);
+  viewer.setScans(scans, centerPointScale, pickDepthBandM);
   $('status').textContent =
     `${names.length} つのスキャン、合計 ${scans.reduce((s, x) => s + x.count, 0).toLocaleString('ja-JP')} 点`;
 
@@ -85,18 +86,8 @@ function start(viewer, scans) {
     label.textContent = `スキャン ${name}`;
     const state = document.createElement('span');
     state.className = 'scan-state';
-    const resetButton = document.createElement('button');
-    resetButton.type = 'button';
-    resetButton.textContent = '戻す';
-    resetButton.setAttribute('data-testid', testId('scan-reset', name));
-    li.append(checkbox, label, state, resetButton);
+    li.append(checkbox, label, state);
     checkbox.addEventListener('change', (e) => viewer.setVisible(name, e.target.checked));
-    resetButton.addEventListener('click', () => {
-      const reset = session.reset(name);
-      lastResult = '';
-      setMessage(reset.length ? `元の位置に戻しました:${reset.join('、')}` : `スキャン ${name} は動かしていません。`);
-      refresh();
-    });
     $('scan-list').appendChild(li);
     scanRows.set(name, li);
   }
@@ -120,7 +111,7 @@ function start(viewer, scans) {
   }
 
   function nextPickText() {
-    if (session.isComplete()) return 'すべてのスキャンがつながりました。';
+    if (session.connections.length === names.length - 1) return 'すべてのスキャンがつながりました。';
     const expected = session.expectedPick();
     if (!expected) return '基準と動かすスキャンを選んでください。';
     const side = expected.side === 'base' ? '基準' : '動かす';
@@ -137,7 +128,6 @@ function start(viewer, scans) {
     $('reset-all-button').disabled = session.connections.length === 0;
     for (const [name, li] of scanRows) {
       li.querySelector('.scan-state').textContent = scanStateText(name);
-      li.querySelector('button').disabled = !session.isConnected(name);
       viewer.setTransform(name, session.getTransform(name));
     }
     viewer.setPickMarkers(
@@ -147,9 +137,6 @@ function start(viewer, scans) {
         side: i % 2 === 0 ? 'base' : 'moving',
       })),
     );
-    const stuck = session.stuckMessage();
-    $('align-stuck').hidden = !stuck;
-    $('align-stuck').textContent = stuck ?? '';
   }
 
   function select(kind, value) {
@@ -206,7 +193,9 @@ function start(viewer, scans) {
     else if (result.applied) {
       lastResult = `ずれ ${result.errorMm.toFixed(2)} mm(スキャン ${result.moving} を ${result.base} にくっつけました)`;
       setMessage('くっつけました。', 'ok');
-    } else setMessage('');
+    } else if (result.rejected)
+      setMessage(resultMessage(result), 'error'); // つなぎのコード。Step 18 で StageFlow に替える
+    else setMessage('');
     refresh();
   };
 
