@@ -60,6 +60,11 @@ export class StageFlow {
     );
   }
 
+  // 表示切替(RGB と反射強度)を出すか。全部済んだあとは、最後のステージの設定のまま。
+  intensitySwitch() {
+    return this.stage.intensitySwitch;
+  }
+
   guide() {
     const next = this.nextPick();
     return next ? `次に選ぶ点:スキャン ${next.scans.join('と')} の点 ${next.pair}/${next.total}` : this.stage.cleared;

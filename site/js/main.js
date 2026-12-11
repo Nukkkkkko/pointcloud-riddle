@@ -109,6 +109,7 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick }
     }
     $('status').textContent = statusText(scans, visible);
     $('stage-hint').textContent = flow.hint();
+    $('color-mode').hidden = !flow.intensitySwitch();
     $('next-pick').textContent = flow.guide();
     renderSummary();
     $('undo-button').disabled = session.picks.length === 0;
@@ -139,12 +140,12 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick }
     setMessage(flow.index > 0 ? `ステージ${flow.index + 1}の最初に戻しました。` : 'すべて元の位置に戻しました。');
     refresh();
   });
-  for (const input of document.querySelectorAll('input[name="color-mode"]')) {
-    input.addEventListener('change', (e) => {
-      viewer.setColorMode(e.target.value);
-      $('intensity-legend').hidden = e.target.value !== 'intensity';
-    });
-  }
+  $('intensity-switch').addEventListener('change', (e) => {
+    const intensity = e.target.checked;
+    viewer.setColorMode(intensity ? 'intensity' : 'rgb');
+    $('intensity-legend').hidden = !intensity;
+    $('color-mode-label').textContent = `いまの表示:${intensity ? '反射強度' : 'RGB'}`;
+  });
   const sizeInput = $('point-size');
   const updateSize = () => {
     viewer.setPointSize(Number(sizeInput.value));

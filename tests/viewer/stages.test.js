@@ -14,6 +14,7 @@ const STAGE = {
   thresholdMm: 20,
   hint: '同じ印の中心を3組選んでください',
   cleared: 'いちおわり。', // 設定の文を出すことを確かめるため、ふつうの文とは違う文にする(FR14)
+  intensitySwitch: false,
 };
 // ステージ2:基準はステージ1でつないだGreenとBlueの組、動かすのはRed。現れるスキャンはない。
 const STAGE2 = {
@@ -21,9 +22,11 @@ const STAGE2 = {
   moving: 'Red',
   reveal: [],
   thresholdMm: 2,
-  hint: 'つなげたい印を{base}と{moving}の順に選んでください。',
+  hint: 'つなげたい印を{base}、{moving}の順に選んでください。',
   cleared: 'ステージ2クリア。続きのステージは、まだありません。',
+  intensitySwitch: true,
 };
+const STAGE2_HINT = 'つなげたい印をGreen・Blue、Redの順に選んでください。';
 const CLEARED = STAGE.cleared;
 
 // 基準の3点と、それを (1, 1, 1) だけ動かした動かす側の3点。ぴったり重なるので、ずれは0 mm。
@@ -180,14 +183,24 @@ test('ステージ1がつながったら、結果の文にステージ1の設定
   assert.match(flow.guide(), /次に選ぶ点.*GreenとBlue.*1\/3/);
 });
 
-test('ステージ2の説明の文の {base} は、組のスキャン名を「・」でつないだものになる(「と」だと3つを順に選ぶように読める)。{moving} は動かすスキャン。ステージ3でも変わらない(FR12.1、FR14.1)', () => {
+test('ステージ2の説明の文の {base} は、組のスキャン名を「・」でつないだものになる。{moving} は動かすスキャン。ステージ3でも変わらない(FR12.1、FR14.1)', () => {
   const flow = twoStageFlow();
   assert.equal(flow.hint(), '同じ印の中心を3組選んでください'); // ステージ1
   clearStage1(flow);
-  const hint = 'つなげたい印をGreen・BlueとRedの順に選んでください。';
-  assert.equal(flow.hint(), hint);
+  assert.equal(flow.hint(), STAGE2_HINT);
   pickStage2(flow);
-  assert.equal(flow.hint(), hint); // ステージ3
+  assert.equal(flow.hint(), STAGE2_HINT); // ステージ3
+});
+
+test('表示切替(RGB と反射強度)は、設定で intensitySwitch のステージから出す。ステージ3と、そこからの全部戻すでも出したまま', () => {
+  const flow = twoStageFlow();
+  assert.equal(flow.intensitySwitch(), false); // ステージ1
+  clearStage1(flow);
+  assert.equal(flow.intensitySwitch(), true); // ステージ2
+  pickStage2(flow);
+  assert.equal(flow.intensitySwitch(), true); // ステージ3
+  flow.resetAll();
+  assert.equal(flow.intensitySwitch(), true); // ステージ2の最初に戻る
 });
 
 test('ステージ2で、基準の点をGreenとBlueから混ぜて選べて、3組がつながるとクリアになる。Redが動いて基準の点に重なる(FR12、FR12.2)', () => {
@@ -262,7 +275,7 @@ test('ステージ3の全部戻すは、Redだけを元の位置に戻して、�
   assert.equal(flow.session.connections.length, 1);
   assert.equal(flow.session.thresholdMm, STAGE2.thresholdMm); // ステージ2の境の値のまま
   assert.deepEqual(flow.nextPick(), { side: 'base', scans: ['Green', 'Blue'], pair: 1, total: 3 });
-  assert.equal(flow.hint(), 'つなげたい印をGreen・BlueとRedの順に選んでください。');
+  assert.equal(flow.hint(), STAGE2_HINT);
   assert.equal(pickStage2(flow).applied, true); // もう一度つなげる
 });
 
