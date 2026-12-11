@@ -24,7 +24,7 @@ export class StageFlow {
     this.names = [...names];
     this.stages = stages;
     this.index = 0; // いま遊んでいるステージ。stages.length なら、全部済んだあと(ステージ3)
-    this.baseNames = ''; // 基準の側のスキャン名(組なら「と」でつなぐ)。ステージを始めるときに決め、全部済んだあとも残す
+    this.baseNames = ''; // 基準の側のスキャン名(組なら「・」でつなぐ。「と」だと説明の文が3つを順に選ぶように読める)。ステージを始めるときに決め、全部済んだあとも残す
     this.session = new AlignSession(this.names, stages[0].thresholdMm);
     this.#start();
   }
@@ -101,6 +101,6 @@ export class StageFlow {
 
   #start() {
     this.session.select(this.stage.base, this.stage.moving);
-    this.baseNames = this.session.baseScans.join('と');
+    this.baseNames = this.session.baseScans.join('・');
   }
 }

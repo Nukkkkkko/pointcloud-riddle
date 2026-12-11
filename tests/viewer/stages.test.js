@@ -180,11 +180,11 @@ test('ステージ1がつながったら、結果の文にステージ1の設定
   assert.match(flow.guide(), /次に選ぶ点.*GreenとBlue.*1\/3/);
 });
 
-test('ステージ2の説明の文の {base} は、組のスキャン名を「と」でつないだものになる。{moving} は動かすスキャン。ステージ3でも変わらない(FR12.1、FR14.1)', () => {
+test('ステージ2の説明の文の {base} は、組のスキャン名を「・」でつないだものになる(「と」だと3つを順に選ぶように読める)。{moving} は動かすスキャン。ステージ3でも変わらない(FR12.1、FR14.1)', () => {
   const flow = twoStageFlow();
   assert.equal(flow.hint(), '同じ印の中心を3組選んでください'); // ステージ1
   clearStage1(flow);
-  const hint = 'つなげたい印をGreenとBlueとRedの順に選んでください。';
+  const hint = 'つなげたい印をGreen・BlueとRedの順に選んでください。';
   assert.equal(flow.hint(), hint);
   pickStage2(flow);
   assert.equal(flow.hint(), hint); // ステージ3
