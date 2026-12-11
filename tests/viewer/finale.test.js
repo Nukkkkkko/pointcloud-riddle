@@ -6,9 +6,7 @@ import { webcrypto } from 'node:crypto';
 import { answerHash, judgeAnswer, normalizeAnswer } from '../../site/js/finale.js';
 
 // データ生成(Python)のテストと同じ例を読む。片方だけ直して食い違うのを防ぐ。
-const { cases } = JSON.parse(
-  readFileSync(new URL('../fixtures/answer_vectors.json', import.meta.url), 'utf-8'),
-);
+const { cases } = JSON.parse(readFileSync(new URL('../fixtures/answer_vectors.json', import.meta.url), 'utf-8'));
 const subtle = webcrypto.subtle;
 const hashOf = (text) => cases.find((c) => c.input === text).sha256;
 
