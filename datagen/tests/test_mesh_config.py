@@ -286,6 +286,7 @@ def test_markers_stages_and_viewer_values_are_parsed_with_defaults(tmp_path):
     [
         ("name", ""),
         ("shape", "hexagon"),  # 知らない形
+        ("shape", ["heart"]),  # 1つの形が文字列でない
         ("center", [1, 2]),
         ("center", [1, 2, "3"]),
         ("radius_m", 0),
@@ -346,6 +347,47 @@ def test_shape_other_than_the_circle_needs_a_positive_size_m(tmp_path, size, mes
         parse_config(
             with_item("marker", shape="heart", radius_m=None, **({} if size is None else {"size_m": size})), tmp_path
         )
+
+
+def test_a_table_gives_each_scan_its_shape_and_a_scan_outside_it_gets_that_of_the_first_in_visible_in(tmp_path):
+    # FR1.3: 表は、スキャン名ごとの形。表にないスキャン(写り方の確かめで、印を塗って数える)は、visible_in の最初のスキャンの形。
+    # 表を書く順、名前順を、visible_in の順と逆にしてある(「表の最初」や「名前順の最初」を既定の形にする取り違えを見分ける)。
+    shapes = {"Green": "heart", "Red": "spade"}
+    data = with_item("marker", shape=shapes, radius_m=None, size_m=0.2, visible_in=["Red", "Green"])
+    marker = parse_config(data, tmp_path).markers[0]
+    assert (marker.shape_in("Red"), marker.shape_in("Green")) == ("spade", "heart")
+    assert marker.shape == "spade"
+    data = with_item("marker", shape=shapes, radius_m=None, size_m=0.2, visible_in=["Red"])
+    assert parse_config(data, tmp_path).markers[0].shape_in("Blue") == "spade"
+    data = with_item("marker", shape=shapes, radius_m=None, size_m=0.2, visible_in=["Green"])
+    assert parse_config(data, tmp_path).markers[0].shape_in("Blue") == "heart"
+
+
+@pytest.mark.parametrize(
+    ("shape", "message"),
+    [
+        ({"Red": "spade", "Green": "hexagon"}, r"hexagon"),  # 知らない形
+        ({"Red": "spade", "Green": "heart", "Blue": "club"}, r"Blue"),  # 設定にないスキャン名
+        ({"Red": "spade"}, r"Green"),  # visible_in のスキャンの形がない
+        ({"Red": "spade", "Green": ["heart"]}, r"Green"),  # 形が文字列でない
+    ],
+)
+def test_invalid_shape_table_names_the_marker_and_the_field(tmp_path, shape, message):
+    # FR1.3: どの印のどの項目かを示して止まる。
+    with pytest.raises(ConfigError, match=rf"marker\[0\]\.shape.*{message}"):
+        parse_config(with_item("marker", shape=shape, radius_m=None, size_m=0.2), tmp_path)
+
+
+def test_a_shape_table_is_sized_by_radius_m_only_when_every_shape_is_the_circle(tmp_path):
+    # FR1.2、FR1.3: どの形も丸なら radius_m、1つでも丸以外があれば size_m で大きさを書く。
+    discs = with_item("marker", shape={"Red": "circle", "Green": "circle"})
+    assert parse_config(discs, tmp_path).markers[0].size_m == 0.08
+    with pytest.raises(ConfigError, match=r"marker\[0\]\.size_m.*必須"):
+        parse_config(with_item("marker", shape={"Red": "circle", "Green": "heart"}), tmp_path)
+    with pytest.raises(ConfigError, match=r"marker\[0\]\.radius_m.*必須"):
+        parse_config(with_item("marker", shape={"Red": "circle", "Green": "circle"}, radius_m=None), tmp_path)
+    mixed = with_item("marker", shape={"Red": "circle", "Green": "heart"}, radius_m=None, size_m=0.2)
+    assert parse_config(mixed, tmp_path).markers[0].size_m == 0.2
 
 
 def test_a_color_table_gives_each_scan_its_own_color(tmp_path):
