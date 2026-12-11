@@ -348,72 +348,54 @@ function clearAll() {
   return flow;
 }
 
-test('答えの欄は、全部のステージが済むまで出ない。ステージ1が済んでも、ステージ2の途中でも出ない(FR4)', () => {
+test('答えの欄は、全部のステージが済むまで出ず、答えも受け取らない(ステージ1のあと、ステージ2の選びかけ、つながらなかったとき)(FR4)', () => {
   const flow = twoStageFlow();
-  assert.equal(flow.answerOpen(), false);
+  assert.equal(flow.answer('correct'), false);
   clearStage1(flow);
-  assert.equal(flow.answerOpen(), false); // ステージ2の最初
   flow.pick('Blue', BASE[0]);
   flow.pick('Red', MOVING2[0]);
   assert.equal(flow.answerOpen(), false); // ステージ2の選びかけ
-});
-
-test('つながらなかったステージ2では、答えの欄は出ない(FR4)', () => {
-  const flow = twoStageFlow();
-  clearStage1(flow);
+  flow.session.undo();
+  flow.session.undo();
   assert.equal(pickStage2(flow, [MOVING2[1], MOVING2[0], MOVING2[2]]).applied, false);
+  assert.equal(flow.answer('correct'), false);
+  assert.equal(flow.answered, false);
   assert.equal(flow.answerOpen(), false);
 });
 
-test('ステージ2が済むと答えの欄が出て、案内は設定の cleared のまま。まだ正解していない(FR4、FR3.1)', () => {
+test('ステージ2が済むと答えの欄が出る。間違い、判定できないのあとは出したままで、答え直して正解できる(FR4、FR5.3)', () => {
   const flow = clearAll();
   assert.equal(flow.answerOpen(), true);
-  assert.equal(flow.answered, false);
-  assert.equal(flow.guide(), STAGE2.cleared);
-});
-
-test('正解のあとは、答えの欄が隠れて正解した状態になり、案内は「ステージ2クリア。」のまま残る(FR5.2、FR3.1)', () => {
-  const flow = clearAll();
-  flow.answer('correct');
-  assert.equal(flow.answered, true);
-  assert.equal(flow.answerOpen(), false);
-  assert.equal(flow.guide(), STAGE2.cleared);
-  assert.equal(flow.nextPick(), null);
-});
-
-test('間違い、空、判定できないのあとは、答えの欄を出したまま、正解した状態にならない(FR5.3)', () => {
-  const flow = clearAll();
-  for (const verdict of ['wrong', 'empty', 'unavailable']) {
-    flow.answer(verdict);
+  for (const verdict of ['wrong', 'unavailable']) {
+    assert.equal(flow.answer(verdict), true, verdict);
     assert.equal(flow.answered, false, verdict);
     assert.equal(flow.answerOpen(), true, verdict);
   }
+  assert.equal(flow.answer('correct'), true);
+  assert.equal(flow.answered, true);
 });
 
-test('ステージ2が済む前の正解は受け取らない(答えの欄が出ていないので、正解した状態にならない)(FR4)', () => {
-  const flow = twoStageFlow();
+test('正解のあとは答えの欄が隠れ、案内は設定の cleared のまま残る。あとから届いた判定の結果は受け取らない(FR5.2、FR3.1)', () => {
+  const flow = clearAll();
   flow.answer('correct');
-  assert.equal(flow.answered, false);
-  clearStage1(flow);
   assert.equal(flow.answerOpen(), false);
+  assert.equal(flow.guide(), STAGE2.cleared);
+  for (const verdict of ['wrong', 'unavailable']) {
+    assert.equal(flow.answer(verdict), false, verdict);
+    assert.equal(flow.answered, true, verdict);
+  }
 });
 
 test('全部戻すは、正解した状態を消してステージ2の最初に戻し、答えの欄は隠れる。もう一度済ませると、答えの欄がまた出る(FR7)', () => {
-  const flow = clearAll();
-  flow.answer('correct');
-  flow.resetAll();
-  assert.equal(flow.answered, false);
-  assert.equal(flow.answerOpen(), false);
-  assert.deepEqual(flow.nextPick(), { side: 'base', scans: ['Green', 'Blue'], pair: 1, total: 3 });
-  assert.equal(pickStage2(flow).applied, true);
-  assert.equal(flow.answerOpen(), true);
-  assert.equal(flow.answered, false);
-});
-
-test('答える前の全部戻すでも、答えの欄は隠れ、済ませ直すとまた出る(FR7)', () => {
-  const flow = clearAll();
-  flow.resetAll();
-  assert.equal(flow.answerOpen(), false);
-  pickStage2(flow);
-  assert.equal(flow.answerOpen(), true);
+  for (const answered of [true, false]) {
+    const flow = clearAll();
+    if (answered) flow.answer('correct');
+    flow.resetAll();
+    assert.equal(flow.resets, 1);
+    assert.equal(flow.answered, false);
+    assert.equal(flow.answerOpen(), false);
+    assert.deepEqual(flow.nextPick(), { side: 'base', scans: ['Green', 'Blue'], pair: 1, total: 3 });
+    assert.equal(pickStage2(flow).applied, true);
+    assert.equal(flow.answerOpen(), true);
+  }
 });

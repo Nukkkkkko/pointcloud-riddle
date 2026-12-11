@@ -26,6 +26,7 @@ export class StageFlow {
     this.index = 0; // いま遊んでいるステージ。stages.length なら、全部済んだあと(ステージ3)
     this.baseNames = ''; // 基準の側のスキャン名(組なら「・」でつなぐ)。ステージを始めるときに決め、全部済んだあとも残す
     this.answered = false; // 最後の答えが正解だったか。全部戻すで消える
+    this.resets = 0; // 全部戻すを押した数
     this.session = new AlignSession(this.names, stages[0].thresholdMm);
     this.#start();
   }
@@ -91,9 +92,12 @@ export class StageFlow {
     return this.#finished() && !this.answered;
   }
 
-  // 答えの判定の結果(finale.js の judgeAnswer)を受け取る。欄が出ているときの 'correct' だけが、正解した状態にする。
+  // 答えの判定の結果(finale.js の judgeAnswer)を受け取る。欄が出ていなければ受け取らず false を返す。
+  // 受け取ったときは true を返し、'correct' なら正解した状態にする。
   answer(verdict) {
-    if (this.answerOpen() && verdict === 'correct') this.answered = true;
+    if (!this.answerOpen()) return false;
+    this.answered = verdict === 'correct';
+    return true;
   }
 
   // 全部戻すで戻すものがあるか。いまのステージで、点を選びかけているか、つないだ分がある(ステージごとに1つつなぐので、前のステージの分は index 個)。
@@ -104,6 +108,7 @@ export class StageFlow {
   // いまのステージの最初に戻る(それまでのステージでつないだ分は残す)。全部済んだあとは、最後のステージの最初に戻る。
   resetAll() {
     this.answered = false;
+    this.resets++; // 判定を待つ間に全部戻したかを、呼ぶ側が見分けるための数
     this.index = this.#current();
     this.session.resetAll(this.index);
     this.#start();

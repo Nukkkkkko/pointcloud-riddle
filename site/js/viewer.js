@@ -68,6 +68,13 @@ function makeLayer(position, rgb, intensity, pointSize, scale) {
   return { points: makePoints(position, new Uint8Array(rgb), pointSize * scale), rgb, intensity, scale };
 }
 
+// 点群(loader の scans、finale.scans の1つ)の層。反射強度の表示では、スキャンの点と同じ色の付け方にする。
+function pointLayer({ count, positions, colors, intensity }, pointSize) {
+  const shades = new Uint8Array(count * 3);
+  intensity.forEach((v, i) => shades.set(intensityColor(v), i * 3));
+  return makeLayer(positions, colors, shades, pointSize, 1);
+}
+
 export class PointViewer {
   constructor(container) {
     this.container = container;
@@ -112,9 +119,7 @@ export class PointViewer {
   setScans(scans, centerPointScale, pick) {
     this.pick = pick;
     for (const scan of scans) {
-      const intensity = new Uint8Array(scan.count * 3);
-      scan.intensity.forEach((v, i) => intensity.set(intensityColor(v), i * 3));
-      const main = makeLayer(scan.positions, scan.colors, intensity, this.pointSize, 1);
+      const main = pointLayer(scan, this.pointSize);
       // 中心の点は、スキャンと同じグループに入れる(つないだときに一緒に動く)。色は表示の切り替えに従う(RGBでは印の色)。
       // 反射強度でだけ見える印の中心の点は、RGBの表示では描かない(ほかの点と同じで、場所が分からないように)。
       const centerLayer = (list) =>
@@ -150,9 +155,7 @@ export class PointViewer {
   setFinale(finaleScans) {
     for (const scan of finaleScans) {
       const entry = this.#entry(scan.name);
-      const intensity = new Uint8Array(scan.count * 3);
-      scan.intensity.forEach((v, i) => intensity.set(intensityColor(v), i * 3));
-      const layer = makeLayer(scan.positions, scan.colors, intensity, this.pointSize, 1);
+      const layer = pointLayer(scan, this.pointSize);
       layer.points.visible = false;
       entry.group.add(layer.points);
       entry.layers.push(layer);
