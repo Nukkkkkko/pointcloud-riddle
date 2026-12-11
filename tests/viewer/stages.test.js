@@ -262,6 +262,7 @@ test('ステージ3の全部戻すは、Redだけを元の位置に戻して、�
   assert.equal(flow.session.connections.length, 1);
   assert.equal(flow.session.thresholdMm, STAGE2.thresholdMm); // ステージ2の境の値のまま
   assert.deepEqual(flow.nextPick(), { side: 'base', scans: ['Green', 'Blue'], pair: 1, total: 3 });
+  assert.equal(flow.hint(), 'つなげたい印をGreen・BlueとRedの順に選んでください。');
   assert.equal(pickStage2(flow).applied, true); // もう一度つなげる
 });
 
