@@ -1,5 +1,6 @@
 // 画面の組み立て。読み込み、パネルの操作、ビューアと StageFlow(段の流れ)の結びつけ。
 
+import { judgeAnswer } from './finale.js';
 import { displayTransform, placeScans, placementOf, scanBounds } from './layout.js';
 import { LoadError, loadScans } from './loader.js';
 import { StageFlow, statusText } from './stages.js';
@@ -62,7 +63,7 @@ function main() {
     .catch(showLoadError);
 }
 
-function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick }) {
+function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick, finale }) {
   const flow = new StageFlow(
     scans.map((s) => s.name),
     stages,
@@ -72,6 +73,9 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick }
   const placements = placeScans(new Map(scans.map((s) => [s.name, scanBounds(s.positions)])), flow.stage, scanGapM);
   viewer.setScans(scans, centerPointScale, pick);
   viewer.setGrid(grid);
+  viewer.setFinale(finale.scans);
+  $('answer-label').textContent = finale.texts.label;
+  $('answer-button').textContent = finale.texts.button;
 
   // 表示の欄の行は全部のスキャン分を作り、いま表示してよいものだけを見せる(FR6)。
   const scanRows = new Map();
@@ -112,6 +116,11 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick }
     $('color-mode').hidden = !flow.intensitySwitch();
     $('next-pick').textContent = flow.guide();
     renderSummary();
+    // 全部のステージが済んだら、説明と「1つ取り消す」を隠し、答えの欄を出す(正解のあとは欄も隠す)。
+    const done = flow.nextPick() === null;
+    $('stage-hint').hidden = $('undo-button').hidden = done;
+    $('answer-form').hidden = !flow.answerOpen();
+    viewer.showFinale(flow.answered);
     $('undo-button').disabled = session.picks.length === 0;
     $('reset-all-button').disabled = !flow.canReset();
     viewer.setPickMarkers(
@@ -137,9 +146,33 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick }
   $('reset-all-button').addEventListener('click', () => {
     flow.resetAll();
     for (const { checkbox } of scanRows.values()) checkbox.checked = true; // 表示のチェックは入れ直す(Aが現れたときも表示で出す)
+    $('answer-input').value = '';
     setMessage(flow.index > 0 ? `ステージ${flow.index + 1}の最初に戻しました。` : 'すべて元の位置に戻しました。');
     refresh();
   });
+  // 答えを判定する。空なら何もしない。判定中に全部戻すが押されたら、結果は捨てる。
+  async function submitAnswer() {
+    let verdict;
+    try {
+      verdict = await judgeAnswer($('answer-input').value, finale.hashes, globalThis.crypto?.subtle);
+    } catch {
+      verdict = 'unavailable'; // digest が例外を投げても、黙らずに判定できない文を出す
+    }
+    if (verdict === 'empty' || !flow.answerOpen()) return;
+    flow.answer(verdict);
+    setMessage(finale.texts[verdict], { correct: 'ok', wrong: 'error', unavailable: 'warn' }[verdict]);
+    refresh();
+  }
+  $('answer-button').addEventListener('click', submitAnswer);
+  // 日本語入力の変換を確定する Enter では判定しない。Safari は確定の Enter で isComposing が false になることがあるので、
+  // compositionstart〜compositionend の間かも見て、フラグは次のタスクで下ろす(compositionend の直後の keydown も変換中として扱う)。
+  let composing = false;
+  $('answer-input').addEventListener('compositionstart', () => (composing = true));
+  $('answer-input').addEventListener('compositionend', () => setTimeout(() => (composing = false)));
+  $('answer-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing && !composing) submitAnswer();
+  });
+
   $('intensity-switch').addEventListener('change', (e) => {
     const intensity = e.target.checked;
     viewer.setColorMode(intensity ? 'intensity' : 'rgb');
