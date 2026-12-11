@@ -775,13 +775,7 @@ def test_finale_is_optional_and_its_items_are_parsed(tmp_path):
     finale = parse_config(with_finale(tmp_path), tmp_path).finale
     assert finale.answers == ("トナカイ", "となかい", "reindeer")
     assert finale.texture_path == tmp_path / "colormap.png"
-    assert finale.texts == {
-        "label": "答え",
-        "button": "答える",
-        "correct": "正解です。",
-        "wrong": "ちがうようです。",
-        "unavailable": "このページでは答えを判定できません(https で開いてください)。",
-    }
+    assert finale.texts == {k: FINALE[k] for k in ("label", "button", "correct", "wrong", "unavailable")}
 
 
 def test_a_single_answer_is_accepted(tmp_path):
@@ -795,33 +789,30 @@ def test_a_single_answer_is_accepted(tmp_path):
         [],  # 空の一覧
         "トナカイ",  # 一覧でない
         ["トナカイ", 3],  # 文字列でない要素
-        ["トナカイ", ""],  # 空の表記
-        ["トナカイ", " \t\r\n "],  # 正規化すると空
-        ["トナカイ", "　"],  # 全角の空白だけ(NFKC で半角の空白になり、除かれて空)
-        ["reindeer", " ＲｅｉｎＤｅｅｒ "],  # 正規化すると同じ表記(全角、大文字、前後の空白の違いだけ)
-        ["トナカイ", "ﾄﾅｶｲ"],  # 正規化すると同じ表記(半角カタカナ)
+        ["トナカイ", chr(0x3000)],  # 正規化すると空(全角の空白は NFKC で半角の空白になり、除かれる)
+        ["トナカイ", "ﾄﾅｶｲ"],  # 正規化すると同じ表記
     ],
 )
 def test_invalid_answers_name_the_field(tmp_path, answers):
     # FR2.3: 一覧が空、文字列でない、正規化すると空、正規化すると重なる、のどれかで、項目名を含む ConfigError になる。
+    # 正規化そのものの細かな例は test_finale.py(共通の例)で確かめる。
     with pytest.raises(ConfigError, match=r"finale\.answers"):
         parse_config(with_finale(tmp_path, answers=answers), tmp_path)
 
 
-def test_answers_that_differ_only_by_kana_are_not_duplicates(tmp_path):
-    # FR2.1: ひらがなとカタカナは別の表記(重なりにならない)。
-    assert len(parse_config(with_finale(tmp_path, answers=["トナカイ", "となかい"]), tmp_path).finale.answers) == 2
+def test_duplicate_answer_names_both_positions(tmp_path):
+    with pytest.raises(ConfigError, match=r"answers\[1\].*answers\[0\]"):
+        parse_config(with_finale(tmp_path, answers=["トナカイ", "ﾄﾅｶｲ"]), tmp_path)
 
 
-@pytest.mark.parametrize("field", ["label", "button", "correct", "wrong", "unavailable"])
 @pytest.mark.parametrize("value", ["", "  ", 3])
-def test_finale_text_that_is_empty_or_not_a_string_is_rejected(tmp_path, field, value):
-    # FR3、FR3.2: 画面の文が空(空白だけも含む)や文字列でないとエラー。
-    with pytest.raises(ConfigError, match=rf"finale\.{field}"):
-        parse_config(with_finale(tmp_path, **{field: value}), tmp_path)
+def test_finale_text_that_is_empty_or_not_a_string_is_rejected(tmp_path, value):
+    # FR3、FR3.2: 画面の文が空(空白だけも含む)や文字列でないとエラー。5つの文は同じループで確かめるので、1つで代表する。
+    with pytest.raises(ConfigError, match=r"finale\.label"):
+        parse_config(with_finale(tmp_path, label=value), tmp_path)
 
 
-@pytest.mark.parametrize("field", ["answers", "texture", "label", "button", "correct", "wrong", "unavailable"])
+@pytest.mark.parametrize("field", ["answers", "texture", "label"])
 def test_missing_finale_item_is_rejected_with_its_name(tmp_path, field):
     with pytest.raises(ConfigError, match=rf"finale\.{field}.*必須"):
         parse_config(with_finale(tmp_path, **{field: None}), tmp_path)

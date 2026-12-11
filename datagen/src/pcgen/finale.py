@@ -14,7 +14,7 @@ STRIPPED = " \t\r\n"
 
 
 def normalize_answer(text: str) -> str:
-    """NFKC にそろえ、半角の空白・タブ・CR・LF だけを前後から除き、英字を小文字にする。"""
+    """NFKC にそろえ、半角の空白・タブ・CR・LF だけを前後から除き、小文字にする(Unicode の小文字。JS の toLowerCase と同じ)。"""
     return unicodedata.normalize("NFKC", text).strip(STRIPPED).lower()
 
 

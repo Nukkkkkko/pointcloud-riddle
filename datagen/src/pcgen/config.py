@@ -371,19 +371,14 @@ def _parse_finale(table: dict, base_dir: Path) -> FinaleSpec:
                 f"{where}.answers[{i}]: answers[{seen[normalized]}] と、正規化すると同じ表記です(値: {answer!r})"
             )
         seen[normalized] = i
-    texture = _required(table, "texture", where)
-    if not isinstance(texture, str) or not texture:
-        raise ConfigError(f"{where}.texture: ファイルのパス(文字列)が必要です(値: {texture!r})")
-    texture_path = base_dir / texture
+    for key in ("texture", *FINALE_TEXTS):
+        value = _required(table, key, where)
+        if not isinstance(value, str) or not value.strip():
+            raise ConfigError(f"{where}.{key}: 空でない文字列である必要があります(値: {value!r})")
+    texture_path = base_dir / table["texture"]
     if not texture_path.is_file():
         raise ConfigError(f"{where}.texture: ファイルが見つかりません({texture_path})")
-    texts = {}
-    for key in FINALE_TEXTS:
-        text = _required(table, key, where)
-        if not isinstance(text, str) or not text.strip():
-            raise ConfigError(f"{where}.{key}: 空でない文字列である必要があります(値: {text!r})")
-        texts[key] = text
-    return FinaleSpec(answers=tuple(answers), texture_path=texture_path, texts=texts)
+    return FinaleSpec(answers=tuple(answers), texture_path=texture_path, texts={k: table[k] for k in FINALE_TEXTS})
 
 
 def _parse_stage(index: int, table: dict, known: set[str]) -> StageSpec:
