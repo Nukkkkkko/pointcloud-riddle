@@ -37,34 +37,12 @@ export class AlignSession {
     return this.connections.some((c) => c.base === name || c.moving === name);
   }
 
-  // 後からつないだ側(動かしたスキャン)のつなぎ情報。なければ null。
-  getConnection(name) {
-    return this.connections.find((c) => c.moving === name) ?? null;
-  }
-
-  selectBase(name) {
-    if (name !== null) {
-      this.#assertKnown(name);
-      if (name === this.moving) return reject('基準と動かすスキャンは別のスキャンにしてください。');
-    }
-    this.base = name;
-    this.picks = [];
-    return { ok: true };
-  }
-
-  selectMoving(name) {
-    if (name !== null) {
-      this.#assertKnown(name);
-      if (this.isConnected(name)) {
-        return reject(
-          `スキャン ${name} はすでにつないであるので、動かすスキャンには選べません。元に戻して別の順番でつないでください。`,
-        );
-      }
-      if (name === this.base) return reject('基準と動かすスキャンは別のスキャンにしてください。');
-    }
-    this.moving = name;
-    this.picks = [];
-    return { ok: true };
+  // 基準と動かすスキャンを決める。2つが別の名前であることは、呼ぶ側(段の設定)が保つ。
+  select(base, moving) {
+    this.#assertKnown(base);
+    this.#assertKnown(moving);
+    this.base = base;
+    this.moving = moving;
   }
 
   // いま選ぶ点の案内。基準と動かすスキャンが決まっていないときは null。
@@ -79,13 +57,8 @@ export class AlignSession {
     };
   }
 
+  // scan は expectedPick().scan を渡す(呼ぶ側の StageFlow と画面が保つ)。
   pickPoint(scan, point) {
-    const expected = this.expectedPick();
-    if (!expected) return reject('先に基準のスキャンと動かすスキャンを選んでください。');
-    if (scan !== expected.scan) {
-      const side = expected.side === 'base' ? '基準' : '動かす';
-      return reject(`いま選ぶのは${side}スキャン ${expected.scan} の点です。`);
-    }
     const sameScan = this.picks.filter((p) => p.scan === scan).map((p) => p.point);
     if (sameScan.some((p) => distance(p, point) < MIN_POINT_SEPARATION_M)) {
       return reject('同じスキャンで、すでに選んだ点とほぼ同じ場所です(1 cm以内)。別の場所を選んでください。');

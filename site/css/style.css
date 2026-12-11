@@ -15,6 +15,11 @@
   box-sizing: border-box;
 }
 
+/* display を決めた規則(.scan-list li の flex など)があっても、hidden の要素は隠す */
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   margin: 0;
@@ -143,11 +148,6 @@ h2 {
   flex: 1;
 }
 
-.scan-list .scan-state {
-  color: var(--muted);
-  font-size: 12px;
-}
-
 .row {
   display: flex;
   flex-wrap: wrap;
@@ -190,7 +190,6 @@ input[type='radio'] {
   vertical-align: middle;
 }
 
-select,
 button {
   min-height: 40px; /* 指で押せる大きさ */
   padding: 6px 12px;
@@ -205,19 +204,12 @@ button:hover:not(:disabled) {
   border-color: var(--accent);
 }
 
-button:disabled,
-select:disabled {
+button:disabled {
   opacity: 0.45;
 }
 
 .next-pick {
   margin: 8px 0;
-  font-weight: 600;
-}
-
-.result {
-  margin: 6px 0;
-  color: var(--ok);
   font-weight: 600;
 }
 

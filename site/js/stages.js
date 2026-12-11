@@ -6,9 +6,16 @@ import { AlignSession } from './session.js';
 const CLEARED_TEXT = '段1クリア。続きの段は、まだありません。';
 
 // 判定の結果(applied か rejected)の文言。
-export function resultMessage({ applied, errorMm }) {
+function resultMessage({ applied, errorMm }) {
   const mm = errorMm.toFixed(1);
   return applied ? `つながりました(ずれ ${mm} mm)。` : `つながりませんでした(ずれ ${mm} mm)。点を選び直してください。`;
+}
+
+// 状態の行(FR6.1)。scans のうち visibleNames の分だけを数える。
+export function statusText(scans, visibleNames) {
+  const shown = scans.filter((s) => visibleNames.includes(s.name));
+  const points = shown.reduce((sum, s) => sum + s.count, 0);
+  return `${shown.length} つのスキャン、合計 ${points.toLocaleString('ja-JP')} 点`;
 }
 
 export class StageFlow {
@@ -58,7 +65,6 @@ export class StageFlow {
   }
 
   #start() {
-    this.session.selectBase(this.stage.base);
-    this.session.selectMoving(this.stage.moving);
+    this.session.select(this.stage.base, this.stage.moving);
   }
 }
