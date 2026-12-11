@@ -7,7 +7,9 @@ import pytest
 
 from pcgen.finale import answer_hash, normalize_answer
 
-VECTORS = json.loads((Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "answer_vectors.json").read_text("utf-8"))["cases"]
+VECTORS = json.loads(
+    (Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "answer_vectors.json").read_text("utf-8")
+)["cases"]
 
 
 @pytest.mark.parametrize("case", VECTORS, ids=[c["name"] for c in VECTORS])
