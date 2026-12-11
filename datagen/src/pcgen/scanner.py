@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import open3d as o3d
@@ -133,6 +133,18 @@ def _texture_colors(target: Target, primitive_ids: np.ndarray, barycentric: np.n
     u, v = barycentric[:, 0:1], barycentric[:, 1:2]
     uv = (1.0 - u - v) * triangle_uvs[:, 0] + u * triangle_uvs[:, 1] + v * triangle_uvs[:, 2]
     return texture_colors(target.texture, uv)
+
+
+def model_colored(result: ScanResult, scene: o3d.t.geometry.RaycastingScene, target: Target) -> ScanResult:
+    """点の色を、モデルの元の色(ノイズなしの共通座標に最も近い面のテクスチャの色)にした ScanResult を返す。
+
+    座標と反射強度はそのまま。target にはテクスチャが要る。点が0でもよい。
+    """
+    colors = np.empty((0, 3), dtype=np.uint8)
+    if len(result.points):
+        hit = scene.compute_closest_points(o3d.core.Tensor(result.exact_world.astype(np.float32)))
+        colors = _texture_colors(target, hit["primitive_ids"].numpy(), hit["primitive_uvs"].numpy())
+    return replace(result, colors=colors)
 
 
 def _intensity(cos_incidence: np.ndarray, distance: np.ndarray) -> np.ndarray:

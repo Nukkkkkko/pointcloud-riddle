@@ -261,9 +261,9 @@ def red_front_blue_sides() -> Target:
 def test_model_colored_gives_each_point_the_texture_color_of_its_face_not_the_base_color():
     # FR1.1: ベース色で塗ったスキャンの点が、当たった面のテクスチャの色になる(ノイズがあっても。ノイズなしの座標で面を引く)。
     target = red_front_blue_sides()
-    based = run_scan(target, pose((2.0, 0.5, 2.0)), noise=0.002, base_color=(10, 20, 30))
+    based = run_scan(target, pose((2.0, 0.5, 1.7)), noise=0.002, base_color=(10, 20, 30))  # 角(45°)を外して見る
     painted = model_colored(based, build_scene(target), target)
-    on_front = based.exact_world[:, 2] > 0.49
+    on_front = based.exact_world[:, 2] > 0.5 - 1e-4  # +z の面(z = 0.5)。写るもう1つの面は +x の面
     assert on_front.any() and (~on_front).any()  # 2つの面が写っている
     assert np.all(painted.colors[on_front] == RED) and np.all(painted.colors[~on_front] == BLUE)
     assert painted.colors.dtype == np.uint8
@@ -273,7 +273,7 @@ def test_model_colored_gives_each_point_the_texture_color_of_its_face_not_the_ba
 def test_model_colored_keeps_coordinates_and_intensity_of_the_scan():
     # FR1.2: 色のほかは、スキャンの値のまま。
     target = red_front_blue_sides()
-    based = run_scan(target, pose((2.0, 0.5, 2.0)), noise=0.002, base_color=(10, 20, 30))
+    based = run_scan(target, pose((2.0, 0.5, 1.7)), noise=0.002, base_color=(10, 20, 30))
     painted = model_colored(based, build_scene(target), target)
     for field in ("points", "intensity", "exact_world", "normals_world", "object_ids"):
         assert np.array_equal(getattr(painted, field), getattr(based, field)), field
