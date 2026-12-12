@@ -101,6 +101,8 @@ export class PointViewer {
     this.controls.dampingFactor = 0.12;
     this.controls.zoomToCursor = true; // ホイールの寄りは、回転の中心ではなく、マウスの位置に向かう(近づけなくなるのを防ぐ)
     this.controls.addEventListener('change', () => this.requestRender());
+    this.controls.addEventListener('start', () => (this.orbit = null)); // 自分で動かしたら、1周の動きを止める
+    this.orbit = null; // orbitFinale の動き。{ center, offset, start, duration }
     this.raycaster = new THREE.Raycaster();
 
     this.#watchTaps();
@@ -165,6 +167,7 @@ export class PointViewer {
   }
 
   showFinale(visible) {
+    if (!visible) this.orbit = null; // 全部戻したら、1周の動きも止める
     for (const { finale } of this.entries.values()) if (finale) finale.visible = visible;
     this.requestRender();
   }
@@ -309,6 +312,7 @@ export class PointViewer {
 
   // 名前のスキャン(いまの置き場所のもの)が画面に収まる位置へ、視点を戻す。
   focus(names) {
+    this.orbit = null; // 「見る」で視点を動かしたら、1周の動きを止める
     this.scene.updateMatrixWorld(true);
     const sphere = new THREE.Sphere();
     const box = new THREE.Box3();
@@ -351,7 +355,34 @@ export class PointViewer {
     this.requestRender();
   }
 
+  // 表示している、答えのあとに出す点(finale)の中心のまわりを、いまの高さと距離のまま、視点が1周する(durationMs ミリ秒)。
+  orbitFinale(durationMs) {
+    this.scene.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    for (const { group, finale } of this.entries.values()) if (finale && group.visible) box.expandByObject(finale);
+    if (box.isEmpty()) return;
+    const center = box.getCenter(new THREE.Vector3());
+    this.orbit = {
+      center,
+      offset: this.camera.position.clone().sub(center),
+      start: performance.now(),
+      duration: durationMs,
+    };
+    this.controls.target.copy(center);
+  }
+
+  #stepOrbit() {
+    const { center, offset, start, duration } = this.orbit;
+    const t = Math.min((performance.now() - start) / duration, 1);
+    const eased = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2; // ゆっくり始まり、ゆっくり止まる
+    const angle = eased * Math.PI * 2;
+    this.camera.position.copy(center).add(offset.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), angle));
+    if (t === 1) this.orbit = null;
+    this.requestRender();
+  }
+
   #frame() {
+    if (this.orbit) this.#stepOrbit();
     this.controls.update();
     if (!this.needsRender) return;
     this.needsRender = false;
