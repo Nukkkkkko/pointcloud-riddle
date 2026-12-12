@@ -11,6 +11,10 @@
 <!-- example: 2026-05-29T10:14:32Z — skipped the optional caching layer the stage prose suggested; the dataset is small enough that it adds risk -->
 - 2026-12-12T01:36:36Z — Chromium に要るライブラリ(libnss3 など)と日本語のフォントを、システムに入れずに datagen/out/browser-libs/ に展開して使った; 依頼者が外から見ていて sudo を走らせられないため。依頼者が「sudo なしで Claude が用意する」を選んだ。
 
+- 2026-12-12T01:51:52Z — 依頼者の確かめを受けて、答えの欄をパネルの外に出し(PC は画面の下の真ん中、狭い画面は上)、正解の文を画面に大きく出す形に直した; 要件の FR4(位置合わせの欄の中に出す)からの変更。依頼者の希望(ラス問なので演出を派手に)。コミットの前にスクショで見せる。
+
+- 2026-12-12T02:11:48Z — 依頼者の希望で、正解の文を「正解！」にし、約2秒で消えてクリアのカード(「解説を見る」「閉じる」)に替わる形にした。閉じると隅に「クリア」のボタンが残り、押すとカードが開く。正解のときに視点がトナカイのまわりを1周する(7秒、ドラッグで止まる)。解説の URL は仮(https://qiita.com/)。ポストのボタンは、まず解説を優先するとして入れていない。
+
 ## Tradeoffs
 <!-- example: 2026-05-29T10:14:32Z — picked TDD over BDD this run; the team is unit-first and the domain is well-understood -->
 - 2026-12-12T01:36:36Z — コード生成のレビューの R-01(Minor)は、この段階では直さず、残っていることとして承認の場に出す; [finale] を必須にすると、それを書いていないテストの設定を広く直すことになる。既定の設定では起きない。

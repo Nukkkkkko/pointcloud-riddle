@@ -526,3 +526,251 @@
 **Context**: construction > build-and-test > memory.md
 
 ---
+
+## Decision Recorded
+**Timestamp**: 2026-12-12T01:40:00Z
+**Event**: DECISION_RECORDED
+**Stage**: build-and-test
+**Decision**: 日本語入力の確かめ(AC7)と、トナカイの見え方の確かめを、どう進めますか?
+**Options**: PC に戻ってから確かめる,あとで確かめる(承認に進む),見え方を直してほしい
+**Question Id**: 480571f6
+**Question Type**: stage-question
+**Question Chat**: 1d74bd10-8834-4fde-9774-2354f81b80a8
+**Question Shows**: sha256:0eb807d3f60442aa421de0d4c1a065b76538cec148f11a9a182046c5f45884b3
+
+---
+
+## Human Turn
+**Timestamp**: 2026-12-12T01:40:40Z
+**Event**: HUMAN_TURN
+**Session**: 1d74bd10-8834-4fde-9774-2354f81b80a8
+**Origin**: person
+**Source**: picker
+**Picked**: ["PC に戻ってから確かめる"]
+**Message Id**: d9eea41f
+**Open Questions**: 7862ebf6, 480571f6
+
+---
+
+## Question Replied
+**Timestamp**: 2026-12-12T01:40:41Z
+**Event**: QUESTION_REPLIED
+**Session**: 1d74bd10-8834-4fde-9774-2354f81b80a8
+**Question**: 日本語入力の確かめ(AC7)と、トナカイの見え方の確かめを、どう進めますか?AC7 は、PC の Chrome で「となかい」と打ち、変換を確定する Enter では判定されないことを見るもので、外からはできません。
+**Reply**: PC に戻ってから確かめる
+**Options**: ["PC に戻ってから確かめる","あとで確かめる(承認に進む)","見え方を直してほしい"]
+
+---
+
+## Question Answered
+**Timestamp**: 2026-12-12T01:40:43Z
+**Event**: QUESTION_ANSWERED
+**Stage**: build-and-test
+**Details**: PC に戻ってから確かめる
+**Person Reply**: PC に戻ってから確かめる
+**Message Id**: d9eea41f
+
+---
+
+## Session End
+**Timestamp**: 2026-12-12T01:40:49Z
+**Event**: SESSION_ENDED
+**Reason**: prompt_input_exit
+**Session**: 1d74bd10-8834-4fde-9774-2354f81b80a8
+
+---
+
+## Session Resume
+**Timestamp**: 2026-12-12T01:40:50Z
+**Event**: SESSION_RESUMED
+**Source**: resume
+**Session**: 1d74bd10-8834-4fde-9774-2354f81b80a8
+
+---
+
+## Subagent Completed
+**Timestamp**: 2026-12-12T01:40:50Z
+**Event**: SUBAGENT_COMPLETED
+**Agent Type**: unknown
+**Agent ID**: a474418c8541d2c75
+**Message**: 手順1と2をやっておいて
+
+---
+
+## Session End
+**Timestamp**: 2026-12-12T01:40:53Z
+**Event**: SESSION_ENDED
+**Reason**: prompt_input_exit
+**Session**: 1d74bd10-8834-4fde-9774-2354f81b80a8
+
+---
+
+## Session Resume
+**Timestamp**: 2026-12-12T01:44:46Z
+**Event**: SESSION_RESUMED
+**Source**: resume
+**Session**: 1d74bd10-8834-4fde-9774-2354f81b80a8
+
+---
+
+## Session End
+**Timestamp**: 2026-12-12T01:45:58Z
+**Event**: SESSION_ENDED
+**Reason**: other
+**Session**: 1d74bd10-8834-4fde-9774-2354f81b80a8
+
+---
+
+## Human Turn
+**Timestamp**: 2026-12-12T01:48:55Z
+**Event**: HUMAN_TURN
+**Session**: 1d74bd10-8834-4fde-9774-2354f81b80a8
+**Origin**: person
+**Source**: typed
+**Message Id**: 72e201ed
+**Open Questions**: 7862ebf6, 480571f6
+
+---
+
+## Subagent Completed
+**Timestamp**: 2026-12-12T01:54:53Z
+**Event**: SUBAGENT_COMPLETED
+**Agent Type**: unknown
+**Agent ID**: a3495b12b07c0324f
+**Message**: ステージ4の答えの欄を、パネルとは別の目立つ位置に移し、「正解です。」を大きく出す形に直しました。スクショを送ってあり、まだコミットしていません。次は、見た目を直したいところを教えてください。
+
+---
+
+## Human Turn
+**Timestamp**: 2026-12-12T02:04:25Z
+**Event**: HUMAN_TURN
+**Session**: 1d74bd10-8834-4fde-9774-2354f81b80a8
+**Origin**: person
+**Source**: typed
+**Message Id**: 499fb2c0
+**Open Questions**: 7862ebf6, 480571f6
+
+---
+
+## Human Turn
+**Timestamp**: 2026-12-12T02:08:29Z
+**Event**: HUMAN_TURN
+**Session**: 1d74bd10-8834-4fde-9774-2354f81b80a8
+**Origin**: person
+**Source**: typed
+**Message Id**: b165a22a
+**Open Questions**: 7862ebf6, 480571f6
+
+---
+
+## Session Compacted
+**Timestamp**: 2026-12-12T02:10:22Z
+**Event**: SESSION_COMPACTED
+**Current Stage**: build-and-test
+**State Validity**: valid
+
+---
+
+## Subagent Completed
+**Timestamp**: 2026-12-12T02:11:16Z
+**Event**: SUBAGENT_COMPLETED
+**Agent Type**: unknown
+**Agent ID**: add8dc01972c117d5
+**Message**: <summary>\n1. Primary Request and Intent:\n   - The session started with: fetch the remote state and check how far the work had got. Then "はい、進めてください" (switch to iteration 5 and resume), then "続けて" (res
+
+---
+
+## Subagent Completed
+**Timestamp**: 2026-12-12T02:14:57Z
+**Event**: SUBAGENT_COMPLETED
+**Agent Type**: unknown
+**Agent ID**: a70192f232ab4342b
+**Message**: The goal is finishing iteration 5 (stage 4) of the viewer. The clear card, with its 「解説を見る」 button and the camera orbit, is built but not committed yet. Next, please look at the screenshots I sent and
+
+---
+
+## Human Turn
+**Timestamp**: 2026-12-12T02:17:39Z
+**Event**: HUMAN_TURN
+**Session**: 1d74bd10-8834-4fde-9774-2354f81b80a8
+**Origin**: person
+**Source**: typed
+**Message Id**: 2a324be3
+**Open Questions**: 7862ebf6, 480571f6
+
+---
+
+## Subagent Dispatched
+**Timestamp**: 2026-12-12T02:18:30Z
+**Event**: SUBAGENT_DISPATCHED
+**Agent Type**: general-purpose
+
+---
+
+## Subagent Dispatched
+**Timestamp**: 2026-12-12T02:18:36Z
+**Event**: SUBAGENT_DISPATCHED
+**Agent Type**: general-purpose
+
+---
+
+## Subagent Dispatched
+**Timestamp**: 2026-12-12T02:18:41Z
+**Event**: SUBAGENT_DISPATCHED
+**Agent Type**: general-purpose
+
+---
+
+## Host Turn
+**Timestamp**: 2026-12-12T02:19:53Z
+**Event**: HOST_TURN
+**Session**: 1d74bd10-8834-4fde-9774-2354f81b80a8
+**Origin**: host
+**Reason**: claude agent message
+**Source**: template
+
+---
+
+## Subagent Completed
+**Timestamp**: 2026-12-12T02:19:53Z
+**Event**: SUBAGENT_COMPLETED
+**Agent Type**: general-purpose
+**Agent ID**: abe6a6c4e7403b3ff
+
+---
+
+## Subagent Completed
+**Timestamp**: 2026-12-12T02:19:55Z
+**Event**: SUBAGENT_COMPLETED
+**Agent Type**: general-purpose
+**Agent ID**: aef7201bda51db492
+
+---
+
+## Host Turn
+**Timestamp**: 2026-12-12T02:19:58Z
+**Event**: HOST_TURN
+**Session**: 1d74bd10-8834-4fde-9774-2354f81b80a8
+**Origin**: host
+**Reason**: claude agent message
+**Source**: template
+
+---
+
+## Subagent Completed
+**Timestamp**: 2026-12-12T02:22:00Z
+**Event**: SUBAGENT_COMPLETED
+**Agent Type**: general-purpose
+**Agent ID**: ac9cf2131897321f3
+
+---
+
+## Host Turn
+**Timestamp**: 2026-12-12T02:22:34Z
+**Event**: HOST_TURN
+**Session**: 1d74bd10-8834-4fde-9774-2354f81b80a8
+**Origin**: host
+**Reason**: claude agent message
+**Source**: template
+
+---
