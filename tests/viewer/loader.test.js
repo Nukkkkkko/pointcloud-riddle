@@ -32,7 +32,6 @@ function manifest(over = {}) {
     scans: [entry('A', 2, [CENTER]), entry('B', 2), entry('C', 2)],
     stages: [STAGE],
     center_point_scale: 2,
-    pick_depth_band_m: 0.05,
     ...over,
   };
 }
@@ -152,10 +151,9 @@ test('manifestの中身が不正なときはmanifest.jsonのエラーになる(R
 });
 
 test('段・中心の点の大きさ・スキャンごとの中心の点を読み、段は threshold_mm を thresholdMm にして返す(FR4.2、FR15)', async () => {
-  const { scans, stages, centerPointScale, pickDepthBandM } = await loadScans('data', fakeFetch(goodFiles()));
+  const { scans, stages, centerPointScale } = await loadScans('data', fakeFetch(goodFiles()));
   assert.deepEqual(stages, [{ base: 'A', moving: 'B', reveal: ['C'], thresholdMm: 20, hint: '説明文' }]);
   assert.equal(centerPointScale, 2);
-  assert.equal(pickDepthBandM, 0.05);
   assert.deepEqual(scans[0].centers, [CENTER]);
   assert.deepEqual(scans[1].centers, []);
 });
@@ -190,9 +188,6 @@ test('中心の点の色・位置・中心の点の大きさが正しくない�
     [withCenter({ ...CENTER, position: [1, 2, null] }), /position/],
     [{ center_point_scale: 0 }, /center_point_scale/],
     [{ center_point_scale: -1 }, /center_point_scale/],
-    [{ pick_depth_band_m: 0 }, /pick_depth_band_m/],
-    [{ pick_depth_band_m: -0.05 }, /pick_depth_band_m/],
-    [{ pick_depth_band_m: '0.05' }, /pick_depth_band_m/],
   ];
   for (const [over, pattern] of bad) await rejectsManifest(manifest(over), pattern);
 });
@@ -202,14 +197,13 @@ test('2つ目のスキャンの中心の点の誤りは、エラー文の scans 
   await rejectsManifest(manifest({ scans }), /scans\[1\]\.centers\[1\]\.color/);
 });
 
-test('stages・center_point_scale・pick_depth_band_m・centers のどれかがない古い manifest は、データを作り直す案内つきのエラーになる(FR4.2)', async () => {
+test('stages・center_point_scale・centers のどれかがない古い manifest は、データを作り直す案内つきのエラーになる(FR4.2)', async () => {
   const noCenters = [{ ...entry('A', 2), centers: undefined }, entry('B', 2), entry('C', 2)];
   const cases = [
     { scans: noCenters },
     manifest({ scans: noCenters }),
     manifest({ stages: undefined }),
     manifest({ center_point_scale: undefined }),
-    manifest({ pick_depth_band_m: undefined }),
     manifest({ stages: [] }),
   ];
   for (const json of cases) await rejectsManifest(json, /古い形式/);

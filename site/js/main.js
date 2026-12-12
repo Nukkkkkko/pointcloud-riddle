@@ -61,13 +61,13 @@ function main() {
     .catch(showLoadError);
 }
 
-function start(viewer, { scans, stages, centerPointScale, pickDepthBandM }) {
+function start(viewer, { scans, stages, centerPointScale }) {
   const flow = new StageFlow(
     scans.map((s) => s.name),
     stages,
   );
   const { session } = flow;
-  viewer.setScans(scans, centerPointScale, pickDepthBandM);
+  viewer.setScans(scans, centerPointScale);
   $('stage-hint').textContent = flow.hint();
 
   // 表示の欄の行は全部のスキャン分を作り、いま表示してよいものだけを見せる(FR6)。
@@ -144,7 +144,10 @@ function start(viewer, { scans, stages, centerPointScale, pickDepthBandM }) {
     }
     const point = viewer.pickPoint(expected.scan, clientX, clientY, pointerType);
     if (!point) {
-      setMessage(`スキャン ${expected.scan} の点に当たりませんでした。点の近くをもう一度選んでください。`, 'warn');
+      setMessage(
+        `スキャン ${expected.scan} の色のついた印に当たりませんでした。印の上をもう一度選んでください。`,
+        'warn',
+      );
       return;
     }
     const result = flow.pick(expected.scan, point);

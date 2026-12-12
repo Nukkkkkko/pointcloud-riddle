@@ -7,7 +7,10 @@ import { choosePick } from './pick.js';
 
 const DEFAULT_POINT_SIZE = 0.02;
 // 点をクリック・タップで選ぶときの当たり判定の半径(画面上のピクセル)。タッチは指が太いので広げる。
-const PICK_RADIUS_PX = { mouse: 10, pen: 14, touch: 28 };
+// 判定の幅は、これと「描かれている点の半径」の広いほう(pick.js)。広すぎると、印の縁で手前のベース色の点が混ざり、
+// 見えている印を押しても当たらないことがある(10 px では、1.5 m 離れると4回に1回、3 m では半分以上)。
+// マウスは、描かれている点の半径で足りるので狭い。ペンと指は、押した所が少しずれるので広げる(手で確かめて決める仮の値)。
+const PICK_RADIUS_PX = { mouse: 2, pen: 4, touch: 8 };
 // タップとみなす、指やマウスの移動量(px)と時間(ms)の上限。
 const TAP_MAX_MOVE_PX = 8;
 const TAP_MAX_MS = 500;
@@ -100,10 +103,8 @@ export class PointViewer {
 
   // scans: loader.js の戻り値(scans)。座標は保存されたまま(スキャナ座標)で表示する。
   // centerPointScale: 中心の点の大きさ。点サイズの何倍か(loader.js の戻り値の centerPointScale)。
-  // pickDepthBandM: 点を選ぶとき、いちばん手前の当たりから、この奥行き(m)の中の中心の点を優先する(loader.js の pickDepthBandM)。
-  setScans(scans, centerPointScale, pickDepthBandM) {
+  setScans(scans, centerPointScale) {
     this.centerPointScale = centerPointScale;
-    this.pickDepthBandM = pickDepthBandM;
     for (const scan of scans) {
       const rgb = new Uint8Array(scan.colors);
       const intensity = new Uint8Array(scan.count * 3);
@@ -119,7 +120,8 @@ export class PointViewer {
       group.matrixAutoUpdate = false;
       group.add(points, centers);
       this.scene.add(group);
-      this.entries.set(scan.name, { group, points, centers, rgb, intensity });
+      const centerSpecs = scan.centers.map((c) => ({ local: new THREE.Vector3(...c.position), color: c.color }));
+      this.entries.set(scan.name, { group, points, centers, centerSpecs, rgb, intensity });
     }
     this.#frameAll();
     this.setColorMode(this.colorMode);
@@ -192,7 +194,8 @@ export class PointViewer {
     this.requestRender();
   }
 
-  // 画面上の位置から、スキャン name の点を1つ選び、いま画面に出ている座標 [x, y, z] を返す。当たらなければ null。
+  // 画面上の位置から、スキャン name の印の中心の点を1つ選び、いま画面に出ている座標 [x, y, z] を返す(pick.js)。
+  // 押した所でいちばん手前の点が印の色でなければ null。
   pickPoint(name, clientX, clientY, pointerType = 'mouse') {
     const entry = this.#entry(name);
     const rect = this.renderer.domElement.getBoundingClientRect();
@@ -201,21 +204,28 @@ export class PointViewer {
       -((clientY - rect.top) / rect.height) * 2 + 1,
     );
     this.raycaster.setFromCamera(ndc, this.camera);
-    const distance = this.camera.position.distanceTo(this.controls.target);
-    const worldPerPixel = (2 * distance * Math.tan((this.camera.fov * Math.PI) / 360)) / rect.height;
-    this.raycaster.params.Points.threshold = (PICK_RADIUS_PX[pointerType] ?? PICK_RADIUS_PX.mouse) * worldPerPixel;
+    const px = PICK_RADIUS_PX[pointerType] ?? PICK_RADIUS_PX.mouse;
+    const pxWorld = (px * 2 * Math.tan((this.camera.fov * Math.PI) / 360)) / rect.height;
+    // 描かれている点の半径(世界の長さ)。Three.js の点は、四角の一辺が サイズ x tan(視野角/2) で描かれる。
+    const minWidthM = (this.pointSize / 2) * Math.tan((this.camera.fov * Math.PI) / 360);
     entry.group.updateMatrixWorld(true);
-    const best = choosePick(
-      this.raycaster.intersectObject(entry.points, false),
-      this.raycaster.intersectObject(entry.centers, false),
-      this.pickDepthBandM,
-    );
-    if (!best) return null;
-    // 当たった頂点そのもの(レイ上の最近点ではなく)の座標を返す。
-    const vertex = new THREE.Vector3()
-      .fromBufferAttribute(best.object.geometry.getAttribute('position'), best.index)
-      .applyMatrix4(entry.group.matrixWorld);
-    return [vertex.x, vertex.y, vertex.z];
+    // Points の当たりは円柱なので、スキャンの遠い端での幅で広めに集める。奥行きに応じた幅への絞り込みは pick.js が行う。
+    const { center, radius } = entry.points.geometry.boundingSphere;
+    const reach = this.camera.position.distanceTo(center.clone().applyMatrix4(entry.group.matrixWorld)) + radius;
+    this.raycaster.params.Points.threshold = Math.max(pxWorld * reach, minWidthM);
+    const hits = this.raycaster.intersectObject(entry.points, false).map((h) => ({
+      distance: h.distance,
+      distanceToRay: h.distanceToRay,
+      color: entry.rgb.subarray(3 * h.index, 3 * h.index + 3), // 反射強度の表示でも、元の RGB で判断する
+    }));
+    const centers = entry.centerSpecs.map(({ local, color }) => ({
+      position: local.clone().applyMatrix4(entry.group.matrixWorld).toArray(),
+      color,
+    }));
+    const { origin, direction } = this.raycaster.ray;
+    const ray = { origin: origin.toArray(), direction: direction.toArray() };
+    const best = choosePick(ray, hits, centers, { pxWorld, minWidthM });
+    return best?.position ?? null;
   }
 
   #entry(name) {
