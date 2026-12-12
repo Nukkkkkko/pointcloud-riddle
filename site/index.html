@@ -82,6 +82,12 @@
           <h2 id="align-heading">位置合わせ</h2>
           <p id="stage-hint" class="hint" data-testid="stage-hint"></p>
           <p id="next-pick" class="next-pick" data-testid="next-pick"></p>
+          <!-- 答えの欄は、全部のステージが済んだら出す。文言は manifest の finale.texts から入れる -->
+          <div id="answer-form" class="answer" hidden data-testid="answer-form">
+            <label id="answer-label" for="answer-input" data-testid="answer-label"></label>
+            <input id="answer-input" type="text" autocomplete="off" data-testid="answer-input" />
+            <button id="answer-button" type="button" data-testid="answer-button"></button>
+          </div>
           <div class="row">
             <button id="undo-button" type="button" data-testid="undo-button">1つ取り消す</button>
             <button id="reset-all-button" type="button" data-testid="reset-all-button">全部戻す</button>

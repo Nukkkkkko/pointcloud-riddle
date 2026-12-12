@@ -337,3 +337,65 @@ test('境の値は、ステージごとの設定から受け取る: ずれ約1.2
     assert.equal(result.applied, applied, `境の値 ${thresholdMm} mm`);
   }
 });
+
+// ---- 最後の答え(FR3.1、FR4、FR5.2、FR5.3、FR7) ----
+
+// ステージ2まで済ませて、答えの欄が出る状態にする。
+function clearAll() {
+  const flow = twoStageFlow();
+  clearStage1(flow);
+  pickStage2(flow);
+  return flow;
+}
+
+test('答えの欄は、全部のステージが済むまで出ず、答えも受け取らない(ステージ1のあと、ステージ2の選びかけ、つながらなかったとき)(FR4)', () => {
+  const flow = twoStageFlow();
+  assert.equal(flow.answer('correct'), false);
+  clearStage1(flow);
+  flow.pick('Blue', BASE[0]);
+  flow.pick('Red', MOVING2[0]);
+  assert.equal(flow.answerOpen(), false); // ステージ2の選びかけ
+  flow.session.undo();
+  flow.session.undo();
+  assert.equal(pickStage2(flow, [MOVING2[1], MOVING2[0], MOVING2[2]]).applied, false);
+  assert.equal(flow.answer('correct'), false);
+  assert.equal(flow.answered, false);
+  assert.equal(flow.answerOpen(), false);
+});
+
+test('ステージ2が済むと答えの欄が出る。間違い、判定できないのあとは出したままで、答え直して正解できる(FR4、FR5.3)', () => {
+  const flow = clearAll();
+  assert.equal(flow.answerOpen(), true);
+  for (const verdict of ['wrong', 'unavailable']) {
+    assert.equal(flow.answer(verdict), true, verdict);
+    assert.equal(flow.answered, false, verdict);
+    assert.equal(flow.answerOpen(), true, verdict);
+  }
+  assert.equal(flow.answer('correct'), true);
+  assert.equal(flow.answered, true);
+});
+
+test('正解のあとは答えの欄が隠れ、案内は設定の cleared のまま残る。あとから届いた判定の結果は受け取らない(FR5.2、FR3.1)', () => {
+  const flow = clearAll();
+  flow.answer('correct');
+  assert.equal(flow.answerOpen(), false);
+  assert.equal(flow.guide(), STAGE2.cleared);
+  for (const verdict of ['wrong', 'unavailable']) {
+    assert.equal(flow.answer(verdict), false, verdict);
+    assert.equal(flow.answered, true, verdict);
+  }
+});
+
+test('全部戻すは、正解した状態を消してステージ2の最初に戻し、答えの欄は隠れる。もう一度済ませると、答えの欄がまた出る(FR7)', () => {
+  for (const answered of [true, false]) {
+    const flow = clearAll();
+    if (answered) flow.answer('correct');
+    flow.resetAll();
+    assert.equal(flow.resets, 1);
+    assert.equal(flow.answered, false);
+    assert.equal(flow.answerOpen(), false);
+    assert.deepEqual(flow.nextPick(), { side: 'base', scans: ['Green', 'Blue'], pair: 1, total: 3 });
+    assert.equal(pickStage2(flow).applied, true);
+    assert.equal(flow.answerOpen(), true);
+  }
+});
