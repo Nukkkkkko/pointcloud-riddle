@@ -14,13 +14,13 @@ export const PAIRS_REQUIRED = 3;
 export const MIN_POINT_SEPARATION_M = 0.01; // 同じスキャンで、これより近い点は選べない(1 cm)
 export const MIN_TRIANGLE_ANGLE_DEG = 10; // 3点でできる三角形の最小の角がこれ未満だと一直線とみなす
 
-const RETRY_HINT = '元に戻して別の順番でつないでください。';
-
 export class AlignSession {
-  // names: スキャンの名前を、つなぐ順番(A、B、C、...)に並べた配列
-  constructor(names) {
+  // names: スキャンの名前の配列。thresholdMm: つながったとみなす、ずれの境の値(mm。manifest の段の設定から渡す)
+  constructor(names, thresholdMm) {
     if (!Array.isArray(names) || names.length < 2) throw new Error('スキャンは2つ以上必要です');
+    if (!(Number.isFinite(thresholdMm) && thresholdMm > 0)) throw new Error('ずれの境の値は正の数にしてください');
     this.names = [...names];
+    this.thresholdMm = thresholdMm;
     this.transforms = new Map(this.names.map((n) => [n, identityTransform()]));
     this.connections = []; // { base, moving, errorMm } つないだ順
     this.base = null;
@@ -56,7 +56,9 @@ export class AlignSession {
     if (name !== null) {
       this.#assertKnown(name);
       if (this.isConnected(name)) {
-        return reject(`スキャン ${name} はすでにつないであるので、動かすスキャンには選べません。${RETRY_HINT}`);
+        return reject(
+          `スキャン ${name} はすでにつないであるので、動かすスキャンには選べません。元に戻して別の順番でつないでください。`,
+        );
       }
       if (name === this.base) return reject('基準と動かすスキャンは別のスキャンにしてください。');
     }
@@ -103,41 +105,13 @@ export class AlignSession {
     return { ok: true };
   }
 
-  // scan を元の位置に戻す。後からそれにつないだスキャンも一緒に戻す。戻したスキャン名の配列を返す。
-  reset(name) {
-    this.#assertKnown(name);
-    const targets = new Set();
-    if (this.getConnection(name)) targets.add(name);
-    const addChildren = (parent) => {
-      for (const c of this.connections) {
-        if (c.base === parent && !targets.has(c.moving)) {
-          targets.add(c.moving);
-          addChildren(c.moving);
-        }
-      }
-    };
-    addChildren(name);
-    this.#release(targets);
-    return [...targets];
-  }
-
+  // つないだスキャンをすべて元の位置に戻し、選びかけの点も消す。
   resetAll() {
-    const targets = new Set(this.connections.map((c) => c.moving));
-    this.#release(targets);
-    return [...targets];
-  }
-
-  // すべてのスキャンが1つにつながったか。
-  isComplete() {
-    const roots = this.names.filter((n) => this.isConnected(n) && !this.getConnection(n));
-    return this.names.every((n) => this.isConnected(n)) && roots.length === 1;
-  }
-
-  // 動かせるスキャンが残っていないのに組み上がっていないときの説明。問題なければ null。
-  stuckMessage() {
-    const unconnected = this.names.filter((n) => !this.isConnected(n));
-    if (unconnected.length > 0 || this.isComplete()) return null;
-    return `動かせるスキャンが残っていませんが、まだ1つにつながっていません。${RETRY_HINT}`;
+    for (const { moving } of this.connections) this.transforms.set(moving, identityTransform());
+    this.connections = [];
+    this.picks = [];
+    this.base = null;
+    this.moving = null;
   }
 
   #apply() {
@@ -150,22 +124,18 @@ export class AlignSession {
       this.picks.pop();
       return reject(`${e.message}。最後の点を選び直してください。`);
     }
+    const errorMm = meanErrorMm(fit, movingPoints, basePoints);
+    if (errorMm > this.thresholdMm) {
+      this.picks = [];
+      return { ok: true, applied: false, rejected: true, errorMm };
+    }
     const { base, moving } = this;
     this.transforms.set(moving, composeTransforms(fit, this.transforms.get(moving)));
-    const errorMm = meanErrorMm(fit, movingPoints, basePoints);
     this.connections.push({ base, moving, errorMm });
     this.picks = [];
     this.base = null;
     this.moving = null;
     return { ok: true, applied: true, base, moving, errorMm };
-  }
-
-  #release(targets) {
-    this.connections = this.connections.filter((c) => !targets.has(c.moving));
-    for (const name of targets) this.transforms.set(name, identityTransform());
-    this.picks = [];
-    this.base = null;
-    this.moving = null;
   }
 
   #assertKnown(name) {

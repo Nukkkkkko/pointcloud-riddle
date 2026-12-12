@@ -43,10 +43,48 @@ function checkEntry(entry, index) {
   if (!o || o.position !== 0 || o.color !== 12 * n || o.intensity !== 15 * n) {
     throw new LoadError('manifest.json', `${where}.offsets が点数 ${n} と合いません`);
   }
+  entry.centers.forEach((c, j) => {
+    const at = `${where}.centers[${j}]`;
+    if (!isTriple(c?.position, Number.isFinite)) {
+      throw new LoadError('manifest.json', `${at}.position が有限の数3つではありません`);
+    }
+    if (!isTriple(c.color, (v) => Number.isInteger(v) && v >= 0 && v <= 255)) {
+      throw new LoadError('manifest.json', `${at}.color が0〜255の整数3つではありません`);
+    }
+  });
+}
+
+const isTriple = (a, isValid) => Array.isArray(a) && a.length === 3 && a.every((v) => isValid(v));
+const isPositive = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0;
+
+// 段の名前が scans にあり、base・moving・reveal がすべて違うことなどを確かめる。
+function checkStage(stage, index, names) {
+  const where = `stages[${index}]`;
+  const fail = (reason) => {
+    throw new LoadError('manifest.json', `${where}.${reason}`);
+  };
+  if (!stage || typeof stage.base !== 'string' || typeof stage.moving !== 'string' || !Array.isArray(stage.reveal)) {
+    fail('base、moving、reveal が必要です');
+  }
+  const used = [];
+  for (const [key, name] of [
+    ['base', stage.base],
+    ['moving', stage.moving],
+    ...stage.reveal.map((r) => ['reveal', r]),
+  ]) {
+    if (!names.includes(name)) fail(`${key} が scans にない名前です(${JSON.stringify(name)})`);
+    if (used.includes(name))
+      fail(`${key}: base、moving、reveal はすべて違うスキャンにしてください(${JSON.stringify(name)} が重なっています)`);
+    used.push(name);
+  }
+  if (!isPositive(stage.threshold_mm)) fail('threshold_mm が正の数ではありません');
+  if (typeof stage.hint !== 'string') fail('hint が文字列ではありません');
 }
 
 // manifest.json を読み、各バイナリを型付き配列にして返す。
-// 戻り値: [{ name, count, positions: Float32Array, colors: Uint8Array, intensity: Uint8Array }]
+// 戻り値: { scans: [{ name, count, positions: Float32Array, colors: Uint8Array, intensity: Uint8Array, centers }],
+//           stages: [{ base, moving, reveal, thresholdMm, hint }], centerPointScale, pickDepthBandM }
+// centers はスキャナ座標の中心の点 [{ position: [x, y, z], color: [r, g, b] }]。
 // baseUrl は manifest.json のあるフォルダ(末尾の / は付けても付けなくてもよい)。
 export async function loadScans(baseUrl, fetchFn = fetch) {
   const base = baseUrl.replace(/\/$/, '');
@@ -60,8 +98,32 @@ export async function loadScans(baseUrl, fetchFn = fetch) {
   if (!manifest || !Array.isArray(manifest.scans) || manifest.scans.length === 0) {
     throw new LoadError('manifest.json', 'scans が空か、ありません');
   }
+  const isOld =
+    !Array.isArray(manifest.stages) ||
+    manifest.stages.length === 0 ||
+    manifest.center_point_scale === undefined ||
+    manifest.pick_depth_band_m === undefined ||
+    manifest.scans.some((s) => !Array.isArray(s?.centers));
+  if (isOld) {
+    throw new LoadError(
+      'manifest.json',
+      '古い形式です(stages、center_point_scale、pick_depth_band_m、scans[].centers が必要です)。データを作り直してください',
+    );
+  }
   manifest.scans.forEach(checkEntry);
-  return Promise.all(manifest.scans.map((entry) => loadOne(base, entry, fetchFn)));
+  const names = manifest.scans.map((s) => s.name);
+  manifest.stages.forEach((stage, i) => checkStage(stage, i, names));
+  for (const key of ['center_point_scale', 'pick_depth_band_m']) {
+    if (!isPositive(manifest[key])) throw new LoadError('manifest.json', `${key} が正の数ではありません`);
+  }
+  const scans = await Promise.all(manifest.scans.map((entry) => loadOne(base, entry, fetchFn)));
+  const stages = manifest.stages.map(({ threshold_mm, ...s }) => ({ ...s, thresholdMm: threshold_mm }));
+  return {
+    scans,
+    stages,
+    centerPointScale: manifest.center_point_scale,
+    pickDepthBandM: manifest.pick_depth_band_m,
+  };
 }
 
 async function loadOne(base, entry, fetchFn) {
@@ -81,5 +143,6 @@ async function loadOne(base, entry, fetchFn) {
     positions: new Float32Array(buffer.slice(entry.offsets.position, entry.offsets.color)),
     colors: new Uint8Array(buffer.slice(entry.offsets.color, entry.offsets.intensity)),
     intensity: new Uint8Array(buffer.slice(entry.offsets.intensity, expected)),
+    centers: entry.centers,
   };
 }
