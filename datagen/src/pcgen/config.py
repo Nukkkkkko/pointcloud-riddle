@@ -79,6 +79,8 @@ class Config:
     marker_min_points: int
     # 中心の点の大きさ(ほかの点の何倍か)。
     center_point_scale: float
+    # ビューアの最初の置き場所で、TとSの外形の横があく幅(m)。
+    scan_gap_m: float
     # 位置の基準にする物の名前(OBJ の o の名前)。None のときはモデル全体。
     anchor: str | None
     # スキャンの点から外す物の名前。
@@ -318,6 +320,7 @@ def parse_config(data: dict, base_dir: Path) -> Config:
         markers=parsed_markers,
         marker_min_points=min_points,
         center_point_scale=_positive(viewer, "center_point_scale", "viewer", default=2.0),
+        scan_gap_m=_positive(viewer, "scan_gap_m", "viewer", default=0.5),
         anchor=anchor,
         exclude=exclude,
     )

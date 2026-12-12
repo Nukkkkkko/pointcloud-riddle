@@ -56,7 +56,7 @@ export class StageFlow {
     return next ? `次に選ぶ点:スキャン ${next.scan} の点 ${next.pair}/${next.total}` : CLEARED_TEXT;
   }
 
-  // 点(いま画面に出ている座標)を1つ選ぶ。クリア後は何も選ばず { ok: false }(理由はなし)。
+  // 点(位置合わせの座標。いまの変換をかけた、置き場所を除くスキャナ座標)を1つ選ぶ。クリア後は何も選ばず { ok: false }(理由はなし)。
   // 3組そろって判定したときは、結果に message(つながった、つながらなかった)を付ける。
   pick(scan, point) {
     if (this.#cleared()) return { ok: false };

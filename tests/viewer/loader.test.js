@@ -32,6 +32,7 @@ function manifest(over = {}) {
     scans: [entry('A', 2, [CENTER]), entry('B', 2), entry('C', 2)],
     stages: [STAGE],
     center_point_scale: 2,
+    scan_gap_m: 0.5,
     ...over,
   };
 }
@@ -151,9 +152,10 @@ test('manifestの中身が不正なときはmanifest.jsonのエラーになる(R
 });
 
 test('段・中心の点の大きさ・スキャンごとの中心の点を読み、段は threshold_mm を thresholdMm にして返す(FR4.2、FR15)', async () => {
-  const { scans, stages, centerPointScale } = await loadScans('data', fakeFetch(goodFiles()));
+  const { scans, stages, centerPointScale, scanGapM } = await loadScans('data', fakeFetch(goodFiles()));
   assert.deepEqual(stages, [{ base: 'A', moving: 'B', reveal: ['C'], thresholdMm: 20, hint: '説明文' }]);
   assert.equal(centerPointScale, 2);
+  assert.equal(scanGapM, 0.5);
   assert.deepEqual(scans[0].centers, [CENTER]);
   assert.deepEqual(scans[1].centers, []);
 });
@@ -188,6 +190,9 @@ test('中心の点の色・位置・中心の点の大きさが正しくない�
     [withCenter({ ...CENTER, position: [1, 2, null] }), /position/],
     [{ center_point_scale: 0 }, /center_point_scale/],
     [{ center_point_scale: -1 }, /center_point_scale/],
+    [{ scan_gap_m: 0 }, /scan_gap_m/],
+    [{ scan_gap_m: -0.5 }, /scan_gap_m/],
+    [{ scan_gap_m: '0.5' }, /scan_gap_m/],
   ];
   for (const [over, pattern] of bad) await rejectsManifest(manifest(over), pattern);
 });
@@ -204,6 +209,7 @@ test('stages・center_point_scale・centers のどれかがない古い manifest
     manifest({ scans: noCenters }),
     manifest({ stages: undefined }),
     manifest({ center_point_scale: undefined }),
+    manifest({ scan_gap_m: undefined }),
     manifest({ stages: [] }),
   ];
   for (const json of cases) await rejectsManifest(json, /古い形式/);
