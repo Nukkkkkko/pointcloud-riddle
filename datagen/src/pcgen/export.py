@@ -131,6 +131,7 @@ def write_scans(
             "scans": [manifest_entry(scan, finale_file_name(scan)) for scan in finale],
             "hashes": [answer_hash(answer) for answer in config.finale.answers],
             "texts": config.finale.texts,
+            "article_url": config.finale.article_url,
         }
     _write(out_dir / "manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
 
