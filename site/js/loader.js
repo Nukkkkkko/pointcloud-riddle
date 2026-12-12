@@ -48,7 +48,7 @@ function checkEntry(entry, index) {
     if (!isTriple(c?.position, Number.isFinite)) {
       throw new LoadError('manifest.json', `${at}.position が有限の数3つではありません`);
     }
-    if (!isTriple(c.color, (v) => Number.isInteger(v) && v >= 0 && v <= 255)) {
+    if (!isTriple(c.color, isByte)) {
       throw new LoadError('manifest.json', `${at}.color が0〜255の整数3つではありません`);
     }
   });
@@ -56,6 +56,9 @@ function checkEntry(entry, index) {
 
 const isTriple = (a, isValid) => Array.isArray(a) && a.length === 3 && a.every((v) => isValid(v));
 const isPositive = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0;
+const isByte = (v) => Number.isInteger(v) && v >= 0 && v <= 255;
+// manifest の最上位にある、正の数の項目。
+const SCALAR_KEYS = ['center_point_scale', 'scan_gap_m'];
 
 // 段の名前が scans にあり、base・moving・reveal がすべて違うことなどを確かめる。
 function checkStage(stage, index, names) {
@@ -83,7 +86,8 @@ function checkStage(stage, index, names) {
 
 // manifest.json を読み、各バイナリを型付き配列にして返す。
 // 戻り値: { scans: [{ name, count, positions: Float32Array, colors: Uint8Array, intensity: Uint8Array, centers }],
-//           stages: [{ base, moving, reveal, thresholdMm, hint }], centerPointScale, scanGapM }
+//           stages: [{ base, moving, reveal, thresholdMm, hint }], centerPointScale, scanGapM,
+//           grid: { sizeM, stepM, color: [r, g, b] }, pick: { bandM, px: { mouse, pen, touch } } }
 // centers はスキャナ座標の中心の点 [{ position: [x, y, z], color: [r, g, b] }]。
 // baseUrl は manifest.json のあるフォルダ(末尾の / は付けても付けなくてもよい)。
 export async function loadScans(baseUrl, fetchFn = fetch) {
@@ -101,24 +105,39 @@ export async function loadScans(baseUrl, fetchFn = fetch) {
   const isOld =
     !Array.isArray(manifest.stages) ||
     manifest.stages.length === 0 ||
-    manifest.center_point_scale === undefined ||
-    manifest.scan_gap_m === undefined ||
+    SCALAR_KEYS.concat('grid', 'pick').some((key) => manifest[key] === undefined) ||
     manifest.scans.some((s) => !Array.isArray(s?.centers));
   if (isOld) {
     throw new LoadError(
       'manifest.json',
-      '古い形式です(stages、center_point_scale、scan_gap_m、scans[].centers が必要です)。データを作り直してください',
+      `古い形式です(stages、${SCALAR_KEYS.join('、')}、grid、pick、scans[].centers が必要です)。データを作り直してください`,
     );
   }
   manifest.scans.forEach(checkEntry);
   const names = manifest.scans.map((s) => s.name);
   manifest.stages.forEach((stage, i) => checkStage(stage, i, names));
-  for (const key of ['center_point_scale', 'scan_gap_m']) {
+  for (const key of SCALAR_KEYS) {
     if (!isPositive(manifest[key])) throw new LoadError('manifest.json', `${key} が正の数ではありません`);
+  }
+  const { size_m, step_m, color } = manifest.grid ?? {};
+  const gridBad = (field, reason) => new LoadError('manifest.json', `grid.${field} が${reason}`);
+  if (!isPositive(size_m)) throw gridBad('size_m', '正の数ではありません');
+  if (!isPositive(step_m) || step_m > size_m) throw gridBad('step_m', '正の数で size_m 以下の数ではありません');
+  if (!isTriple(color, isByte)) throw gridBad('color', '0〜255の整数3つではありません');
+  const { band_m, px } = manifest.pick ?? {};
+  for (const [field, value] of [['band_m', band_m], ...['mouse', 'pen', 'touch'].map((k) => [`px.${k}`, px?.[k]])]) {
+    if (!isPositive(value)) throw new LoadError('manifest.json', `pick.${field} が正の数ではありません`);
   }
   const scans = await Promise.all(manifest.scans.map((entry) => loadOne(base, entry, fetchFn)));
   const stages = manifest.stages.map(({ threshold_mm, ...s }) => ({ ...s, thresholdMm: threshold_mm }));
-  return { scans, stages, centerPointScale: manifest.center_point_scale, scanGapM: manifest.scan_gap_m };
+  return {
+    scans,
+    stages,
+    centerPointScale: manifest.center_point_scale,
+    scanGapM: manifest.scan_gap_m,
+    grid: { sizeM: size_m, stepM: step_m, color },
+    pick: { bandM: band_m, px },
+  };
 }
 
 async function loadOne(base, entry, fetchFn) {

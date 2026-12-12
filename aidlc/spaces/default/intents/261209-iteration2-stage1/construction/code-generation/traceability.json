@@ -47,13 +47,13 @@
     { "id": "FR7.1", "status": "OK", "target": "site/js/stages.js", "tests": ["tests/viewer/stages.test.js(案内は段の hint、説明文の {base} と {moving} は段の設定のスキャン名に入れ替わる)", "datagen/tests/test_mesh_config.py::test_invalid_stage_item_names_the_stage_and_the_field(知らない置き換えの名前は止める)", "datagen/tests/test_mesh_config.py::test_stage_hint_may_use_base_and_moving_and_is_kept_as_written", "欄の上の説明の表示は手で確かめる"] },
     { "id": "FR7.2", "status": "Deferred", "target": "site/js/main.js:行ごとの「戻す」ボタンを消した。自動テストはなく、画面は動かしていない(この環境にブラウザがない)。画面での確かめが残っている。ビルドとテストで依頼者が確かめる" },
     { "id": "FR8", "status": "Deferred", "target": "site/js/viewer.js:中心の点の大きさと、スライダーに合わせた変わり方の描画。自動テストはなく、描画は動かしていない(この環境にブラウザがない)。見え方の確かめが残っている。ビルドとテストで依頼者が確かめる" },
-    { "id": "FR9", "status": "OK", "target": "site/js/pick.js", "tests": ["tests/viewer/pick.test.js(中心の点を優先して選ぶ)", "実際のクリックは手で確かめる(site/js/viewer.js)"] },
-    { "id": "FR9.1", "status": "OK", "target": "site/js/pick.js", "tests": ["tests/viewer/pick.test.js(奥行きの幅の外の中心の点は選ばず、幅の端はちょうど含む。いちばん手前は点と中心の点の両方から数える)", "datagen/tests/test_markers_export.py::test_center_points_are_the_marker_centers_in_scanner_coordinates_and_within_5_cm_of_the_painted_points"] },
-    { "id": "FR9.2", "status": "OK", "target": "site/js/pick.js", "tests": ["tests/viewer/pick.test.js(中心の点が2つ以上ならレイにいちばん近い方、中心の点がなければ今までと同じ選び方)"] },
+    { "id": "FR9", "status": "OK", "target": "site/js/pick.js", "tests": ["依頼者の手での確かめで、当たりを作り直し、甘くした:押した所を覆う点(四角に描かれる点の外接円)のうちいちばん手前、覆う点がなければレイにいちばん近い点の奥行きを面とし、当たりの幅の中で面から pick_band_m(5 cm)までにある印の色の点のうち、レイにいちばん近いものの色の中心の点を選ぶ。幅はマウス6、ペン8、指14 px と描かれた点の広い方(要件の10、14、28 px から変えた。値は設定 [viewer] の pick_*)。普通の点を選ぶ道は消した(計画の「要件から変わった点」)", "tests/viewer/pick.test.js(14件)", "選べる割合は code-summary.md(使い捨てのスクリプト)", "実際のクリックは依頼者が手で確かめた(2026-12-10)"] },
+    { "id": "FR9.1", "status": "OK", "target": "site/js/pick.js", "tests": ["tests/viewer/pick.test.js(押した所を覆う点が手前にあって、印が面より pick_band_m 以上奥なら null。覆っていない手前の点は隠さない)", "datagen/tests/test_markers_export.py::test_center_points_are_the_marker_centers_in_scanner_coordinates_and_within_5_cm_of_the_painted_points"] },
+    { "id": "FR9.2", "status": "OK", "target": "site/js/pick.js", "tests": ["tests/viewer/pick.test.js(面の中に印の色が2つあれば、レイにいちばん近い点の色。並びの順に頼らない。「候補がなければ近い点を選ぶ」は、依頼者の決定でやめた)"] },
     { "id": "FR10", "status": "Deferred", "target": "site/js/stages.js、site/js/session.js:色を見ずに、ずれだけで判定する(色を入力に持たないので、色の違う組を渡す自動テストはない)。色を取り違えた組が40 mm 以上ずれることは datagen の NFR4 のテストで確かめ、実際の site/data を loadScans と StageFlow に通して、全96通りで確かめた(使い捨ての node -e。つながる1、つながらない95、一直線で断られる0)。画面で、色が違う組を選んで判定されることの確かめが残っている。ビルドとテストで依頼者が確かめる" },
     { "id": "FR11", "status": "OK", "target": "site/js/session.js", "tests": ["tests/viewer/session.test.js(ずれが境の値ちょうどならつながり…、ずれが境の値を超えたら…)", "tests/viewer/stages.test.js(境の値は段の設定から受け取る)"] },
     { "id": "FR12", "status": "OK", "target": "site/js/stages.js", "tests": ["tests/viewer/stages.test.js(つながったら「つながりました(ずれ X.X mm)。」と出て…)"] },
-    { "id": "FR12.1", "status": "OK", "target": "site/js/main.js", "tests": ["tests/viewer/stages.test.js(つながったら…Aは元の位置で表示に入る。visibleScans)", "「表示」の欄にAの行が出ることは手で確かめる"] },
+    { "id": "FR12.1", "status": "OK", "target": "site/js/main.js", "tests": ["tests/viewer/stages.test.js(つながったら A が表示に入る。visibleScans)", "tests/viewer/layout.test.js(A は T の置き場所に重ねて出す。要件の「元の位置」から、依頼者の手での確かめを受けて変えた。計画の「要件から変わった点」)", "「表示」の欄にAの行が出ることは手で確かめる"] },
     { "id": "FR12.2", "status": "OK", "target": "site/js/stages.js", "tests": ["tests/viewer/stages.test.js(クリアしたら案内が「段1クリア。続きの段は、まだありません。」になり…)"] },
     { "id": "FR13", "status": "OK", "target": "site/js/session.js", "tests": ["tests/viewer/session.test.js(ずれが境の値を超えたら、動かさず選んだ組を全部消し…)", "tests/viewer/stages.test.js(つながらなかったら「つながりませんでした(ずれ XX.X mm)。点を選び直してください。」と出て…)"] },
     { "id": "FR14", "status": "OK", "target": "site/js/stages.js", "tests": ["tests/viewer/stages.test.js(全部戻すと、Sは元の位置に戻り、Aが隠れ、段1の最初に戻る)", "tests/viewer/session.test.js(全部戻すと、つないだスキャンがすべて元の位置と未接続に戻る)", "画面の行と状態の行は手で確かめる(site/js/main.js)"] },
@@ -63,12 +63,13 @@
     { "id": "NFR4", "status": "OK", "target": "datagen/config.toml", "tests": ["datagen/tests/test_markers_export.py::test_every_wrong_way_of_pairing_is_far_over_the_threshold_and_the_real_pairing_is_exact", "datagen/tests/test_markers_export.py::test_no_three_center_points_of_a_scan_are_close_to_a_line"] },
     { "id": "NFR5", "status": "OK", "target": "datagen/config.toml", "tests": ["datagen/tests/test_markers_export.py::test_the_three_real_discs_make_a_triangle_with_no_small_angle"] },
     { "id": "NFR6", "status": "OK", "target": "site/js/stages.js", "tests": ["tests/viewer/stages.test.js", "tests/viewer/pick.test.js", "tests/viewer/session.test.js"] },
-    { "id": "NFR7", "status": "OK", "target": ".github/workflows/pages.yml", "tests": ["pytest 161 件、node:test 47 件が通る(手元)。Actions は #15 だけ build が通った。#16 以降は土台が feature ブランチのため、Actions が走っていない"] },
+    { "id": "NFR7", "status": "OK", "target": ".github/workflows/pages.yml", "tests": ["pytest 165 件、node:test 61 件が通る(手元)。Actions は #15 だけ build が通った。#16 以降は土台が feature ブランチのため、Actions が走っていない"] },
     { "id": "NFR8", "status": "Deferred", "target": "site/js/viewer.js、site/js/main.js:タッチ操作で中心の点が選べること。自動テストはなく、画面は動かしていない(この環境にブラウザがない)。開発者ツールのスマホ表示とタッチでの確かめが残っている。ビルドとテストで依頼者が確かめる" },
     { "id": "NFR9", "status": "Deferred", "target": "画像と、正解の変換で重ねた点群を回して見られる3Dの窓は、ビルドとテストの段階で作る(計画の要件との対応表)。このコード生成では作っていない" }
   ],
   "reverse": [
-    { "id": "datagen/trials/it2_discs.py", "status": "N/A", "target": "要件の ID を持たない使い捨ての試しのスクリプト。FR3.5 の色の丸の場所を選ぶために計画の Step 8 で足した" },
-    { "id": "pick_depth_band_m", "status": "N/A", "target": "計画の Assumptions にない設定の項目。点を選ぶときの奥行きの幅(FR9.1 の5cm)を、コードに埋め込まない決まり(NFR1)に合わせて設定の値にした。datagen/config.toml の [viewer]、manifest の pick_depth_band_m、loader の pickDepthBandM" }
+    { "id": "viewer-ux-layout", "status": "N/A", "target": "要件の ID を持たない、依頼者の手での確かめで足した最初の配置。TとSを横に並べ、つなぐとSをTの置き場所に重ねる。site/js/layout.js、設定 [viewer] scan_gap_m、manifest の scan_gap_m。テストは tests/viewer/layout.test.js、loader.test.js、datagen の設定と書き出しのテスト" },
+    { "id": "viewer-ux-guides", "status": "N/A", "target": "要件の ID を持たない、依頼者の手での確かめで足した迷子の対策。「見る」「全体を見る」、寄りをマウスの位置へ(zoomToCursor)、足元の格子(設定 [viewer] grid_size_m、grid_step_m、grid_color、manifest の grid)。ダブルクリックで回転の中心を決める動きは、依頼者の決定でやめた。loader のテスト以外は、画面で手で確かめる(site/js/viewer.js、main.js、index.html)" },
+    { "id": "datagen/trials/it2_discs.py", "status": "N/A", "target": "要件の ID を持たない使い捨ての試しのスクリプト。FR3.5 の色の丸の場所を選ぶために計画の Step 8 で足した" }
   ]
 }

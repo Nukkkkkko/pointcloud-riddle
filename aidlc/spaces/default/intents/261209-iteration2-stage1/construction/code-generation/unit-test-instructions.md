@@ -67,11 +67,12 @@ uv run --no-project --with nodejs-wheel npm run format:check
 | `datagen/tests/test_markers_export.py`(照合) | ずれの計算が `tests/fixtures/align-case.json` の正解と合う | 1 | 1 |
 | `tests/viewer/loader.test.js` | manifest の新しい項目の読み込みと誤り、古い manifest | 6 | 6 |
 | `tests/viewer/stages.test.js`(新) | 段の流れ(表示するスキャン、案内、説明文の置き換え、成功と失敗の文言、クリア後、全部戻す、状態の行) | 7 | 10 |
-| `tests/viewer/pick.test.js`(新) | 中心の点を優先して選ぶ規則 | 5 | 6 |
+| `tests/viewer/pick.test.js`(新) | いちばん手前の点が印の色ならその中心、ベース色なら null、手前に別の点があれば隠れて null、中心の点そのものを押す、順に依らずいちばん手前で決める、幅は奥行きに比例、整数の RGB の一致、カメラの後ろ、斜めのレイ、最小の幅、覆っていない手前の点は隠さない、まばらな所はレイに近い点で面を決める、面からの奥行きの幅、印の色が2つなら近い方。依頼者の手での確かめで作り直した | 5 | 14 |
+| `tests/viewer/layout.test.js`(新) | 最初の置き場所(TとSの横のあき、Aの重ね方)と、表示の変換(置き場所 × 位置合わせ)。依頼者の手での確かめで足した | 5 | 5 |
 | `tests/viewer/session.test.js` | 境の値で判定し、超えたら動かさず組を消す | 3 | 2(超えたら組を消す、境の値ちょうど) |
 | `tests/viewer/align.test.js` | ずれの計算が `tests/fixtures/align-case.json` の正解と合う | 1 | 1 |
 
-通ったテストの全部の件数は、pytest 161、node 47(古いテストを含む)。
+通ったテストの全部の件数は、pytest 165、node 61(古いテストを含む)。
 
 古い接合部の自動配置のテスト(約5)と、消すメソッド(`reset(name)`、`isComplete`、`stuckMessage`)のテストは消す。
 

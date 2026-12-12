@@ -62,7 +62,7 @@ function main() {
     .catch(showLoadError);
 }
 
-function start(viewer, { scans, stages, centerPointScale, scanGapM }) {
+function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick }) {
   const flow = new StageFlow(
     scans.map((s) => s.name),
     stages,
@@ -70,7 +70,8 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM }) {
   const { session } = flow;
   // 最初の置き場所。点はスキャナ座標のまま、画面に出すときだけ置き場所を足す(つなぐとSはTの置き場所に重なる)。
   const placements = placeScans(new Map(scans.map((s) => [s.name, scanBounds(s.positions)])), flow.stage, scanGapM);
-  viewer.setScans(scans, centerPointScale);
+  viewer.setScans(scans, centerPointScale, pick);
+  viewer.setGrid(grid);
   $('stage-hint').textContent = flow.hint();
 
   // 表示の欄の行は全部のスキャン分を作り、いま表示してよいものだけを見せる(FR6)。
@@ -86,7 +87,14 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM }) {
     const label = document.createElement('span');
     label.className = 'scan-name';
     label.textContent = `スキャン ${name}`;
-    li.append(checkbox, label);
+    // 押すと、そのスキャンが画面に収まる位置へ視点を戻す(見失ったときの戻り道)。
+    const look = document.createElement('button');
+    look.type = 'button';
+    look.textContent = '見る';
+    look.setAttribute('aria-label', `スキャン ${name} を見る`);
+    look.setAttribute('data-testid', `scan-focus-${name.toLowerCase()}`);
+    li.append(checkbox, label, look);
+    look.addEventListener('click', () => viewer.focus([name]));
     checkbox.addEventListener('change', (e) => viewer.setVisible(name, e.target.checked));
     $('scan-list').appendChild(li);
     scanRows.set(name, { li, checkbox });
@@ -115,6 +123,11 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM }) {
     );
   }
 
+  // 表示の欄のチェックを外したスキャンは含めない。全部外れていれば何もしない。
+  $('focus-all-button').addEventListener('click', () => {
+    const shown = flow.visibleScans().filter((name) => viewer.isVisible(name));
+    if (shown.length > 0) viewer.focus(shown);
+  });
   $('undo-button').addEventListener('click', () => {
     const result = session.undo();
     setMessage(result.ok ? '最後に選んだ点を取り消しました。' : result.reason, result.ok ? '' : 'error');

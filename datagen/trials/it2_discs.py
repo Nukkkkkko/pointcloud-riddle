@@ -14,7 +14,7 @@
 (間、距離、ずれ、角、近さは、既定の設定の通しのテスト test_markers_export.py が確かめる)。
 使い方(リポジトリのルートで):
   uv run --project datagen python datagen/trials/it2_discs.py [--seed 0] [--tries 200000] [--candidates 10000]
-    [--min-pick-angle 15] [--keep-real]
+    [--min-pick-angle 15]
 """
 
 import argparse
@@ -94,7 +94,6 @@ def main() -> None:
         default=15.0,
         help="TやSのどの3つの中心の点を選んでも、三角形の最小の角がこれ以上(度。仮の値。ビューアの一直線の境10°に余裕を足す)",
     )
-    parser.add_argument("--keep-real", action="store_true", help="本物3つは config.toml のままにし、ダミーだけ選ぶ")
     args = parser.parse_args()
 
     config_with_markers = load_config(CONFIG)
@@ -221,9 +220,8 @@ def main() -> None:
     pairings.remove(((0, 1, 2), (0, 1, 2)))
     t_index, s_index = np.array([p[0] for p in pairings]), np.array([p[1] for p in pairings])
     chosen, best_error = None, 0.0
-    kept_real = np.array([m.center for m in config_with_markers.markers if not m.dummy])
     for _ in range(args.tries):
-        r = kept_real if args.keep_real else reals[rng.choice(len(reals), 3, replace=False)]
+        r = reals[rng.choice(len(reals), 3, replace=False)]
         if min(np.linalg.norm(r[i] - r[j]) for i, j in ((0, 1), (0, 2), (1, 2))) < SPACING:
             continue
         if min_angle(*r) < MIN_ANGLE:

@@ -27,10 +27,9 @@ from pcgen.scanner import build_scene, scan, split_by_objects, yaw_matrix
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config.toml"
 # NFR1:ツリーの点数の範囲(スキャンの名前 → (下限, 上限))。仮の位置・刻みでの試作から決めた値。
 POINT_RANGES = {"Red": (10_016, 15_022), "Green": (13_335, 20_001), "Blue": (13_157, 19_735)}
-# ビューア(site/js/session.js の MIN_TRIANGLE_ANGLE_DEG)は、同じスキャンで選んだ3点の三角形の最小の角がこれ未満だと
-# 「ほぼ一直線」で断り、ずれの判定(FR13)まで進まない。
-VIEWER_LINE_ANGLE_DEG = 10.0
-# 場所選びで、どの3つの中心の点も、ビューアの境より余裕を持たせる角(仮の値。置き場所は、場所選び
+# ビューア(site/js/session.js の MIN_TRIANGLE_ANGLE_DEG = 10°)は、同じスキャンで選んだ3点の三角形の最小の角が
+# これ未満だと「ほぼ一直線」で断り、ずれの判定(FR13)まで進まない。
+# 場所選びで、どの3つの中心の点も、その境より余裕を持たせる角(仮の値。置き場所は、場所選び
 # datagen/trials/it2_discs.py の引数 --min-pick-angle と、このテストの定数で足りる。設定の値にはしない)。
 MIN_PICK_ANGLE_DEG = 15.0
 # 段2・段3で印を置く場所(共通の座標)。星1、スート9、ダミーのスート10。
@@ -159,6 +158,7 @@ def test_default_config_values_match_the_requirements(config):
     assert {m.radius_m for m in config.markers} == {0.05}  # 依頼者がビューアで確かめて決めた半径(5 cm)
     assert (config.marker_min_points, config.center_point_scale) == (12, 2.0)
     assert config.scan_gap_m == 0.5
+    assert (config.grid_size_m, config.grid_step_m, config.grid_color) == (6.0, 0.5, (48, 54, 61))
     (stage,) = config.stages
     assert (stage.base, stage.moving, stage.reveal, stage.threshold_mm) == ("Blue", "Green", ("Red",), 20.0)
     scanners = {s.name: s for s in config.scanners}
@@ -270,6 +270,13 @@ def test_the_three_real_discs_make_a_triangle_with_no_small_angle(config):
     assert min_triangle_angle_deg([m.center for m in config.markers if not m.dummy]) >= 30.0
 
 
+def test_min_triangle_angle_helper_gives_the_known_angles():
+    # 下の一直線の確かめの物差し。知っている値で確かめる(直角二等辺三角形は45°、正三角形は60°、ほぼ一直線は1°未満)。
+    assert min_triangle_angle_deg([(0, 0, 0), (1, 0, 0), (0, 1, 0)]) == pytest.approx(45.0)
+    assert min_triangle_angle_deg([(0, 0, 0), (1, 0, 0), (0.5, 3**0.5 / 2, 0)]) == pytest.approx(60.0)
+    assert min_triangle_angle_deg([(0, 0, 0), (1, 0.005, 0), (2, 0, 0)]) < 1.0
+
+
 def test_no_three_center_points_of_a_scan_are_close_to_a_line(config, roles):
     # NFR4 の前提:ダミーを含む、どのスキャンの、どの3つの中心の点を選んでも、ビューアが一直線で断る(session.js の
     # MIN_TRIANGLE_ANGLE_DEG = 10°)ことがない。余裕を見て MIN_PICK_ANGLE_DEG(仮の値)以上にする。
@@ -287,26 +294,17 @@ def test_every_wrong_way_of_pairing_is_far_over_the_threshold_and_the_real_pairi
     stage = config.stages[0]
     base = {m["name"]: m["centers"][stage.base] for m in data["markers"] if stage.base in m["centers"]}
     moving = {m["name"]: m["centers"][stage.moving] for m in data["markers"] if stage.moving in m["centers"]}
-    right, wrong, narrow = [], [], []
+    right, wrong = [], []
     for on_base in combinations(base, 3):
         for chosen in combinations(moving, 3):
             for order in permutations(chosen):
                 error = mean_error_mm([moving[n] for n in order], [base[n] for n in on_base])
                 # 同じ印を同じ順に選んだ組だけが本物(基準にだけ写る桃、動かすにだけ写る黒は、同じ組に入れない)
                 (right if on_base == order else wrong).append(error)
-                # ビューアが一直線で断る(判定まで行かない)組み方
-                if (
-                    min(
-                        min_triangle_angle_deg([base[n] for n in on_base]),
-                        min_triangle_angle_deg([moving[n] for n in order]),
-                    )
-                    < VIEWER_LINE_ANGLE_DEG
-                ):
-                    narrow.append((on_base, order))
     assert len(right) == 1 and len(wrong) == 95
     assert right[0] <= 1.0
     assert min(wrong) >= 2 * stage.threshold_mm
-    assert narrow == []
+    # ビューアが一直線で断る組み方がないことは、上の「どの3つも一直線に近くない」で確かめている。
 
 
 def test_center_points_are_the_marker_centers_in_scanner_coordinates_and_within_5_cm_of_the_painted_points(
@@ -350,7 +348,6 @@ def test_manifest_has_the_stage_and_point_scale_of_the_config(config, built):
         for s in config.stages
     ]
     assert manifest["center_point_scale"] == config.center_point_scale == 2.0
-    assert manifest["scan_gap_m"] == config.scan_gap_m == 0.5
 
 
 def test_reindeer_files_are_beside_the_ground_truth_and_not_in_the_viewer_output(built, reindeer):
@@ -523,7 +520,10 @@ EXPORT_COUNTS = {
 
 def export_config(tmp_path):
     """スキャナ A、B、C、段 B→C(A が現れる)、印 a、b、c、d の設定。"""
-    data = {**CUBE_CONFIG, "marker": EXPORT_MARKERS, "viewer": {"center_point_scale": 2.5, "scan_gap_m": 0.8}}
+    viewer = {"center_point_scale": 2.5, "scan_gap_m": 0.8}
+    viewer |= {"grid_size_m": 4.0, "grid_step_m": 0.25, "grid_color": [10, 20, 30]}
+    viewer |= {"pick_band_m": 0.03, "pick_px_mouse": 4, "pick_px_pen": 6, "pick_px_touch": 12}
+    data = {**CUBE_CONFIG, "marker": EXPORT_MARKERS, "viewer": viewer}
     data["stage"] = [{"base": "B", "moving": "C", "reveal": ["A"], "threshold_mm": 20.0, "hint": "選ぶ"}]
     return parse_config(data, tmp_path)
 
@@ -536,7 +536,9 @@ def test_manifest_has_stages_point_scale_and_centers_in_coordinate_order_without
     write_scans(cube_scans, tmp_path, export_config(tmp_path), EXPORT_CENTERS)
     text = (tmp_path / "manifest.json").read_text(encoding="utf-8")
     manifest = json.loads(text)
-    assert set(manifest) == {"scans", "stages", "center_point_scale", "scan_gap_m"}
+    assert set(manifest) == {"scans", "stages", "center_point_scale", "scan_gap_m", "grid", "pick"}
+    assert manifest["pick"] == {"band_m": 0.03, "px": {"mouse": 4, "pen": 6, "touch": 12}}
+    assert manifest["grid"] == {"size_m": 4.0, "step_m": 0.25, "color": [10, 20, 30]}
     assert manifest["stages"] == [{"base": "B", "moving": "C", "reveal": ["A"], "threshold_mm": 20.0, "hint": "選ぶ"}]
     assert (manifest["center_point_scale"], manifest["scan_gap_m"]) == (2.5, 0.8)
     assert all(set(s) == {"name", "file", "count", "offsets", "centers"} for s in manifest["scans"])

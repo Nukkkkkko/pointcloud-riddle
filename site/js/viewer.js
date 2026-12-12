@@ -1,4 +1,5 @@
-// 点群の描画(Three.js)。色の切り替え、点サイズ、表示切り替え、中心の点、点の選択、選んだ点の印を扱う。
+// 点群の描画(Three.js)。色の切り替え、点サイズ、表示切り替え、中心の点、点の選択、選んだ点の印、
+// 視点(スキャンへ戻る、マウスの位置への寄り)、地面の格子を扱う。
 // 位置合わせのルールは session.js が、点の選び方の規則は pick.js が持ち、ここは描画と当たり判定だけを受け持つ。
 
 import * as THREE from 'three';
@@ -6,11 +7,6 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { choosePick } from './pick.js';
 
 const DEFAULT_POINT_SIZE = 0.02;
-// 点をクリック・タップで選ぶときの当たり判定の半径(画面上のピクセル)。タッチは指が太いので広げる。
-// 判定の幅は、これと「描かれている点の半径」の広いほう(pick.js)。広すぎると、印の縁で手前のベース色の点が混ざり、
-// 見えている印を押しても当たらないことがある(10 px では、1.5 m 離れると4回に1回、3 m では半分以上)。
-// マウスは、描かれている点の半径で足りるので狭い。ペンと指は、押した所が少しずれるので広げる(手で確かめて決める仮の値)。
-const PICK_RADIUS_PX = { mouse: 2, pen: 4, touch: 8 };
 // タップとみなす、指やマウスの移動量(px)と時間(ms)の上限。
 const TAP_MAX_MOVE_PX = 8;
 const TAP_MAX_MS = 500;
@@ -89,6 +85,7 @@ export class PointViewer {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.12;
+    this.controls.zoomToCursor = true; // ホイールの寄りは、回転の中心ではなく、マウスの位置に向かう(近づけなくなるのを防ぐ)
     this.controls.addEventListener('change', () => this.requestRender());
     this.raycaster = new THREE.Raycaster();
 
@@ -104,8 +101,10 @@ export class PointViewer {
 
   // scans: loader.js の戻り値(scans)。座標は保存されたまま(スキャナ座標)で持つ。画面に出す位置は setTransform で決める。
   // centerPointScale: 中心の点の大きさ。点サイズの何倍か(loader.js の戻り値の centerPointScale)。
-  setScans(scans, centerPointScale) {
+  // pick: 印を押すときの当たり(loader.js の戻り値の pick。{ bandM, px: { mouse, pen, touch } })。
+  setScans(scans, centerPointScale, pick) {
     this.centerPointScale = centerPointScale;
+    this.pick = pick;
     for (const scan of scans) {
       const rgb = new Uint8Array(scan.colors);
       const intensity = new Uint8Array(scan.count * 3);
@@ -125,6 +124,14 @@ export class PointViewer {
       this.entries.set(scan.name, { group, points, centers, centerSpecs, rgb, intensity, placement: [0, 0, 0] });
     }
     this.setColorMode(this.colorMode);
+  }
+
+  // 足元(床の高さ y = 0。スキャンの底がここにそろう)の格子。grid: loader.js の戻り値の grid({ sizeM, stepM, color })。
+  setGrid({ sizeM, stepM, color }) {
+    const [r, g, b] = color.map((c) => c / 255);
+    const lines = new THREE.Color(r, g, b);
+    this.scene.add(new THREE.GridHelper(sizeM, Math.round(sizeM / stepM), lines, lines));
+    this.requestRender();
   }
 
   setVisible(name, visible) {
@@ -198,7 +205,7 @@ export class PointViewer {
   }
 
   // 画面上の位置から、スキャン name の印の中心の点を1つ選び、位置合わせの座標(いまの変換をかけた、置き場所を除く座標)[x, y, z] を返す(pick.js)。
-  // 押した所でいちばん手前の点が印の色でなければ null。
+  // 押した所の手前の面に印の色の点がなければ null。
   pickPoint(name, clientX, clientY, pointerType = 'mouse') {
     const entry = this.#entry(name);
     const rect = this.renderer.domElement.getBoundingClientRect();
@@ -207,10 +214,12 @@ export class PointViewer {
       -((clientY - rect.top) / rect.height) * 2 + 1,
     );
     this.raycaster.setFromCamera(ndc, this.camera);
-    const px = PICK_RADIUS_PX[pointerType] ?? PICK_RADIUS_PX.mouse;
+    // 当たりの幅(px)。判定の幅は、これと「描かれている点の半径」の広いほう(pick.js)。
+    const px = this.pick.px[pointerType] ?? this.pick.px.mouse;
     const pxWorld = (px * 2 * Math.tan((this.camera.fov * Math.PI) / 360)) / rect.height;
-    // 描かれている点の半径(世界の長さ)。Three.js の点は、四角の一辺が サイズ x tan(視野角/2) で描かれる。
-    const minWidthM = (this.pointSize / 2) * Math.tan((this.camera.fov * Math.PI) / 360);
+    // 描かれている点が押した所を覆う、レイからの距離(世界の長さ)。Three.js の点は、一辺が サイズ x tan(視野角/2) の四角で
+    // 描かれるので、その外接円の半径(半辺 x √2)にする。半辺にすると、四角の角で覆っている手前の点を見落とし、隠れた印を選んでしまう。
+    const minWidthM = (this.pointSize / 2) * Math.tan((this.camera.fov * Math.PI) / 360) * Math.SQRT2;
     entry.group.updateMatrixWorld(true);
     // Points の当たりは円柱なので、スキャンの遠い端での幅で広めに集める。奥行きに応じた幅への絞り込みは pick.js が行う。
     const { center, radius } = entry.points.geometry.boundingSphere;
@@ -227,7 +236,7 @@ export class PointViewer {
     }));
     const { origin, direction } = this.raycaster.ray;
     const ray = { origin: origin.toArray(), direction: direction.toArray() };
-    const best = choosePick(ray, hits, centers, { pxWorld, minWidthM });
+    const best = choosePick(ray, hits, centers, { pxWorld, minWidthM, frontBandM: this.pick.bandM });
     return best ? best.position.map((v, i) => v - entry.placement[i]) : null;
   }
 

@@ -81,6 +81,15 @@ class Config:
     center_point_scale: float
     # ビューアの最初の置き場所で、TとSの外形の横があく幅(m)。
     scan_gap_m: float
+    # ビューアの地面の格子:一辺の長さ(m)、刻み(m)、色。
+    grid_size_m: float
+    grid_step_m: float
+    grid_color: tuple[int, int, int]
+    # ビューアで印を押すときの当たり:手前の面とみなす奥行きの幅(m)、マウス・ペン・指の当たりの幅(画面上の px)。
+    pick_band_m: float
+    pick_px_mouse: float
+    pick_px_pen: float
+    pick_px_touch: float
     # 位置の基準にする物の名前(OBJ の o の名前)。None のときはモデル全体。
     anchor: str | None
     # スキャンの点から外す物の名前。
@@ -118,16 +127,16 @@ def _parse_name(table: dict, where: str) -> str:
     return name
 
 
-def _parse_color(table: dict, where: str) -> tuple[int, int, int] | None:
-    if "color" not in table:
+def _parse_color(table: dict, where: str, key: str = "color") -> tuple[int, int, int] | None:
+    if key not in table:
         return None
-    value = table["color"]
+    value = table[key]
     if (
         not isinstance(value, list)
         or len(value) != 3
         or not all(isinstance(c, int) and not isinstance(c, bool) and 0 <= c <= 255 for c in value)
     ):
-        raise ConfigError(f"{where}.color: 0〜255の整数3つ(R, G, B)の配列である必要があります(値: {value!r})")
+        raise ConfigError(f"{where}.{key}: 0〜255の整数3つ(R, G, B)の配列である必要があります(値: {value!r})")
     return (value[0], value[1], value[2])
 
 
@@ -303,6 +312,12 @@ def parse_config(data: dict, base_dir: Path) -> Config:
         if m.color in used:
             raise ConfigError(f"marker[{i}].color: {used[m.color]} と同じ色です(値: {list(m.color)})")
         used[m.color] = f"marker[{i}]"
+    grid_size = _positive(viewer, "grid_size_m", "viewer", default=6.0)
+    grid_step = _positive(viewer, "grid_step_m", "viewer", default=0.5)
+    if grid_step > grid_size:
+        raise ConfigError(
+            f"viewer.grid_step_m: viewer.grid_size_m({grid_size})以下である必要があります(値: {grid_step})"
+        )
     min_points = data.get("marker_min_points", 12)
     if isinstance(min_points, bool) or not isinstance(min_points, int) or min_points < 1:
         raise ConfigError(f"marker_min_points: 1以上の整数である必要があります(値: {min_points!r})")
@@ -321,6 +336,13 @@ def parse_config(data: dict, base_dir: Path) -> Config:
         marker_min_points=min_points,
         center_point_scale=_positive(viewer, "center_point_scale", "viewer", default=2.0),
         scan_gap_m=_positive(viewer, "scan_gap_m", "viewer", default=0.5),
+        grid_size_m=grid_size,
+        grid_step_m=grid_step,
+        grid_color=_parse_color(viewer, "viewer", "grid_color") or (48, 54, 61),
+        pick_band_m=_positive(viewer, "pick_band_m", "viewer", default=0.05),
+        pick_px_mouse=_positive(viewer, "pick_px_mouse", "viewer", default=6),
+        pick_px_pen=_positive(viewer, "pick_px_pen", "viewer", default=8),
+        pick_px_touch=_positive(viewer, "pick_px_touch", "viewer", default=14),
         anchor=anchor,
         exclude=exclude,
     )
