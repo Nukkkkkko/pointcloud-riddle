@@ -1,10 +1,12 @@
 """モデルの拡大(mesh.py)と設定の検証(config.py)のテスト。"""
 
+from pathlib import Path
+
 import numpy as np
 import open3d as o3d
 import pytest
-
 from helpers import solid_texture
+
 from pcgen.config import ConfigError, load_config, parse_config
 from pcgen.mesh import MeshError, fit_to_scale, load_target
 
@@ -12,10 +14,24 @@ GOOD = {
     "seed": 1,
     "object": {"mesh": "m.obj", "texture": "t.png", "length_m": 1.5},
     "scan": {"angular_step_deg": 0.5, "noise_sigma_m": 0.002},
-    "marker": {"radius_m": 0.03},
+    "marker": [
+        {
+            "name": "red",
+            "shape": "circle",
+            "center": [0.1, 1.2, -0.3],
+            "radius_m": 0.04,
+            "direction_deg": 180.0,
+            "depth_m": 0.12,
+            "color": [230, 25, 75],
+            "visible_in": ["Red", "Green"],
+        }
+    ],
+    "stage": [
+        {"base": "Red", "moving": "Green", "reveal": [], "threshold_mm": 20.0, "hint": "同じ色の印を選ぶ"},
+    ],
     "scanner": [
-        {"azimuth_deg": 0, "distance_m": 2.5, "height_m": 1.0},
-        {"azimuth_deg": 90, "distance_m": 2.5, "height_m": 1.0, "yaw_deg": 10},
+        {"name": "Red", "azimuth_deg": 0, "distance_m": 2.5, "height_m": 1.0, "color": [235, 110, 110]},
+        {"name": "Green", "azimuth_deg": 90, "distance_m": 2.5, "height_m": 1.0, "yaw_deg": 10},
     ],
 }
 
@@ -35,7 +51,6 @@ def modified(**changes):
 
 
 def test_longest_edge_matches_configured_length_within_1mm(tmp_path):
-    # FR1.7
     mesh = o3d.geometry.TriangleMesh.create_box(2.0, 1.0, 0.5)
     mesh.translate((5.0, -3.0, 7.0))
     fit_to_scale(mesh, 1.5)
@@ -69,13 +84,51 @@ def test_load_target_reports_missing_and_unusable_files(tmp_path):
         load_target(obj, tmp_path / "tex.png", 1.5)
 
 
-def test_valid_config_is_parsed_with_scanner_names_in_order(tmp_path):
+def with_scanner(index, **fields):
+    """GOOD のスキャナ index の項目を変えた設定。値が None の項目は取り除く。"""
+    data = modified()
+    for key, value in fields.items():
+        if value is None:
+            del data["scanner"][index][key]
+        else:
+            data["scanner"][index][key] = value
+    return data
+
+
+def test_valid_config_is_parsed_with_names_colors_and_defaults(tmp_path):
+    # FR1.2(名前)、FR1.3(色)、FR1.5(揺らし幅の既定は刻みの半分)
     config = parse_config(GOOD, tmp_path)
-    assert [s.name for s in config.scanners] == ["A", "B"]
+    assert [s.name for s in config.scanners] == ["Red", "Green"]
+    assert config.scanners[0].color == (235, 110, 110)
+    assert config.scanners[1].color is None
     assert config.scanners[0].yaw_deg is None
     assert config.scanners[1].yaw_deg == 10
     assert config.mesh_path == tmp_path / "m.obj"
+    assert config.texture_path == tmp_path / "t.png"
     assert config.angular_step_deg == 0.5
+    assert config.jitter_deg == 0.25  # 刻み0.5の半分
+    assert config.anchor is None and config.exclude == ()
+
+
+def test_optional_items_are_read_and_can_be_left_out(tmp_path):
+    # FR8(印を省く)、FR1.5(揺らし幅)、FR2.1(基準の物)、FR2.2(外す物)、R-08(テクスチャを省く)
+    data = modified(
+        **{
+            "object.anchor": "tree",
+            "object.exclude": ["deer"],
+            "scan.jitter_deg": 0.1,
+        }
+    )
+    del data["marker"]
+    del data["object"]["texture"]
+    data["scanner"][1]["color"] = [1, 2, 3]
+    config = parse_config(data, tmp_path)
+    assert config.markers == ()
+    assert config.texture_path is None
+    assert config.anchor == "tree" and config.exclude == ("deer",)
+    assert config.jitter_deg == 0.1
+    assert parse_config(modified(**{"scan.jitter_deg": 0}), tmp_path).jitter_deg == 0  # 境目:0は許す
+    assert parse_config(modified(**{"scan.jitter_deg": 0.5}), tmp_path).jitter_deg == 0.5  # 境目:刻みちょうどは許す
 
 
 @pytest.mark.parametrize(
@@ -85,15 +138,31 @@ def test_valid_config_is_parsed_with_scanner_names_in_order(tmp_path):
         ({"scan.angular_step_deg": -0.1}, "scan.angular_step_deg"),
         ({"scan.angular_step_deg": 0}, "scan.angular_step_deg"),
         ({"scan.noise_sigma_m": -1}, "scan.noise_sigma_m"),
-        ({"marker.radius_m": 0}, "marker.radius_m"),
         ({"object.length_m": "1.5"}, "object.length_m"),
         ({"seed": 1.5}, "seed"),
         ({"object.mesh": ""}, "object.mesh"),
+        ({"scan.jitter_deg": -0.01}, "scan.jitter_deg"),  # 負
+        ({"scan.jitter_deg": 0.51}, "scan.jitter_deg"),  # 刻み(0.5)より大きい
+        ({"scan.jitter_deg": "0.1"}, "scan.jitter_deg"),
+        ({"object.exclude": "deer"}, "object.exclude"),  # 配列でない
+        ({"object.exclude": ["deer", 3]}, "object.exclude"),  # 文字列でない要素
+        ({"object.exclude": [""]}, "object.exclude"),  # 空の名前
+        ({"object.anchor": 3}, "object.anchor"),
+        ({"object.anchor": "deer", "object.exclude": ["deer"]}, "object.exclude"),  # 基準を外す物に入れた
+        ({"object.texture": ""}, "object.texture"),
+        ({"marker": 3}, "marker"),
     ],
 )
 def test_invalid_config_names_the_offending_field(tmp_path, changes, field):
     with pytest.raises(ConfigError, match=field.replace(".", r"\.")):
         parse_config(modified(**changes), tmp_path)
+
+
+@pytest.mark.parametrize("yaw", ["25", True, float("nan")])
+def test_scanner_yaw_that_is_not_a_finite_number_is_rejected(tmp_path, yaw):
+    # FR1.4、NFR8: 向きが数値でないときは、どのスキャナの yaw_deg かを示して止まる。
+    with pytest.raises(ConfigError, match=r"scanner\[1\]\.yaw_deg"):
+        parse_config(with_scanner(1, yaw_deg=yaw), tmp_path)
 
 
 def test_scanner_with_nonpositive_distance_is_rejected(tmp_path):
@@ -103,6 +172,56 @@ def test_scanner_with_nonpositive_distance_is_rejected(tmp_path):
         parse_config(bad, tmp_path)
 
 
+@pytest.mark.parametrize(
+    "name",
+    ["", "has space", "日本語", "a" * 17, "Red!", 5],
+)
+def test_scanner_name_outside_the_rule_is_rejected(tmp_path, name):
+    # FR1.2: 英数字と _、- の1〜16文字
+    with pytest.raises(ConfigError, match=r"scanner\[0\]\.name"):
+        parse_config(with_scanner(0, name=name), tmp_path)
+
+
+def test_scanner_name_at_the_limits_is_accepted(tmp_path):
+    for name in ("a" * 16, "x", "Blue_2-b"):
+        data = with_scanner(0, name=name)
+        data["marker"][0]["visible_in"] = [name]  # 印と段は、スキャンの名前で指す
+        data["stage"][0]["base"] = name
+        assert parse_config(data, tmp_path).scanners[0].name == name
+
+
+def test_missing_and_duplicate_scanner_names_are_rejected(tmp_path):
+    with pytest.raises(ConfigError, match=r"scanner\[0\]\.name.*必須"):
+        parse_config(with_scanner(0, name=None), tmp_path)
+    with pytest.raises(ConfigError, match=r"scanner\[1\]\.name.*重なって"):
+        parse_config(with_scanner(1, name="Red"), tmp_path)
+    with pytest.raises(ConfigError, match=r"scanner\[1\]\.name.*重なって"):
+        parse_config(with_scanner(1, name="red"), tmp_path)  # 大文字小文字だけの違いも重なり
+
+
+@pytest.mark.parametrize(
+    "color",
+    [[256, 0, 0], [-1, 0, 0], [1.5, 0, 0], [1, 2], [1, 2, 3, 4], "red", [True, 0, 0], 5],
+)
+def test_invalid_scanner_color_is_rejected(tmp_path, color):
+    # FR1.3: 0〜255の整数3つ
+    with pytest.raises(ConfigError, match=r"scanner\[0\]\.color"):
+        parse_config(with_scanner(0, color=color), tmp_path)
+
+
+def test_color_boundaries_are_accepted(tmp_path):
+    config = parse_config(with_scanner(0, color=[0, 128, 255]), tmp_path)
+    assert config.scanners[0].color == (0, 128, 255)
+
+
+def test_scanner_without_color_needs_a_texture(tmp_path):
+    # R-08: テクスチャがないのに、色のないスキャナがあれば止まる(どのスキャナかを示す)
+    data = modified()
+    del data["object"]["texture"]
+    with pytest.raises(ConfigError, match=r"scanner\[1\]\.color"):
+        parse_config(data, tmp_path)
+
+
 def test_load_config_reports_missing_and_broken_files(tmp_path):
     with pytest.raises(ConfigError, match="読めません"):
         load_config(tmp_path / "none.toml")
@@ -110,3 +229,236 @@ def test_load_config_reports_missing_and_broken_files(tmp_path):
     broken.write_text("seed = [")
     with pytest.raises(ConfigError, match="書式"):
         load_config(broken)
+
+
+# ---- 印と段の設定(FR1、FR15) ----
+
+
+def with_item(table, index=0, **fields):
+    """GOOD の [[marker]] / [[stage]] の index 番目の項目を変えた設定。値が None の項目は取り除く。"""
+    data = modified()
+    for key, value in fields.items():
+        if value is None:
+            del data[table][index][key]
+        else:
+            data[table][index][key] = value
+    return data
+
+
+def test_markers_stages_and_viewer_values_are_parsed_with_defaults(tmp_path):
+    # FR1、FR1.1、FR15、FR15.1、FR15.2: 本物かダミーかの既定は本物。大きさの倍率と最低点数は既定がある。
+    config = parse_config(GOOD, tmp_path)
+    (marker,) = config.markers
+    assert (marker.name, marker.shape, marker.center) == ("red", "circle", (0.1, 1.2, -0.3))
+    assert (marker.radius_m, marker.direction_deg, marker.depth_m) == (0.04, 180.0, 0.12)
+    assert marker.color == (230, 25, 75) and marker.visible_in == ("Red", "Green") and marker.dummy is False
+    (stage,) = config.stages
+    assert (stage.base, stage.moving, stage.reveal, stage.threshold_mm) == ("Red", "Green", (), 20.0)
+    assert stage.hint == "同じ色の印を選ぶ"
+    assert config.center_point_scale == 2.0 and config.marker_min_points == 12
+    assert config.pick_depth_band_m == 0.05
+    data = modified(viewer={"center_point_scale": 3.0, "pick_depth_band_m": 0.1}, marker_min_points=5)
+    data["marker"][0]["dummy"] = True
+    config = parse_config(data, tmp_path)
+    assert config.center_point_scale == 3.0 and config.marker_min_points == 5 and config.markers[0].dummy
+    assert config.pick_depth_band_m == 0.1
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("name", ""),
+        ("shape", "star"),  # このイテレーションは circle だけ
+        ("center", [1, 2]),
+        ("center", [1, 2, "3"]),
+        ("radius_m", 0),
+        ("direction_deg", "180"),
+        ("depth_m", -0.1),
+        ("color", [256, 0, 0]),
+        ("dummy", "yes"),
+        ("visible_in", ["Red", "Nowhere"]),  # 知らないスキャン名
+        ("visible_in", []),
+        ("visible_in", ["Red", "Red"]),  # 同じスキャンが2回
+    ],
+)
+def test_invalid_marker_item_names_the_marker_and_the_field(tmp_path, field, value):
+    with pytest.raises(ConfigError, match=rf"marker\[0\]\.{field}"):
+        parse_config(with_item("marker", **{field: value}), tmp_path)
+
+
+@pytest.mark.parametrize(
+    "field", ["name", "shape", "center", "radius_m", "direction_deg", "depth_m", "color", "visible_in"]
+)
+def test_missing_marker_item_is_rejected_with_its_name(tmp_path, field):
+    with pytest.raises(ConfigError, match=rf"marker\[0\]\.{field}.*必須"):
+        parse_config(with_item("marker", **{field: None}), tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("color", "other"),
+    [
+        ([230, 25, 75], r"marker\[0\]"),  # ほかの印と同じ色
+        ([235, 110, 110], r"scanner\[0\]"),  # スキャナのベース色と同じ
+    ],
+)
+def test_marker_color_that_clashes_with_another_marker_or_a_scanner_color_is_rejected(tmp_path, color, other):
+    # 印の色が重なると、色だけでは印を見分けられない。
+    data = modified()
+    data["marker"].append({**data["marker"][0], "name": "second", "color": color})
+    with pytest.raises(ConfigError, match=rf"marker\[1\]\.color.*{other}"):
+        parse_config(data, tmp_path)
+
+
+def test_duplicate_marker_names_and_old_marker_table_are_rejected(tmp_path):
+    # FR1.2: 名前の重なりは番号つきで。FR1.4: 古い [marker] は、[[marker]] への書き直しを案内する。
+    data = modified()
+    data["marker"].append(dict(data["marker"][0]))
+    with pytest.raises(ConfigError, match=r"marker\[1\]\.name.*重なって"):
+        parse_config(data, tmp_path)
+    with pytest.raises(ConfigError, match=r"\[\[marker\]\]"):
+        parse_config(modified(marker={"radius_m": 0.03}), tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("base", "Nowhere"),  # 知らないスキャン名(FR15.3)
+        ("moving", "Red"),  # base と同じ
+        ("reveal", ["Red"]),  # base と同じ
+        ("reveal", ["Green"]),  # moving と同じ
+        ("reveal", ["Nowhere"]),
+        ("threshold_mm", 0),
+        ("hint", 3),
+        ("hint", None),
+        ("base", None),
+    ],
+)
+def test_invalid_stage_item_names_the_stage_and_the_field(tmp_path, field, value):
+    with pytest.raises(ConfigError, match=rf"stage\[0\]\.{field}"):
+        parse_config(with_item("stage", **{field: value}), tmp_path)
+
+
+def test_config_needs_at_least_one_stage_and_positive_viewer_values(tmp_path):
+    data = modified()
+    del data["stage"]
+    with pytest.raises(ConfigError, match=r"stage"):
+        parse_config(data, tmp_path)
+    with pytest.raises(ConfigError, match=r"viewer\.center_point_scale"):
+        parse_config(modified(viewer={"center_point_scale": 0}), tmp_path)
+    for value in (0, -0.05):
+        with pytest.raises(ConfigError, match=r"viewer\.pick_depth_band_m"):
+            parse_config(modified(viewer={"pick_depth_band_m": value}), tmp_path)
+    with pytest.raises(ConfigError, match=r"viewer: テーブル"):  # テーブルでない
+        parse_config(modified(viewer=3), tmp_path)
+    with pytest.raises(ConfigError, match=r"marker_min_points"):
+        parse_config(modified(marker_min_points=0), tmp_path)
+
+
+# ---- 物の名前の読み込みと、基準の物の中心(FR2.1、FR2.2) ----
+
+HOLIDAY_OBJ = Path(__file__).resolve().parents[1] / "assets" / "holiday" / "tree_with_reindeer.obj"
+# ツリーは高さ1、トナカイは高さ0(基準の物の底面と、モデル全体の底面が違う)。
+TWO_OBJECTS = "o tree\nv 0 1 0\nv 2 1 0\nv 0 1 2\nf 1 2 3\no deer\nv 4 0 0\nv 6 0 0\nv 4 0 2\nf 4 5 6\n"
+
+
+def write_obj(tmp_path, text, name="m.obj"):
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def object_vertices(target, name):
+    """物 name の三角形が使う頂点(実寸に拡大したあと)。"""
+    (object_id,) = target.object_ids([name])
+    triangles = np.asarray(target.mesh.triangles)[target.triangle_objects == object_id]
+    return np.asarray(target.mesh.vertices)[np.unique(triangles)]
+
+
+def test_real_model_splits_into_tree_and_reindeer_triangles():
+    # FR2.2: 物の名前は2つ。三角形はツリー762、トナカイ870。
+    target = load_target(HOLIDAY_OBJ, None, 2.29, anchor="tree-decorated-snow", exclude=["reindeer"])
+    assert target.object_names == ("tree-decorated-snow", "reindeer")
+    assert np.bincount(target.triangle_objects).tolist() == [762, 870]
+    assert len(target.triangle_objects) == len(target.mesh.triangles)
+    assert target.texture is None  # テクスチャを省いても読める
+
+
+def test_real_model_tree_is_centered_on_the_origin_and_floor_is_zero():
+    # R-03: 水平はツリーの外形の中心(1 mm以内)、高さはモデル全体の底面が0。
+    target = load_target(HOLIDAY_OBJ, None, 2.29, anchor="tree-decorated-snow")
+    tree = object_vertices(target, "tree-decorated-snow")
+    center = (tree.min(axis=0) + tree.max(axis=0)) / 2
+    assert abs(center[0]) < 0.001 and abs(center[2]) < 0.001
+    all_vertices = np.asarray(target.mesh.vertices)
+    assert all_vertices[:, 1].min() == pytest.approx(0.0, abs=1e-9)
+    assert np.ptp(all_vertices, axis=0).max() == pytest.approx(2.29, abs=0.001)
+    # トナカイはツリーの横(ツリーの軸から1 m以上離れた所)にあり、モデル全体の中心ではなくツリーが原点
+    deer = object_vertices(target, "reindeer")
+    assert deer[:, 2].mean() > 1.0
+
+
+def test_open3d_keeps_the_triangle_order_of_the_obj_faces():
+    # 物の番号は OBJ の面の並びで付けるので、Open3D が三角形を同じ順に読むことを本物のモデルで確かめる。
+    mesh = o3d.io.read_triangle_mesh(str(HOLIDAY_OBJ))
+    read = np.asarray(mesh.vertices)[np.asarray(mesh.triangles)]
+    positions, faces = [], []
+    for line in HOLIDAY_OBJ.read_text(encoding="utf-8").splitlines():
+        if line.startswith("v "):
+            positions.append([float(x) for x in line.split()[1:4]])
+        elif line.startswith("f "):
+            ids = [int(token.split("/")[0]) - 1 for token in line.split()[1:]]
+            faces.extend([ids[0], ids[k], ids[k + 1]] for k in range(1, len(ids) - 1))
+    expected = np.asarray(positions)[np.asarray(faces)]
+    assert np.abs(read - expected).max() < 1e-5
+
+
+def test_anchor_sets_the_horizontal_origin_but_floor_uses_the_whole_model(tmp_path):
+    # R-03: いちばん長い辺は6なので、3.0 にすると倍率0.5。
+    obj = write_obj(tmp_path, TWO_OBJECTS)
+    anchored = load_target(obj, None, 3.0, anchor="tree")
+    tree = object_vertices(anchored, "tree")
+    assert tree[:, 0].min() == pytest.approx(-0.5) and tree[:, 0].max() == pytest.approx(0.5)
+    assert tree[:, 2].min() == pytest.approx(-0.5) and tree[:, 2].max() == pytest.approx(0.5)
+    assert np.asarray(anchored.mesh.vertices)[:, 1].min() == pytest.approx(0.0)  # 底面はモデル全体
+    assert tree[:, 1].min() == pytest.approx(1.0 * 0.5)  # ツリーの底面は、ツリーではなく全体に合わせた高さ
+    # 基準を決めないと、これまでどおりモデル全体の中心が原点
+    whole = load_target(obj, None, 3.0)
+    vertices = np.asarray(whole.mesh.vertices)
+    assert vertices[:, 0].min() == pytest.approx(-1.5) and vertices[:, 0].max() == pytest.approx(1.5)
+
+
+def test_model_without_object_lines_is_one_unnamed_object(tmp_path):
+    obj = write_obj(tmp_path, "v 0 0 0\nv 2 0 0\nv 0 1 0\nv 1 1 1\nf 1 2 3\nf 2 3 4\n")
+    target = load_target(obj, None, 2.0)
+    assert target.object_names == ("",)
+    assert target.triangle_objects.tolist() == [0, 0]
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"anchor": "forest"}, r"object\.anchor.*'forest'"),  # モデルにない名前
+        ({"exclude": ["forest"]}, r"object\.exclude.*'forest'"),
+        ({"exclude": ["tree", "deer"]}, r"object\.exclude.*すべて"),  # 全部を外す
+        ({"anchor": "empty"}, r"object\.anchor: 物 'empty' に三角形がありません"),
+    ],
+)
+def test_names_that_do_not_work_for_the_model_stop_with_the_offending_item(tmp_path, kwargs, message):
+    obj = write_obj(tmp_path, TWO_OBJECTS + "o empty\n")
+    with pytest.raises(MeshError, match=message):
+        load_target(obj, None, 6.0, **kwargs)
+
+
+@pytest.mark.parametrize(("face", "count"), [("f 1 2 3 4", 4), ("f 1 2", 2)])
+def test_face_that_is_not_a_triangle_is_refused(tmp_path, face, count):
+    # R-02: 三角形でない面(四角形、頂点2つ)があると、直し方を示して止まる。
+    obj = write_obj(tmp_path, f"o a\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\nf 1 2 3\n{face}\n")
+    with pytest.raises(MeshError, match=rf"三角形でない面があります\(頂点{count}つ\).*三角形に分けて書き出し直して"):
+        load_target(obj, None, 1.0)
+
+
+def test_obj_whose_face_count_differs_from_open3d_is_refused(tmp_path):
+    # R-02: f の行から数えた三角形と Open3D が読んだ三角形の数が違うと止まる(f の後ろがタブの行は数えない)。
+    obj = write_obj(tmp_path, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf\t1 2 3\n")
+    with pytest.raises(MeshError, match=r"三角形の数\(0\)が、読み込んだ三角形の数\(1\)と合いません"):
+        load_target(obj, None, 1.0)

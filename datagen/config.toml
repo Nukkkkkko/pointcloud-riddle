@@ -1,46 +1,145 @@
 # 点群データ生成の既定の設定。パスはこのファイルのあるフォルダからの相対パス。
 # 設定を変えたら、リポジトリのルートで次を実行すると作り直せる。
 #   uv run --project datagen pcgen --config datagen/config.toml --out site/data
+#
+# 色、向き、乱数の種、揺らし幅、スキャナの位置は、どれも仮の値。あとから差し替えられる。
 
-# 印の選び方と、yaw_deg を省いたスキャナの向きを決める乱数の種。同じ値なら同じ結果になる。
+# yaw_deg を省いたスキャナの向きと、距離のノイズ、レイの揺らしを決める乱数の種。同じ値なら同じ結果になる。
 seed = 42
 
+# 印が「写る」とみなす、塗った点の最低数。印ごとの visible_in の確かめに使う。
+# (見出し [scan] などの後ろに書くと、そのテーブルの項目になって読まれない。見出しより前に書く)
+marker_min_points = 12
+
 [object]
-# 対象物のモデル(差し替え可能)。メッシュはUVつきのOBJ、テクスチャはPNG。
-mesh = "assets/spot/spot_triangulated.obj"
-texture = "assets/spot/spot_texture.png"
+# 対象物のモデル(差し替え可能)。1つのOBJにツリーとトナカイが入っている。
+# 面が三角形だけのモデルが要る(四角形以上の面があると止まる。三角形に分けて書き出し直す)。
+# テクスチャは使わない(スキャナのベース色で塗る)。使うときは texture = "<PNGのパス>" を足す。
+mesh = "assets/holiday/tree_with_reindeer.obj"
 # いちばん長い辺の実寸(メートル)。底面は高さ0にそろえる。
-length_m = 1.5
+length_m = 2.29
+# 位置の基準にする物(OBJ の o の名前)。この物の水平の外形の中心が、共通の座標の原点になる。
+anchor = "tree-decorated-snow"
+# スキャンの点から外す物。外した物の点は、正解ファイルと同じ場所に別に書き出す。
+exclude = ["reindeer"]
 
 [scan]
 # レーザーを飛ばす角度の刻み(度)。小さいほど点が増える。
-angular_step_deg = 0.1
+angular_step_deg = 0.15
+# レイごとに、水平と垂直の角度へ足す乱数の幅(度。±この値)。0以上、刻み以下。省くと刻みの半分。
+jitter_deg = 0.075
 # 距離に加えるノイズの標準偏差(メートル)。
 noise_sigma_m = 0.002
 
-[marker]
-# 対応点の印の半径(メートル)。
-radius_m = 0.03
+[viewer]
+# 中心の点の大きさ。ほかの点の何倍か。
+center_point_scale = 2.0
+# 点を選ぶとき、いちばん手前の当たりから、この奥行き(m)の中にある中心の点を優先する。
+pick_depth_band_m = 0.05
 
-# スキャナは書いた順に A、B、C、... と呼ぶ。隣り合うスキャナの間に印を置く。
-# azimuth_deg: 対象物の周りの方位、distance_m: 水平距離、height_m: 高さ。
+# 段の設定。上から段1、段2、…。スキャンは名前(下の [[scanner]] の name)で指す。
+# base: 基準、moving: 動かす、reveal: つながると現れる。3つはすべて違うスキャンにする。
+# threshold_mm: つながったと判定する、ずれの境の値(mm)。hint: 位置合わせの欄の上に出す説明(仮の文)。
+[[stage]]
+base = "Blue"
+moving = "Green"
+reveal = ["Red"]
+threshold_mm = 20.0
+hint = "BlueとGreenの両方にある同じ色の印の中心を、Blue、Greenの順に3組選んでください。"
+
+# 印は、1つずつ書く。ここにあるのは段1の色の丸(本物は赤・黄・白、ダミーは桃と黒)。場所は仮の値で、
+# datagen/trials/it2_discs.py で選んだ(段2・段3の印の場所を空け、互いに離し、偽の組のずれが境の値の2倍以上になるように)。
+# 色は、スキャナのベース色とも、ほかの印とも違う色にする(重なると止まる)。
+#   name: 正解ファイルとエラーで印を指す名前(重ならない)
+#   shape: いまは "circle" だけ
+#   center: 共通の座標(m)。面の上の点にする
+#   radius_m: 丸の半径(m)
+#   direction_deg: 型抜きの方角。スキャナの azimuth_deg と同じ測り方で、この方角から原点の縦軸へ向かう向きに塗る
+#   depth_m: 型抜きの奥行き(中心から前後にこの範囲の点を塗る)
+#   dummy: 本物かダミーか(省くと本物)
+#   visible_in: 写るはずのスキャン。写り方が違うと(写るはずのスキャンに最低点数がない、ほかのスキャンに塗れる)、データ生成が止まる
+[[marker]]
+name = "red"
+shape = "circle"
+center = [-0.562, 0.493, -0.138]
+radius_m = 0.04
+direction_deg = 180.0
+depth_m = 0.12
+color = [230, 25, 75]
+dummy = false
+visible_in = ["Blue", "Green"]
+
+[[marker]]
+name = "yellow"
+shape = "circle"
+center = [-0.380, 0.676, 0.112]
+radius_m = 0.04
+direction_deg = 180.0
+depth_m = 0.12
+color = [255, 225, 25]
+dummy = false
+visible_in = ["Blue", "Green"]
+
+[[marker]]
+name = "white"
+shape = "circle"
+center = [-0.311, 1.085, -0.213]
+radius_m = 0.04
+direction_deg = 180.0
+depth_m = 0.12
+color = [255, 255, 255]
+dummy = false
+visible_in = ["Blue", "Green"]
+
+# ダミー:桃はBlueだけ、黒はGreenだけに写る。どちらもRedには写らない。
+# 黒は濃い灰色にする(背景との明暗の差が小さい真っ黒だと、点の抜けた穴に見える)。
+[[marker]]
+name = "pink"
+shape = "circle"
+center = [0.167, 1.619, -0.194]
+radius_m = 0.04
+direction_deg = 157.5
+depth_m = 0.12
+color = [255, 150, 210]
+dummy = true
+visible_in = ["Blue"]
+
+[[marker]]
+name = "black"
+shape = "circle"
+center = [-0.216, 0.597, 0.419]
+radius_m = 0.04
+direction_deg = 157.5
+depth_m = 0.12
+color = [80, 80, 80]
+dummy = true
+visible_in = ["Green"]
+
+# スキャナは3台。名前(name)は画面とファイル名に出る(英数字と _、- の1〜16文字)。
+# 作業用の名前:Red = A、Green = S、Blue = T。
+# azimuth_deg: 原点の周りの方位、distance_m: 水平距離、height_m: 高さ。
 # yaw_deg: スキャナの水平方向の向き。省くと seed から決める。
+# color: ベース色(RGB)。省くとテクスチャの色になる。
 [[scanner]]
-azimuth_deg = 0
-distance_m = 2.5
-height_m = 1.0
-
-[[scanner]]
+name = "Red"
 azimuth_deg = 90
-distance_m = 2.5
+distance_m = 3.5
 height_m = 1.0
+yaw_deg = 25
+color = [235, 110, 110]
 
 [[scanner]]
-azimuth_deg = 180
-distance_m = 2.5
+name = "Green"
+azimuth_deg = 135
+distance_m = 3.5
 height_m = 1.0
+yaw_deg = 140
+color = [110, 215, 120]
 
 [[scanner]]
-azimuth_deg = 270
-distance_m = 2.5
+name = "Blue"
+azimuth_deg = 225
+distance_m = 3.5
 height_m = 1.0
+yaw_deg = 290
+color = [90, 150, 235]

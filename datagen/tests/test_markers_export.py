@@ -1,23 +1,89 @@
-"""印の配置(markers.py)、正解ファイルとバイナリの書き出し(export.py)、コマンド(cli.py)のテスト。
+"""既定の設定での通しの確認(コマンド cli.py)、バイナリと一覧の書き出し(export.py)、印の配置(markers.py)のテスト。
 
-印の配置と正解の確認だけは、本物のSpotを使う(既定の設定で生成する)。
+既定の設定での通しの確認だけは、本物のツリーとトナカイのモデルで1回データを作る(モジュールで共有)。
+印の塗り方や書き出しの細かい動きは、合成した箱で確かめる。
 """
 
 import dataclasses
 import json
+import math
+import re
+import tomllib
+from itertools import combinations, permutations
 from pathlib import Path
 
 import numpy as np
+import open3d as o3d
 import pytest
+from helpers import box_target, grid_residuals, mean_error_mm, pose, two_boxes_target
 
-from helpers import box_target, pose
 from pcgen.cli import generate, main
-from pcgen.config import load_config
-from pcgen.export import write_ground_truth, write_scans
-from pcgen.markers import PALETTE, MarkerPlacementError, place_markers
-from pcgen.scanner import build_scene, scan
+from pcgen.config import MarkerSpec, load_config, parse_config
+from pcgen.export import ExportError, write_excluded, write_ground_truth, write_scans
+from pcgen.markers import MarkerPlacementError, center_points, check_visibility, paint_markers
+from pcgen.mesh import load_target
+from pcgen.scanner import build_scene, scan, split_by_objects, yaw_matrix
 
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config.toml"
+# NFR1:ツリーの点数の範囲(スキャンの名前 → (下限, 上限))。仮の位置・刻みでの試作から決めた値。
+POINT_RANGES = {"Red": (10_016, 15_022), "Green": (13_335, 20_001), "Blue": (13_157, 19_735)}
+# 段2・段3で印を置く場所(共通の座標)。星1、スート9、ダミーのスート10。
+# 値の出どころは、datagen/trials/it2_discs.py の出力(RESERVED_SPOTS)。
+RESERVED_SPOTS = [
+    (-0.102, 0.461, 0.565),  # 星
+    (0.056, 0.878, 0.424),  # スート
+    (-0.091, 1.684, 0.173),  # スート
+    (-0.003, 1.262, 0.325),  # スート
+    (-0.353, 0.924, 0.270),  # スート
+    (-0.400, 0.471, 0.445),  # スート
+    (0.004, 2.086, 0.065),  # スート
+    (-0.264, 1.214, 0.056),  # スート
+    (0.250, 0.497, 0.517),  # スート
+    (-0.566, 0.487, 0.123),  # スート
+    (-0.473, 0.513, -0.348),  # ダミーのスート
+    (-0.158, 1.383, -0.291),  # ダミーのスート
+    (-0.168, 0.887, -0.383),  # ダミーのスート
+    (-0.079, 0.116, -0.129),  # ダミーのスート
+    (-0.082, 0.478, -0.580),  # ダミーのスート
+    (-0.362, 0.755, -0.105),  # ダミーのスート
+    (-0.042, 1.724, -0.183),  # ダミーのスート
+    (0.173, 0.777, -0.329),  # ダミーのスート
+    (0.103, 1.132, -0.266),  # ダミーのスート
+    (0.487, 0.546, 0.184),  # ダミーのスート
+]
+
+
+def read_scans(directory: Path, manifest_name: str) -> dict[str, dict]:
+    """一覧(manifest)に従ってバイナリを読み、スキャンの名前ごとに位置・色・反射強度を返す。"""
+    manifest = json.loads((directory / manifest_name).read_text(encoding="utf-8"))
+    scans = {}
+    for entry in manifest["scans"]:
+        n = entry["count"]
+        data = (directory / entry["file"]).read_bytes()
+        assert len(data) == 16 * n, entry["file"]
+        offsets = entry["offsets"]
+        scans[entry["name"]] = {
+            "file": entry["file"],
+            "count": n,
+            "points": np.frombuffer(data, dtype="<f4", count=3 * n, offset=offsets["position"]).reshape(n, 3),
+            "colors": np.frombuffer(data, dtype=np.uint8, count=3 * n, offset=offsets["color"]).reshape(n, 3),
+            "intensity": np.frombuffer(data, dtype=np.uint8, count=n, offset=offsets["intensity"]),
+        }
+    return scans
+
+
+def to_world(points, transform):
+    rotation, translation = np.array(transform["rotation"]), np.array(transform["translation"])
+    return points.astype(np.float64) @ rotation.T + translation
+
+
+def distance_to(mesh_triangles_mask, target, points):
+    """モデルの一部(三角形の真偽値で選ぶ)から、各点までの最短距離。"""
+    triangles = np.asarray(target.mesh.triangles)[mesh_triangles_mask]
+    part = o3d.geometry.TriangleMesh(target.mesh.vertices, o3d.utility.Vector3iVector(triangles))
+    scene = o3d.t.geometry.RaycastingScene()
+    scene.add_triangles(o3d.t.geometry.TriangleMesh.from_legacy(part))
+    return scene.compute_distance(o3d.core.Tensor(points.astype(np.float32))).numpy()
 
 
 @pytest.fixture(scope="module")
@@ -26,160 +92,718 @@ def config():
 
 
 @pytest.fixture(scope="module")
-def spot_run(config):
-    scans, markers = generate(config)
-    return scans, markers
+def roles(config):
+    """段1の、基準(T)、動かす(S)、つながると現れる(A)のスキャンの名前。"""
+    stage = config.stages[0]
+    return stage.base, stage.moving, stage.reveal[0]
 
 
-def test_four_scans_get_three_junctions_of_three_distinct_markers(config, spot_run):
-    # FR1.6, FR1.2
-    scans, markers = spot_run
-    assert [s.name for s in scans] == ["A", "B", "C", "D"]
-    assert len(markers) == 9
-    assert {m.junction for m in markers} == {"A-B", "B-C", "C-D"}
-    assert len({m.color for m in markers}) == 9  # 色はすべて異なる
-
-    by_name = {s.name: s for s in scans}
-    for m in markers:
-        first, second = m.junction.split("-")
-        for name in (first, second):  # 各印の点が両方のスキャンにある
-            painted = np.all(by_name[name].colors == m.color, axis=1)
-            assert painted.sum() >= 10, (m.junction, m.index, name)
+@pytest.fixture(scope="module")
+def built(tmp_path_factory):
+    """既定の設定で1回作る。(ビューア向けの出力先、正解ファイルの出力先)を返す。"""
+    root = tmp_path_factory.mktemp("default_run")
+    site, out = root / "site_data", root / "out"
+    code = main(["--config", str(DEFAULT_CONFIG), "--out", str(site), "--ground-truth", str(out / "ground_truth.json")])
+    assert code == 0
+    return site, out
 
 
-def test_three_markers_of_a_junction_are_apart_and_not_collinear(config, spot_run):
-    # FR1.6: 互いに体長の15%以上離れ、三角形の最小の角が20°以上。
-    _, markers = spot_run
-    for junction in ("A-B", "B-C", "C-D"):
-        a, b, c = (m.center for m in markers if m.junction == junction)
-        sides = [np.linalg.norm(a - b), np.linalg.norm(b - c), np.linalg.norm(a - c)]
-        assert min(sides) >= 0.15 * config.length_m
-        cosines = [
-            np.dot(q - p, r - p) / (np.linalg.norm(q - p) * np.linalg.norm(r - p))
-            for p, q, r in ((a, b, c), (b, a, c), (c, a, b))
+@pytest.fixture(scope="module")
+def scans(built):
+    return read_scans(built[0], "manifest.json")
+
+
+@pytest.fixture(scope="module")
+def reindeer(built):
+    return read_scans(built[1], "reindeer_manifest.json")
+
+
+@pytest.fixture(scope="module")
+def truth(built):
+    data = json.loads((built[1] / "ground_truth.json").read_text(encoding="utf-8"))
+    return data, {t["name"]: t for t in data["scans"]}
+
+
+@pytest.fixture(scope="module")
+def target(config):
+    return load_target(config.mesh_path, config.texture_path, config.length_m, config.anchor, config.exclude)
+
+
+def test_default_config_makes_three_scans_named_red_green_blue(scans):
+    # FR1.1、FR1.2
+    assert list(scans) == ["Red", "Green", "Blue"]
+    assert [scans[n]["file"] for n in scans] == ["scan_Red.bin", "scan_Green.bin", "scan_Blue.bin"]
+
+
+def test_default_config_values_match_the_requirements(config):
+    # FR1.1、FR1.3、FR1.4、FR1.5、FR1.6、FR2.1、FR2.2、FR8
+    assert config.mesh_path == DEFAULT_CONFIG.parent / "assets" / "holiday" / "tree_with_reindeer.obj"
+    assert config.texture_path is None
+    assert config.length_m == 2.29 and config.angular_step_deg == 0.15
+    assert config.jitter_deg == pytest.approx(0.075)
+    assert config.anchor == "tree-decorated-snow" and config.exclude == ("reindeer",)
+    # FR3: 本物3つ(赤、黄、白。TとSに写る)と、ダミー2つ(桃はTだけ、黒はSだけ)。色の丸だけ。
+    assert [(m.name, m.shape, m.dummy, m.visible_in) for m in config.markers] == [
+        ("red", "circle", False, ("Blue", "Green")),
+        ("yellow", "circle", False, ("Blue", "Green")),
+        ("white", "circle", False, ("Blue", "Green")),
+        ("pink", "circle", True, ("Blue",)),
+        ("black", "circle", True, ("Green",)),
+    ]
+    assert (config.marker_min_points, config.center_point_scale, config.pick_depth_band_m) == (12, 2.0, 0.05)
+    (stage,) = config.stages
+    assert (stage.base, stage.moving, stage.reveal, stage.threshold_mm) == ("Blue", "Green", ("Red",), 20.0)
+    scanners = {s.name: s for s in config.scanners}
+    assert list(scanners) == ["Red", "Green", "Blue"]
+    assert [scanners[n].color for n in scanners] == [(235, 110, 110), (110, 215, 120), (90, 150, 235)]
+    assert [scanners[n].yaw_deg for n in scanners] == [25, 140, 290]
+    assert [scanners[n].azimuth_deg for n in scanners] == [90, 135, 225]
+    assert all(s.distance_m == 3.5 and s.height_m == 1.0 for s in scanners.values())
+
+
+def test_default_config_file_writes_marker_min_points_at_the_top_level():
+    # 見出し [scan] の後ろに書くと scan.marker_min_points になり、読まれずに既定値が使われる。
+    data = tomllib.loads(DEFAULT_CONFIG.read_text(encoding="utf-8"))
+    assert "marker_min_points" in data
+    assert "marker_min_points" not in data["scan"]
+
+
+def test_ground_truth_rotations_are_the_configured_yaw_around_the_vertical_axis(config, truth):
+    # FR1.4、FR6: 正解の回転は、設定の yaw_deg だけ上下(Y)の軸まわりに回したもの。スキャナは傾けない。
+    for spec in config.scanners:
+        rotation = np.array(truth[1][spec.name]["rotation"])
+        assert np.allclose(rotation, yaw_matrix(spec.yaw_deg)), spec.name
+        assert np.allclose(rotation[1], [0.0, 1.0, 0.0]) and np.allclose(rotation[:, 1], [0.0, 1.0, 0.0])
+
+
+def test_generate_jitters_rays_by_the_configured_amount(config):
+    # FR3: generate は設定の揺らし幅でレイを揺らす。ずれは ±刻み/2 に畳んで測るので、刻みを 2° に粗くし、
+    # 揺らし幅 0.6° がそのまま測れるようにする(揺らさないと 0 近く、刻みいっぱいだと 1° 近くになる)。
+    # 刻みが粗いと印の点が足りなくなるので、印は置かない。
+    kept, *_ = generate(dataclasses.replace(config, angular_step_deg=2.0, jitter_deg=0.6, markers=()))
+    for residual in grid_residuals(kept[0].points, 2.0):
+        assert 0.4 < np.abs(residual).max() <= 0.6 + 1e-4
+
+
+def test_tree_point_counts_are_within_the_agreed_ranges(scans):
+    # NFR1
+    for name, (low, high) in POINT_RANGES.items():
+        assert low <= scans[name]["count"] <= high, (name, scans[name]["count"])
+
+
+def test_scans_have_no_reindeer_points_and_red_dropped_some(scans, reindeer, truth, target):
+    # FR2.1、FR4: スキャンの点はすべてツリーの表面の上(1 cm以内)。Red はトナカイに当たった点を外している。
+    tree = target.triangle_objects == target.object_ids(["tree-decorated-snow"])[0]
+    for name in scans:
+        points = to_world(scans[name]["points"], truth[1][name])
+        assert distance_to(tree, target, points).max() < 0.01, name
+    assert reindeer["Red"]["count"] >= 1
+
+
+def test_every_point_has_the_scanner_base_color_except_the_painted_markers(config, scans, reindeer):
+    # FR5: 印を塗った点のほかは、スキャンの色はすべてスキャナのベース色。外した点は印を塗らないので、全部ベース色。
+    marker_colors = [m.color for m in config.markers]
+    for spec in config.scanners:
+        colors = scans[spec.name]["colors"]
+        painted = np.any([np.all(colors == c, axis=1) for c in marker_colors], axis=0)
+        assert np.all(colors[~painted] == spec.color), spec.name
+        assert np.all(reindeer[spec.name]["colors"] == spec.color), spec.name
+
+
+def test_ground_truth_scanner_positions_follow_azimuth_distance_and_height(config, truth):
+    # FR2.1: 原点(ツリーの中心)から方角どおり水平3.5 m、高さ1.0 m(1 mm以内)。FR11: 変換は Red、Green、Blue の3つ。
+    _, transforms = truth
+    assert list(transforms) == ["Red", "Green", "Blue"]
+    for spec in config.scanners:
+        x, y, z = transforms[spec.name]["translation"]
+        assert x == pytest.approx(spec.distance_m * math.cos(math.radians(spec.azimuth_deg)), abs=0.001)
+        assert z == pytest.approx(spec.distance_m * math.sin(math.radians(spec.azimuth_deg)), abs=0.001)
+        assert y == pytest.approx(spec.height_m, abs=0.001)
+        assert math.hypot(x, z) == pytest.approx(3.5, abs=0.001)
+
+
+def painted_counts(config, scans):
+    """書き出したバイナリから数えた、印ごと・スキャンごとの、印の色の点の数。"""
+    return {
+        m.name: {n: int(np.all(s["colors"] == m.color, axis=1).sum()) for n, s in scans.items()} for m in config.markers
+    }
+
+
+def test_real_discs_show_in_both_scans_and_dummies_in_one_and_none_in_the_third(config, scans, roles):
+    # FR3.1〜FR3.3: 本物はTとSで12点以上、ダミーは写るはずの1つで12点以上でもう片方は0点、色の丸はどれもAで0点。
+    # 点数は、書き出したバイナリの印の色から数える(生成の中の数え方に頼らない)。
+    # 見え方は、"ok"(12点以上)、"0"(0点)、それ以外はその点数(期待に合わず、失敗の表示に出る)。
+    T, S, A = roles
+
+    def seen(n):
+        return "ok" if n >= config.marker_min_points else "0" if n == 0 else n
+
+    shown = {name: {scan: seen(n) for scan, n in c.items()} for name, c in painted_counts(config, scans).items()}
+    assert shown == {
+        "red": {T: "ok", S: "ok", A: "0"},
+        "yellow": {T: "ok", S: "ok", A: "0"},
+        "white": {T: "ok", S: "ok", A: "0"},
+        "pink": {T: "ok", S: "0", A: "0"},
+        "black": {T: "0", S: "ok", A: "0"},
+    }
+
+
+def test_discs_are_at_least_34_cm_apart_and_22_cm_from_the_spots_of_stage_2_and_3(truth):
+    # FR3.5: 印どうしの間は34cm以上(ダミーも含めた5つ)。段2・段3の印の場所(星、スート、ダミーのスート)からは22cm以上
+    # (イテレーション3と4の場所を空けておく)。
+    spots = np.array([m["center"] for m in truth[0]["markers"]])
+    assert len(spots) == 5
+    assert min(np.linalg.norm(spots[i] - spots[j]) for i, j in combinations(range(5), 2)) >= 0.34
+    assert np.linalg.norm(spots[:, None] - np.array(RESERVED_SPOTS), axis=2).min() >= 0.22
+
+
+def test_the_three_real_discs_make_a_triangle_with_no_small_angle(config):
+    # NFR5: 本物3つの中心がつくる三角形の最小の角が30°以上(ビューアが一直線とみなす10°より十分大きい)。
+    a, b, c = (np.array(m.center) for m in config.markers if not m.dummy)
+    angles = [
+        np.degrees(np.arccos((q - p) @ (r - p) / np.linalg.norm(q - p) / np.linalg.norm(r - p)))
+        for p, q, r in ((a, b, c), (b, a, c), (c, a, b))
+    ]
+    assert min(angles) >= 30.0
+
+
+def test_every_wrong_way_of_pairing_is_far_over_the_threshold_and_the_real_pairing_is_exact(config, truth):
+    # NFR4: 基準(T)の3つ × 動かす(S)の3つ × 対応のつけ方のうち、本物の3組以外の95通りは、ずれが境の値の2倍以上
+    # (ダミーを含む組み方、色の取り違え)。本物の3組は1mm以下。正解ファイルの中心の点(スキャナ座標)と、設定の境の値で測る。
+    data, _ = truth
+    stage = config.stages[0]
+    base = {m["name"]: m["centers"][stage.base] for m in data["markers"] if stage.base in m["centers"]}
+    moving = {m["name"]: m["centers"][stage.moving] for m in data["markers"] if stage.moving in m["centers"]}
+    right, wrong = [], []
+    for on_base in combinations(base, 3):
+        for chosen in combinations(moving, 3):
+            for order in permutations(chosen):
+                error = mean_error_mm([moving[n] for n in order], [base[n] for n in on_base])
+                # 同じ印を同じ順に選んだ組だけが本物(基準にだけ写る桃、動かすにだけ写る黒は、同じ組に入れない)
+                (right if on_base == order else wrong).append(error)
+    assert len(right) == 1 and len(wrong) == 95
+    assert right[0] <= 1.0
+    assert min(wrong) >= 2 * stage.threshold_mm
+
+
+def test_center_points_are_the_marker_centers_in_scanner_coordinates_and_within_5_cm_of_the_painted_points(
+    config, scans, truth
+):
+    # FR4.1: 中心の点は、印の中心(共通の座標)を、正解の変換の逆でそのスキャンの座標に直したもの(1e-6 以内)。
+    # FR9.1、R-12: 中心の点が選べるように、各スキャンで、中心の点からいちばん近い塗った点までが5cm以内。
+    # スキャンの点はスキャナ座標(書き出したバイナリ)で、中心の点も正解ファイルのスキャナ座標。
+    data, transforms = truth
+    checked = 0
+    for marker in data["markers"]:
+        color = next(m.color for m in config.markers if m.name == marker["name"])
+        for name, center in marker["centers"].items():
+            rotation, translation = np.array(transforms[name]["rotation"]), np.array(transforms[name]["translation"])
+            assert np.allclose(center, rotation.T @ (np.array(marker["center"]) - translation), atol=1e-6)
+            points = scans[name]["points"][np.all(scans[name]["colors"] == color, axis=1)]
+            assert np.linalg.norm(points - center, axis=1).min() <= 0.05, (marker["name"], name)
+            checked += 1
+    assert checked == 8  # 本物3つ × 2つのスキャン、ダミー2つ × 1つ
+
+
+def test_manifest_gives_every_painted_disc_a_center_point_and_never_says_which_is_real(built, truth, roles):
+    # NFR2: 中心の点は、ダミーにも本物と同じ形で付く(スキャンごとに、写った印すべて)。本物かダミーかは、manifest に出ない。
+    T, S, A = roles
+    manifest_path = built[0] / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    centers = {s["name"]: s["centers"] for s in manifest["scans"]}
+    assert {name: len(c) for name, c in centers.items()} == {A: 0, S: 4, T: 4}
+    assert all(set(c) == {"position", "color"} for s in centers.values() for c in s)
+    assert not re.search(r"dummy|real|本物|ダミー", manifest_path.read_text(encoding="utf-8"))
+    for name in (S, T):  # 位置と色は、正解ファイルの中心の点と同じ(座標の順に並ぶだけ)
+        expected = sorted((m["centers"][name], list(m["color"])) for m in truth[0]["markers"] if name in m["centers"])
+        assert [(c["position"], c["color"]) for c in centers[name]] == expected
+
+
+def test_manifest_has_the_stage_and_point_scale_of_the_config(config, built):
+    # FR15: 段と中心の点の大きさは、設定のとおりにビューアへ渡す。
+    manifest = json.loads((built[0] / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["stages"] == [
+        {"base": s.base, "moving": s.moving, "reveal": list(s.reveal), "threshold_mm": s.threshold_mm, "hint": s.hint}
+        for s in config.stages
+    ]
+    assert manifest["center_point_scale"] == config.center_point_scale == 2.0
+    assert manifest["pick_depth_band_m"] == config.pick_depth_band_m == 0.05
+
+
+def test_reindeer_files_are_beside_the_ground_truth_and_not_in_the_viewer_output(built, reindeer):
+    # FR10、R-06
+    site, out = built
+    assert sorted(p.name for p in out.iterdir()) == [
+        "ground_truth.json",
+        "reindeer_Blue.bin",
+        "reindeer_Green.bin",
+        "reindeer_Red.bin",
+        "reindeer_manifest.json",
+    ]
+    assert sorted(p.name for p in site.iterdir()) == [
+        "manifest.json",
+        "scan_Blue.bin",
+        "scan_Green.bin",
+        "scan_Red.bin",
+    ]
+    assert list(reindeer) == ["Red", "Green", "Blue"]
+
+
+def test_reindeer_points_land_on_the_reindeer_under_the_ground_truth_transform(reindeer, truth, target):
+    # FR10、FR11: スキャナ座標のトナカイの点に正解の変換を掛けると、トナカイの三角形の1 cm以内に来る。
+    deer = target.triangle_objects == target.object_ids(["reindeer"])[0]
+    for name in ("Red", "Green", "Blue"):
+        points = to_world(reindeer[name]["points"], truth[1][name])
+        assert distance_to(deer, target, points).max() < 0.01, name
+
+
+def test_same_config_gives_identical_bytes_and_logs_the_counts(built, scans, reindeer, truth, tmp_path, capsys):
+    # NFR3: 同じ設定で2回作ると、書き出したバイトが一致する。ログには、スキャンごとの点数と外した点数、印ごとの塗った点数が出る。
+    site, out = built
+    code = main(
+        [
+            "--config",
+            str(DEFAULT_CONFIG),
+            "--out",
+            str(tmp_path / "site"),
+            "--ground-truth",
+            str(tmp_path / "out" / "ground_truth.json"),
         ]
-        assert np.degrees(np.arccos(cosines)).min() >= 20.0
+    )
+    assert code == 0
+    for first, second in ((site, tmp_path / "site"), (out, tmp_path / "out")):
+        names = sorted(p.name for p in first.iterdir())
+        assert names == sorted(p.name for p in second.iterdir())
+        for name in names:
+            assert (first / name).read_bytes() == (second / name).read_bytes(), name
+    kept = {n: scans[n]["count"] for n in scans}
+    dropped = {n: reindeer[n]["count"] for n in reindeer}
+    expected = [f"スキャン {n}: {kept[n]:,} 点(外した点: {dropped[n]:,} 点)" for n in kept]
+    expected.append(f"合計: {sum(kept.values()):,} 点(外した点: {sum(dropped.values()):,} 点)")
+    # 印ごとに、塗った点の数(スキャンの順)も出る
+    for m in truth[0]["markers"]:
+        painted = " ".join(f"{n}={c}" for n, c in m["painted"].items())
+        expected.append(f"印 {m['name']}{'(ダミー)' if m['dummy'] else ''}: 塗った点 {painted}")
+    assert capsys.readouterr().out.splitlines()[-len(expected) :] == expected  # 前に Open3D の警告が出ることがある
 
 
-def test_ground_truth_transform_overlaps_same_colored_markers_within_1cm(spot_run, tmp_path):
-    # FR1.9: 正解ファイルの回転と移動を各スキャンに当てると、同じ色の印の中心どうしが1 cm以内で重なる。
-    scans, markers = spot_run
-    truth_path = tmp_path / "ground_truth.json"
-    write_ground_truth(scans, markers, truth_path)
-    truth = json.loads(truth_path.read_text(encoding="utf-8"))
-    transforms = {t["name"]: (np.array(t["rotation"]), np.array(t["translation"])) for t in truth["scans"]}
-
-    for m in markers:
-        centers = []
-        for name in m.junction.split("-"):
-            scan_result = next(s for s in scans if s.name == name)
-            rotation, translation = transforms[name]
-            world = scan_result.points @ rotation.T + translation
-            painted = np.all(scan_result.colors == m.color, axis=1)
-            centers.append(world[painted].mean(axis=0))
-        assert np.linalg.norm(centers[0] - centers[1]) < 0.01
-        assert np.linalg.norm(centers[0] - m.center) < 0.01
-    assert len(truth["markers"]) == 9
-
-
-def test_scan_count_follows_the_scanner_list_and_positions_change_the_result(config, spot_run):
-    # FR1.2
-    scans, _ = spot_run
-    three = dataclasses.replace(config, scanners=config.scanners[:3])
-    three_scans, three_markers = generate(three)
-    assert len(three_scans) == 3
-    assert len(three_markers) == 6
-
-    moved_spec = dataclasses.replace(config.scanners[0], azimuth_deg=20.0)
-    moved = dataclasses.replace(config, scanners=(moved_spec, *config.scanners[1:]))
-    moved_scans, _ = generate(moved)
-    assert len(moved_scans[0].points) != len(scans[0].points)
+@pytest.mark.parametrize(
+    "truth_spelling",
+    ["same", "dotdot", "default", "subdir"],
+)
+def test_cli_refuses_a_ground_truth_folder_that_is_the_viewer_output_and_writes_nothing(
+    tmp_path, capsys, truth_spelling
+):
+    # NFR3: 正解ファイルのフォルダが --out と同じかその中だと、トナカイの点が公開する場所に入る。何も書かずに止める。
+    out = tmp_path / "site"
+    if truth_spelling == "default":
+        # --ground-truth を省くと、設定ファイルと同じフォルダの out/。--out をそこにすると同じになる。
+        out = tmp_path / "datagen" / "out"
+        config_path = tmp_path / "datagen" / "config.toml"
+        config_path.parent.mkdir()
+        config_path.write_text(DEFAULT_CONFIG.read_text(encoding="utf-8"), encoding="utf-8")
+        argv = ["--config", str(config_path), "--out", str(out)]
+    else:
+        truth = {
+            "same": out / "ground_truth.json",
+            "dotdot": tmp_path / "x" / ".." / "site" / "t.json",
+            "subdir": out / "secret" / "ground_truth.json",
+        }[truth_spelling]
+        argv = ["--config", str(DEFAULT_CONFIG), "--out", str(out), "--ground-truth", str(truth)]
+    assert main(argv) == 1
+    assert "--out と同じか、その中" in capsys.readouterr().err
+    assert not out.exists()  # 何も書かない(フォルダも作らない)
+    assert not (tmp_path / "x").exists()
 
 
-def test_same_seed_gives_same_result(config, spot_run):
-    scans, markers = spot_run
-    again_scans, again_markers = generate(config)
-    assert np.array_equal(scans[0].points, again_scans[0].points)
-    assert [m.center.tolist() for m in markers] == [m.center.tolist() for m in again_markers]
+@pytest.mark.parametrize(
+    ("toml_text", "message"),
+    [
+        (None, "読めません"),  # 設定ファイルがない
+        ("seed = [", "書式"),  # TOML として読めない
+        (
+            (
+                'seed = 1\n[object]\nmesh="m.obj"\nlength_m=1\n[scan]\nangular_step_deg=1\n'
+                '[[stage]]\nbase="A"\nmoving="B"\nreveal=[]\nthreshold_mm=1\nhint=""\n'  # 段は正しい(確かめの順に頼らない)
+                '[[scanner]]\nname="A"\nazimuth_deg=0\ndistance_m=3\nheight_m=1\ncolor=[1,2,3]\n'
+                '[[scanner]]\nname="B"\nazimuth_deg=45\ndistance_m=3\nheight_m=1\ncolor=[1,2,3]\n'
+                '[[scanner]]\nname="A"\nazimuth_deg=90\ndistance_m=3\nheight_m=1\ncolor=[1,2,3]\n'
+            ),
+            r"scanner\[2\]\.name.*重なって",  # 名前が重なる
+        ),
+    ],
+)
+def test_cli_reports_config_errors_without_traceback(tmp_path, capsys, toml_text, message):
+    config_path = tmp_path / "bad.toml"
+    if toml_text is not None:
+        config_path.write_text(toml_text, encoding="utf-8")
+    code = main(["--config", str(config_path), "--out", str(tmp_path / "data")])
+    assert code == 1
+    error = capsys.readouterr().err
+    assert "エラー" in error
+    assert re.search(message, error)
+    assert not (tmp_path / "data").exists()  # 何も書かない
 
 
-def cube_scans(count, step=5.0):
-    """立方体を円周上から見たスキャン(印の置けない配置を作るためのもの)。"""
+def test_cli_reports_a_model_error_with_the_offending_item(tmp_path, capsys):
+    # 基準の名前がモデルにないときは、どの項目かを示して止まる。
+    text = DEFAULT_CONFIG.read_text(encoding="utf-8").replace(
+        'mesh = "assets/', f'mesh = "{DEFAULT_CONFIG.parent.as_posix()}/assets/'
+    )
+    config_path = tmp_path / "bad_anchor.toml"
+    config_path.write_text(text.replace('anchor = "tree-decorated-snow"', 'anchor = "forest"'), encoding="utf-8")
+    code = main(["--config", str(config_path), "--out", str(tmp_path / "data")])
+    assert code == 1
+    assert "object.anchor" in capsys.readouterr().err
+
+
+# ---- 書き出し(合成した箱) ----
+
+
+def export_marker(name, color, visible_in, *, dummy=False):
+    return {
+        "name": name,
+        "shape": "circle",
+        "center": [0, 0, 0],
+        "radius_m": 0.1,
+        "direction_deg": 0,
+        "depth_m": 0.1,
+    } | {
+        "color": color,
+        "visible_in": visible_in,
+        "dummy": dummy,
+    }
+
+
+# スキャナ B、C が基準と動かす。a は本物で B と C に写る。b はダミーで B だけ。
+# c は本物だが B だけに写る(組にならない)。d はダミーだが B と C の両方に写る(本物ではないので組にならない)。
+EXPORT_MARKERS = [
+    export_marker("a", [1, 2, 3], ["B", "C"]),
+    export_marker("b", [9, 9, 9], ["B"], dummy=True),
+    export_marker("c", [4, 5, 6], ["B"]),
+    export_marker("d", [7, 8, 9], ["B", "C"], dummy=True),
+]
+# 中心の点(スキャナ座標)。B の座標の順は b、a、d、c、C の順は a、d(設定の順と違う)。
+EXPORT_CENTERS = {
+    "a": {"B": np.array([0.3, 0.0, 0.0]), "C": np.array([0.1, 0.0, 0.0])},
+    "b": {"B": np.array([0.2, 0.5, 0.0])},
+    "c": {"B": np.array([0.5, 0.0, 0.0])},
+    "d": {"B": np.array([0.4, 1.0, 0.0]), "C": np.array([0.6, 1.0, 0.0])},
+}
+EXPORT_COUNTS = {
+    "a": {"A": 0, "B": 30, "C": 25},
+    "b": {"A": 0, "B": 14, "C": 0},
+    "c": {"A": 0, "B": 20, "C": 0},
+    "d": {"A": 0, "B": 15, "C": 15},
+}
+
+
+def export_config(tmp_path):
+    """スキャナ A、B、C、段 B→C(A が現れる)、印 a、b、c、d の設定。"""
+    data = {**CUBE_CONFIG, "marker": EXPORT_MARKERS, "viewer": {"center_point_scale": 2.5, "pick_depth_band_m": 0.07}}
+    data["stage"] = [{"base": "B", "moving": "C", "reveal": ["A"], "threshold_mm": 20.0, "hint": "選ぶ"}]
+    return parse_config(data, tmp_path)
+
+
+def test_manifest_has_stages_point_scale_and_centers_in_coordinate_order_without_saying_which_is_real(
+    tmp_path, cube_scans
+):
+    # FR4.2、FR4.3、FR15、NFR2: 段と大きさは設定のまま。中心の点はスキャンごとに、座標の順(設定の順ではない)で持つ。
+    # 本物にもダミーにも同じ形の中心の点が付き、本物かダミーか、印の名前は、キーにも値にも出ない。
+    write_scans(cube_scans, tmp_path, export_config(tmp_path), EXPORT_CENTERS)
+    text = (tmp_path / "manifest.json").read_text(encoding="utf-8")
+    manifest = json.loads(text)
+    assert set(manifest) == {"scans", "stages", "center_point_scale", "pick_depth_band_m"}
+    assert manifest["stages"] == [{"base": "B", "moving": "C", "reveal": ["A"], "threshold_mm": 20.0, "hint": "選ぶ"}]
+    assert (manifest["center_point_scale"], manifest["pick_depth_band_m"]) == (2.5, 0.07)
+    assert all(set(s) == {"name", "file", "count", "offsets", "centers"} for s in manifest["scans"])
+    assert all(set(c) == {"position", "color"} for s in manifest["scans"] for c in s["centers"])
+    assert not re.search(r"dummy|real|本物|ダミー", text)
+    centers = {s["name"]: s["centers"] for s in manifest["scans"]}
+    assert centers["A"] == []
+    assert centers["B"] == [
+        {"position": [0.2, 0.5, 0.0], "color": [9, 9, 9]},
+        {"position": [0.3, 0.0, 0.0], "color": [1, 2, 3]},
+        {"position": [0.4, 1.0, 0.0], "color": [7, 8, 9]},
+        {"position": [0.5, 0.0, 0.0], "color": [4, 5, 6]},
+    ]
+    assert centers["C"] == [
+        {"position": [0.1, 0.0, 0.0], "color": [1, 2, 3]},
+        {"position": [0.6, 1.0, 0.0], "color": [7, 8, 9]},
+    ]
+
+
+def test_ground_truth_has_markers_with_painted_counts_and_the_real_pairs_of_each_stage(tmp_path, cube_scans):
+    # FR5、FR5.1: 印ごとに本物かダミーか・塗った点数・中心の点。段ごとに、基準と動かすの両方に写る本物の印の名前だけ
+    # (片方にだけ写る本物 c と、両方に写るダミー d は、組にならない)。
+    path = tmp_path / "out" / "ground_truth.json"
+    write_ground_truth(cube_scans, export_config(tmp_path), EXPORT_COUNTS, EXPORT_CENTERS, path)
+    truth = json.loads(path.read_text(encoding="utf-8"))
+    markers = {m["name"]: m for m in truth["markers"]}
+    assert list(markers) == ["a", "b", "c", "d"]
+    assert [m["dummy"] for m in markers.values()] == [False, True, False, True]
+    assert markers["a"]["painted"] == {"A": 0, "B": 30, "C": 25} and markers["a"]["visible_in"] == ["B", "C"]
+    assert markers["a"]["centers"] == {"B": [0.3, 0.0, 0.0], "C": [0.1, 0.0, 0.0]}
+    assert markers["b"]["centers"] == {"B": [0.2, 0.5, 0.0]} and markers["b"]["color"] == [9, 9, 9]
+    assert markers["a"]["center"] == [0.0, 0.0, 0.0] and markers["a"]["radius_m"] == 0.1
+    assert truth["stages"] == [{"base": "B", "moving": "C", "real_markers": ["a"]}]
+
+
+def test_mean_error_helper_matches_the_shared_align_case():
+    # R-09: ずれの計算(Kabsch)は、ビューアのテストと同じ正解(tests/fixtures/align-case.json)に合う。
+    cases = json.loads((Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "align-case.json").read_text())
+    for case in cases["cases"]:
+        assert mean_error_mm(case["moving"], case["base"]) == pytest.approx(case["error_mm"], abs=1e-6), case["name"]
+
+
+def test_binary_and_manifest_match_the_documented_layout_and_excluded_files_use_the_same_form(tmp_path):
+    # 位置 float32x3xN、色 uint8x3xN、反射強度 uint8xN の順。manifest にバイト位置を持つ。
+    target = two_boxes_target()
+    result = scan(build_scene(target), target, pose((0.0, 0.5, 5.0), name="Red"), 1.0, 0.0, np.random.default_rng(0))
+    kept, excluded = split_by_objects(result, target.object_ids(["front"]))
+    write_scans([kept], tmp_path / "site", export_config(tmp_path), EXPORT_CENTERS)
+    write_excluded([excluded], tmp_path / "out")
+    for directory, manifest_name, expected, file_name in (
+        (tmp_path / "site", "manifest.json", kept, "scan_Red.bin"),
+        (tmp_path / "out", "reindeer_manifest.json", excluded, "reindeer_Red.bin"),
+    ):
+        written = read_scans(directory, manifest_name)["Red"]
+        assert written["file"] == file_name
+        assert written["count"] == len(expected.points) > 0
+        assert np.allclose(written["points"], expected.points, atol=1e-5)
+        assert np.array_equal(written["colors"], expected.colors)
+        assert np.array_equal(written["intensity"], expected.intensity)
+
+
+def test_excluded_files_are_written_with_zero_points_when_nothing_was_dropped(tmp_path):
+    # R-06: 0点のときも、空のファイルと点数0を書く。
+    target = two_boxes_target()
+    result = scan(build_scene(target), target, pose((0.0, 0.5, 5.0), name="Red"), 1.0, 0.0, np.random.default_rng(0))
+    _, nothing = split_by_objects(result, [])
+    write_excluded([nothing], tmp_path)
+    assert (tmp_path / "reindeer_Red.bin").read_bytes() == b""
+    manifest = json.loads((tmp_path / "reindeer_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["scans"][0]["count"] == 0 and manifest["scans"][0]["file"] == "reindeer_Red.bin"
+
+
+def test_write_reports_an_unwritable_destination(tmp_path):
+    target = box_target()
+    result = scan(build_scene(target), target, pose((0.0, 0.5, 3.0), name="Red"), 5.0, 0.0, np.random.default_rng(0))
+    blocker = tmp_path / "file"
+    blocker.write_text("x")
+    config = export_config(tmp_path)
+    with pytest.raises(ExportError, match="書き出せません"):
+        write_scans([result], blocker / "sub", config, EXPORT_CENTERS)
+    with pytest.raises(ExportError, match="書き出せません"):
+        write_ground_truth([result], config, EXPORT_COUNTS, EXPORT_CENTERS, blocker / "t.json")
+    with pytest.raises(ExportError, match="書き出せません"):
+        write_excluded([result], blocker / "sub")
+
+
+# ---- 印(合成した箱) ----
+
+CUBE_CONFIG = {
+    "seed": 3,
+    "object": {"mesh": "cube.obj", "length_m": 1.0},
+    "scan": {"angular_step_deg": 0.25, "jitter_deg": 0.0},
+    "stage": [{"base": "B", "moving": "C", "reveal": [], "threshold_mm": 20.0, "hint": ""}],
+    "scanner": [
+        {"name": "A", "azimuth_deg": 0, "distance_m": 3.0, "height_m": 0.5, "color": [200, 200, 200]},
+        {"name": "B", "azimuth_deg": 45, "distance_m": 3.0, "height_m": 0.5, "color": [200, 200, 200]},
+        {"name": "C", "azimuth_deg": 90, "distance_m": 3.0, "height_m": 0.5, "color": [200, 200, 200]},
+    ],
+}
+
+
+def box_obj(name, size, offset, first_vertex):
+    """直方体を o の行つきの OBJ の文字列にする(頂点の番号は first_vertex から)。"""
+    box = o3d.geometry.TriangleMesh.create_box(*size).translate(offset)
+    lines = [f"o {name}"] + [f"v {x} {y} {z}" for x, y, z in np.asarray(box.vertices)]
+    lines += [f"f {a + first_vertex} {b + first_vertex} {c + first_vertex}" for a, b, c in np.asarray(box.triangles)]
+    return "\n".join(lines) + "\n"
+
+
+def test_generate_stops_when_excluding_leaves_no_points(tmp_path):
+    # FR4: スキャナから見えるのが手前の壁(外す物)だけなら、残る点がないので止まる。
+    # 奥の小さな箱は、高い壁の真後ろに隠れている。いちばん長い辺は4なので、倍率は1。
+    obj = box_obj("back", (0.5, 0.5, 0.5), (-0.25, 0.0, -1.0), 1) + box_obj(
+        "wall", (4.0, 2.0, 0.1), (-2.0, 0.0, 0.0), 9
+    )
+    (tmp_path / "walled.obj").write_text(obj, encoding="utf-8")
+    data = {**CUBE_CONFIG, "object": {"mesh": "walled.obj", "length_m": 4.0, "exclude": ["wall"]}}
+    data["scanner"] = CUBE_CONFIG["scanner"][1:]  # 方角45°と90°(壁の前)
+    with pytest.raises(RuntimeError, match="スキャン B: 外す物を除くと、点が1つも残りません"):
+        generate(parse_config(data, tmp_path))
+
+
+def write_cube_config(tmp_path, visible_in):
+    """立方体の +x の面に印1つを置く設定ファイル。印はスキャナ A(0°)と B(45°)に写り、C(90°。面の裏側)には写らない。"""
+    (tmp_path / "cube.obj").write_text(box_obj("cube", (1.0, 1.0, 1.0), (-0.5, 0.0, -0.5), 1), encoding="utf-8")
+    scanners = "".join(
+        f'[[scanner]]\nname="{name}"\nazimuth_deg={azimuth}\ndistance_m=3\nheight_m=0.5\ncolor=[200,200,200]\n'
+        for name, azimuth in (("A", 0), ("B", 45), ("C", 90))
+    )
+    path = tmp_path / "config.toml"
+    path.write_text(
+        'seed = 3\n[object]\nmesh = "cube.obj"\nlength_m = 1.0\n[scan]\nangular_step_deg = 0.5\njitter_deg = 0.0\n'
+        '[[stage]]\nbase = "B"\nmoving = "C"\nreveal = []\nthreshold_mm = 20.0\nhint = ""\n'
+        '[[marker]]\nname = "red"\nshape = "circle"\ncenter = [0.5, 0.5, 0.0]\nradius_m = 0.1\n'
+        f"direction_deg = 0.0\ndepth_m = 0.05\ncolor = [230, 25, 75]\nvisible_in = {json.dumps(visible_in)}\n{scanners}",
+        encoding="utf-8",
+    )
+    return path
+
+
+@pytest.mark.parametrize(
+    ("visible_in", "scan_name"),
+    [
+        (["A", "B", "C"], "C"),
+        (["A"], "B"),
+    ],  # 写らないスキャン C が写るはずになっている / 写る B が写らないはずになっている
+)
+def test_generate_and_cli_stop_when_a_marker_shows_differently_from_visible_in(tmp_path, capsys, visible_in, scan_name):
+    # FR3.4: 期待が合わない印があると、generate は止まり、コマンドは1を返して何も書かない。
+    path = write_cube_config(tmp_path, visible_in)
+    with pytest.raises(MarkerPlacementError, match=rf"red.*{scan_name}"):
+        generate(load_config(path))
+    argv = ["--config", str(path), "--out", str(tmp_path / "site"), "--ground-truth", str(tmp_path / "out" / "t.json")]
+    assert main(argv) == 1
+    assert re.search(rf"エラー.*red.*{scan_name}", capsys.readouterr().err)
+    assert not (tmp_path / "site").exists() and not (tmp_path / "out").exists()
+
+
+def test_cli_writes_center_points_and_marker_color_when_visibility_matches(tmp_path):
+    # FR3.4、FR4.2: 期待が合う印は、manifest にスキャンごとの中心の点が入り、バイナリに印の色が入る。
+    path = write_cube_config(tmp_path, ["A", "B"])
+    code = main(
+        ["--config", str(path), "--out", str(tmp_path / "site"), "--ground-truth", str(tmp_path / "out" / "t.json")]
+    )
+    assert code == 0
+    manifest = json.loads((tmp_path / "site" / "manifest.json").read_text(encoding="utf-8"))
+    centers = {s["name"]: s["centers"] for s in manifest["scans"]}
+    assert [len(centers[n]) for n in "ABC"] == [1, 1, 0]
+    assert centers["A"][0]["color"] == [230, 25, 75]
+    scans = read_scans(tmp_path / "site", "manifest.json")
+    painted = {n: int(np.all(scans[n]["colors"] == (230, 25, 75), axis=1).sum()) for n in "ABC"}
+    assert painted["A"] >= 12 and painted["B"] >= 12 and painted["C"] == 0
+
+
+FACE_MARKER = MarkerSpec(  # 立方体の +x の面(x = 0.5)に、方角0°(+x の側)から見て円を型抜きする
+    name="red",
+    shape="circle",
+    center=(0.5, 0.5, 0.0),
+    radius_m=0.1,
+    direction_deg=0.0,
+    depth_m=0.05,
+    color=(230, 25, 75),
+    dummy=False,
+    visible_in=("A", "B"),
+)
+
+
+def scan_cube(views):
+    """立方体を、(名前, 方角)ごとに見たスキャン。ヨーは30°ずつ回してある。"""
     target = box_target()
     scene = build_scene(target)
     rng = np.random.default_rng(0)
-    scans = []
-    for i in range(count):
-        angle = 2 * np.pi * i / count
-        position = (3 * np.cos(angle), 0.5, 3 * np.sin(angle))
-        scans.append(scan(scene, target, pose(position, name="ABCDEFGH"[i]), step, 0.0, rng))
-    return scene, scans
-
-
-def test_no_common_visible_surface_raises_with_the_junction_name():
-    # R-11: 立方体の反対側にいる2台には、共通に見える面がない。
-    scene, scans = cube_scans(2)
-    with pytest.raises(MarkerPlacementError, match="A-B"):
-        place_markers(scene, scans, 1.0, 0.03, np.random.default_rng(0))
-
-
-def test_too_many_scans_for_the_palette_raises_with_the_junction_name():
-    # R-11: 色は12色=接合部4つまで。スキャン6つでは E-F で足りなくなる。
-    scene, scans = cube_scans(6)
-    assert len(PALETTE) == 12
-    with pytest.raises(MarkerPlacementError, match="E-F") as error:
-        place_markers(scene, scans, 1.0, 0.03, np.random.default_rng(0))
-    assert "色" in str(error.value)
-
-
-def test_five_scans_use_all_twelve_colors_and_six_scans_are_refused(config):
-    # R-11: 色は12色、接合部ごとに3色。スキャン5つ(接合部4つ)までは作れ、6つ以上は止まる。
-    def with_scanners(count):
-        specs = tuple(
-            dataclasses.replace(config.scanners[0], name="ABCDEF"[i], azimuth_deg=360.0 * i / count)
-            for i in range(count)
+    return [
+        scan(
+            scene,
+            target,
+            pose((3 * np.cos(np.radians(azimuth)), 0.5, 3 * np.sin(np.radians(azimuth))), yaw_deg=30.0, name=name),
+            0.5,
+            0.0,
+            rng,
         )
-        return dataclasses.replace(config, scanners=specs)
-
-    scans, markers = generate(with_scanners(5))
-    assert len(scans) == 5 and len(markers) == 12
-    assert {m.color for m in markers} == set(PALETTE)
-    with pytest.raises(MarkerPlacementError, match="E-F"):
-        generate(with_scanners(6))
+        for name, azimuth in views
+    ]
 
 
-def test_binary_and_manifest_match_the_documented_layout(spot_run, tmp_path):
-    # R-05: 位置 float32x3xN、色 uint8x3xN、反射強度 uint8xN の順。manifest にバイト位置を持つ。
-    scans, _ = spot_run
-    write_scans(scans, tmp_path)
-    manifest = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
-    assert [e["name"] for e in manifest["scans"]] == ["A", "B", "C", "D"]
-    for entry, scan_result in zip(manifest["scans"], scans):
-        n = len(scan_result.points)
-        data = (tmp_path / entry["file"]).read_bytes()
-        assert entry["count"] == n
-        assert len(data) == 16 * n
-        offsets = entry["offsets"]
-        positions = np.frombuffer(data, dtype="<f4", count=3 * n, offset=offsets["position"]).reshape(n, 3)
-        colors = np.frombuffer(data, dtype=np.uint8, count=3 * n, offset=offsets["color"]).reshape(n, 3)
-        intensity = np.frombuffer(data, dtype=np.uint8, count=n, offset=offsets["intensity"])
-        assert np.allclose(positions, scan_result.points, atol=1e-5)
-        assert np.array_equal(colors, scan_result.colors)
-        assert np.array_equal(intensity, scan_result.intensity)
+@pytest.fixture(scope="module")
+def cube_scans():
+    """立方体を、方角0°(A)、20°(B)、180°(C。裏側)から見たスキャン。"""
+    return scan_cube((("A", 0.0), ("B", 20.0), ("C", 180.0)))
 
 
-def test_cli_writes_files_and_prints_counts(tmp_path, capsys):
-    # NFR5: 設定を渡してコマンドを1回実行すれば、データ・正解が書き出される。
-    out = tmp_path / "data"
-    truth = tmp_path / "truth.json"
-    code = main(["--config", str(DEFAULT_CONFIG), "--out", str(out), "--ground-truth", str(truth)])
-    printed = capsys.readouterr().out
-    assert code == 0
-    assert (out / "manifest.json").is_file() and (out / "scan_D.bin").is_file() and truth.is_file()
-    assert "合計" in printed and "スキャン A" in printed and "A-B" in printed
+@pytest.fixture
+def fresh_scans(cube_scans):
+    """色を塗り替えても元に戻る、スキャンの写し。"""
+    return [dataclasses.replace(s, colors=s.colors.copy()) for s in cube_scans]
 
 
-def test_cli_reports_errors_without_traceback(tmp_path, capsys):
-    code = main(["--config", str(tmp_path / "none.toml"), "--out", str(tmp_path / "data")])
-    assert code == 1
-    assert "エラー" in capsys.readouterr().err
+def painted_mask(scan_result, color):
+    return np.all(scan_result.colors == color, axis=1)
+
+
+# 立方体の +z の面(z = 0.5)に、方角90°(+z の側)から見て円を型抜きする。見えるのは D(90°)で、A は面の裏側。
+Z_FACE_MARKER = dataclasses.replace(FACE_MARKER, center=(0.0, 0.5, 0.5), direction_deg=90.0, visible_in=("D",))
+
+
+@pytest.mark.parametrize(
+    ("marker", "views", "seen_by", "hidden_from"),
+    [
+        (FACE_MARKER, (("A", 0.0), ("B", 20.0), ("C", 180.0)), ("A", "B"), "C"),
+        (Z_FACE_MARKER, (("A", 0.0), ("D", 90.0)), ("D",), "A"),
+    ],
+    ids=["+x face", "+z face"],
+)
+def test_paint_markers_paints_only_inside_the_circle_and_counts_every_scan(marker, views, seen_by, hidden_from):
+    # FR2.1、FR2.2: 方角ごとに、面の上の円の内側だけ塗る。見えるスキャンで数え、裏側のスキャン(型抜きの枠に点がない)は0。
+    scans = scan_cube(views)
+    counts = paint_markers([marker], scans)[marker.name]
+    assert counts[hidden_from] == 0 and all(counts[name] > 20 for name in seen_by)
+    for s in scans:
+        painted = painted_mask(s, marker.color)
+        assert painted.sum() == counts[s.name]
+        distance = np.linalg.norm(s.exact_world - marker.center, axis=1)
+        assert (distance[painted] <= marker.radius_m).all()  # 円の外は塗らない
+        assert painted[distance <= 0.95 * marker.radius_m].all()  # 円の内側は塗る(面の上なので3Dの距離でよい)
+
+
+def test_paint_markers_paints_scans_outside_visible_in_too(fresh_scans):
+    # FR2.2: visible_in は期待だけで、塗る相手は絞らない。期待から外れた B にも塗る。
+    counts = paint_markers([dataclasses.replace(FACE_MARKER, visible_in=("A",))], fresh_scans)
+    by_name = {s.name: s for s in fresh_scans}
+    assert counts["red"]["B"] > 20
+    assert painted_mask(by_name["B"], FACE_MARKER.color).sum() == counts["red"]["B"]
+
+
+def test_paint_markers_stops_when_two_markers_paint_the_same_point(fresh_scans):
+    # 重なると、あとの印が点を上書きして、数と中心の点が食い違う。どの印とどの印かを名前で示して止まる。
+    other = dataclasses.replace(FACE_MARKER, name="blue", color=(1, 2, 3))
+    with pytest.raises(MarkerPlacementError, match=r"red.*blue"):
+        paint_markers([FACE_MARKER, other], fresh_scans)
+
+
+def test_paint_markers_skips_points_outside_the_depth_range(fresh_scans):
+    # FR2.1: 中心が面から0.3 m奥にあり、奥行き0.05 m では、面の点は範囲の外。
+    deep = dataclasses.replace(FACE_MARKER, center=(0.2, 0.5, 0.0))
+    counts = paint_markers([deep], fresh_scans)
+    assert counts["red"] == {"A": 0, "B": 0, "C": 0}
+    assert not any(painted_mask(s, deep.color).any() for s in fresh_scans)
+
+
+def test_check_visibility_accepts_the_expected_scans_and_names_the_mismatch():
+    # FR3.4: 写るはずのスキャンで最低数以上、それ以外で0点。違えば、印と、スキャンと、点数を示して止まる。
+    counts = {"red": {"A": 30, "B": 12, "C": 0}}
+    check_visibility([FACE_MARKER], counts, 12)  # 境目:ちょうど12点は写っている
+    with pytest.raises(MarkerPlacementError, match=r"red.*B.*11"):  # 少ない
+        check_visibility([FACE_MARKER], {"red": {"A": 30, "B": 11, "C": 0}}, 12)
+    with pytest.raises(MarkerPlacementError, match=r"red.*C に 1 点"):  # 境目:写らないはずのスキャンに1点だけでも止まる
+        check_visibility([FACE_MARKER], {"red": {"A": 30, "B": 12, "C": 1}}, 12)
+    second = dataclasses.replace(FACE_MARKER, name="blue")  # 1つ目が合っていて、2つ目だけ食い違う
+    counts = {"red": {"A": 30, "B": 12, "C": 0}, "blue": {"A": 30, "B": 11, "C": 0}}
+    with pytest.raises(MarkerPlacementError, match=r"blue.*B.*11"):
+        check_visibility([FACE_MARKER, second], counts, 12)
+
+
+def test_center_points_are_in_scanner_coordinates_and_only_for_scans_that_got_paint(cube_scans):
+    # FR4.1: 塗られたスキャンだけに、中心を、そのスキャンの座標に直した点を付ける(正解の変換で戻すと中心になる)。
+    # 境目:1点だけ塗られたスキャン(A)も含み、0点のスキャン(C)は含まない。
+    counts = {"red": {"A": 1, "B": 30, "C": 0}}
+    centers = center_points([FACE_MARKER], counts, cube_scans)
+    assert set(centers["red"]) == {"A", "B"}
+    by_name = {s.name: s for s in cube_scans}
+    for name, position in centers["red"].items():
+        world = by_name[name].pose.rotation @ position + by_name[name].pose.position
+        assert np.allclose(world, FACE_MARKER.center, atol=1e-9)

@@ -6,12 +6,14 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 
 import numpy as np
 
-from .markers import Marker
+from .config import Config
+from .markers import Centers, Counts
 from .scanner import ScanResult
 
 
@@ -21,6 +23,14 @@ class ExportError(RuntimeError):
 
 def scan_file_name(scan: ScanResult) -> str:
     return f"scan_{scan.name}.bin"
+
+
+def excluded_file_name(scan: ScanResult) -> str:
+    """スキャンから外した物(トナカイ)の点のファイル名。"""
+    return f"reindeer_{scan.name}.bin"
+
+
+EXCLUDED_MANIFEST_NAME = "reindeer_manifest.json"
 
 
 def scan_to_bytes(scan: ScanResult) -> bytes:
@@ -33,11 +43,11 @@ def scan_to_bytes(scan: ScanResult) -> bytes:
     )
 
 
-def manifest_entry(scan: ScanResult) -> dict:
+def manifest_entry(scan: ScanResult, file_name: str | None = None) -> dict:
     n = len(scan.points)
     return {
         "name": scan.name,
-        "file": scan_file_name(scan),
+        "file": file_name or scan_file_name(scan),
         "count": n,
         "offsets": {"position": 0, "color": 12 * n, "intensity": 15 * n},
     }
@@ -54,16 +64,43 @@ def _write(path: Path, data: bytes | str) -> None:
         raise ExportError(f"書き出せません: {path}({e})") from e
 
 
-def write_scans(scans: list[ScanResult], out_dir: Path) -> None:
-    """スキャンごとのバイナリと manifest.json を out_dir に書く。"""
+def _scan_centers(config: Config, centers: Centers, scan: ScanResult) -> list[dict]:
+    """スキャンの中心の点(スキャナ座標の位置と印の色)。本物かダミーかは書かず、座標の順に並べる(NFR2)。"""
+    found = [
+        {"position": centers[m.name][scan.name].tolist(), "color": list(m.color)}
+        for m in config.markers
+        if scan.name in centers[m.name]
+    ]
+    return sorted(found, key=lambda c: c["position"])
+
+
+def write_scans(scans: list[ScanResult], out_dir: Path, config: Config, centers: Centers) -> None:
+    """スキャンごとのバイナリと manifest.json(段、中心の点の大きさ、スキャンごとの中心の点を含む)を out_dir に書く。"""
     for scan in scans:
         _write(out_dir / scan_file_name(scan), scan_to_bytes(scan))
-    manifest = {"scans": [manifest_entry(scan) for scan in scans]}
+    manifest = {
+        "scans": [{**manifest_entry(scan), "centers": _scan_centers(config, centers, scan)} for scan in scans],
+        "stages": [dataclasses.asdict(stage) for stage in config.stages],
+        "center_point_scale": config.center_point_scale,
+        "pick_depth_band_m": config.pick_depth_band_m,
+    }
     _write(out_dir / "manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
 
 
-def write_ground_truth(scans: list[ScanResult], markers: list[Marker], path: Path) -> None:
-    """各スキャンの「スキャナ座標→共通座標」(回転と移動)と、各印の中心の共通座標を書く。"""
+def write_excluded(excluded: list[ScanResult], out_dir: Path) -> None:
+    """スキャンから外した物(トナカイ)の点を、スキャンごとに reindeer_<名前>.bin と reindeer_manifest.json に書く。
+
+    形はスキャンのバイナリと manifest.json と同じ。点が0のスキャンも、空のファイルと点数0を書く。
+    正解ファイルと同じ場所に置くためのもので、ビューアの出力先には書かない。
+    """
+    for scan in excluded:
+        _write(out_dir / excluded_file_name(scan), scan_to_bytes(scan))
+    manifest = {"scans": [manifest_entry(scan, excluded_file_name(scan)) for scan in excluded]}
+    _write(out_dir / EXCLUDED_MANIFEST_NAME, json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+
+
+def write_ground_truth(scans: list[ScanResult], config: Config, counts: Counts, centers: Centers, path: Path) -> None:
+    """各スキャンの「スキャナ座標→共通座標」(回転と移動)と、印ごとの情報、段ごとの本物の印を書く。"""
     truth = {
         "scans": [
             {
@@ -75,12 +112,30 @@ def write_ground_truth(scans: list[ScanResult], markers: list[Marker], path: Pat
         ],
         "markers": [
             {
-                "junction": m.junction,
-                "index": m.index,
+                "name": m.name,
+                "shape": m.shape,
                 "color": list(m.color),
-                "center": m.center.tolist(),
+                "center": list(m.center),
+                "radius_m": m.radius_m,
+                "dummy": m.dummy,
+                "visible_in": list(m.visible_in),
+                "painted": counts[m.name],
+                "centers": {name: p.tolist() for name, p in centers[m.name].items()},
             }
-            for m in markers
+            for m in config.markers
+        ],
+        # 本物の組は、その印の、基準と動かすスキャンの中心の点どうし。
+        "stages": [
+            {
+                "base": stage.base,
+                "moving": stage.moving,
+                "real_markers": [
+                    m.name
+                    for m in config.markers
+                    if not m.dummy and {stage.base, stage.moving} <= centers[m.name].keys()
+                ],
+            }
+            for stage in config.stages
         ],
     }
     _write(path, json.dumps(truth, ensure_ascii=False, indent=2) + "\n")

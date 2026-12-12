@@ -143,7 +143,8 @@ export function fitRigidTransform(moving, base) {
   if (moving.length !== base.length || moving.length < 3) {
     throw new Error('対応点は3組以上の同じ個数が必要です');
   }
-  const centroid = (pts) => pts.reduce((s, p) => [s[0] + p[0], s[1] + p[1], s[2] + p[2]], [0, 0, 0]).map((x) => x / pts.length);
+  const centroid = (pts) =>
+    pts.reduce((s, p) => [s[0] + p[0], s[1] + p[1], s[2] + p[2]], [0, 0, 0]).map((x) => x / pts.length);
   const cm = centroid(moving);
   const cb = centroid(base);
   const h = [

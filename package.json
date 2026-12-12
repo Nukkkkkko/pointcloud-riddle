@@ -1,4 +1,15 @@
 {
   "type": "module",
-  "private": true
+  "private": true,
+  "scripts": {
+    "lint": "eslint site/js tests/viewer eslint.config.js",
+    "format": "prettier --write site tests/viewer eslint.config.js",
+    "format:check": "prettier --check site tests/viewer eslint.config.js"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.16.0",
+    "globals": "17.15.0",
+    "prettier": "3.10.2"
+  }
 }

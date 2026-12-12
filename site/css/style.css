@@ -21,7 +21,13 @@ body {
   height: 100%;
   background: var(--bg);
   color: var(--panel-fg);
-  font-family: system-ui, -apple-system, 'Segoe UI', 'Hiragino Sans', 'Noto Sans JP', sans-serif;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    'Hiragino Sans',
+    'Noto Sans JP',
+    sans-serif;
   font-size: 15px;
   overflow: hidden;
 }
@@ -167,7 +173,14 @@ h2 {
   flex: 1;
   height: 8px;
   border-radius: 4px;
-  background: linear-gradient(to right, rgb(68, 1, 84), rgb(59, 82, 139), rgb(33, 145, 140), rgb(94, 201, 98), rgb(253, 231, 37));
+  background: linear-gradient(
+    to right,
+    rgb(68, 1, 84),
+    rgb(59, 82, 139),
+    rgb(33, 145, 140),
+    rgb(94, 201, 98),
+    rgb(253, 231, 37)
+  );
 }
 
 input[type='checkbox'],
