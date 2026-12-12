@@ -7,6 +7,8 @@ import { StageFlow, statusText } from './stages.js';
 import { PointViewer } from './viewer.js';
 
 const DATA_URL = 'data';
+const BANNER_MS = 2200; // 正解の文を出しておく時間。そのあとクリアのカードに替える
+const ORBIT_MS = 7000; // 正解のあとに、視点が答えのあとに出す点のまわりを1周する時間
 const $ = (id) => document.getElementById(id);
 
 function showBanner(text, status) {
@@ -76,6 +78,12 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick, 
   viewer.setFinale(finale.scans);
   $('answer-label').textContent = finale.texts.label;
   $('answer-button').textContent = finale.texts.button;
+  $('finale-banner').textContent = finale.texts.correct;
+  $('clear-title').textContent = finale.texts.correct;
+  $('article-link').textContent = finale.texts.article;
+  $('article-link').href = finale.articleUrl;
+  $('clear-close').textContent = finale.texts.close;
+  $('clear-badge').textContent = finale.texts.badge;
 
   // 表示の欄の行は全部のスキャン分を作り、いま表示してよいものだけを見せる(FR6)。
   const scanRows = new Map();
@@ -119,6 +127,7 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick, 
     // 全部のステージが済んだら、説明と「1つ取り消す」を隠し、答えの欄を出す(正解のあとは欄も隠す)。
     $('stage-hint').hidden = $('undo-button').hidden = flow.nextPick() === null;
     $('answer-form').hidden = !flow.answerOpen();
+    if (!flow.answered) showClear(null);
     viewer.showFinale(flow.answered);
     $('undo-button').disabled = session.picks.length === 0;
     $('reset-all-button').disabled = !flow.canReset();
@@ -146,9 +155,22 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick, 
     flow.resetAll();
     for (const { checkbox } of scanRows.values()) checkbox.checked = true; // 表示のチェックは入れ直す(Aが現れたときも表示で出す)
     $('answer-input').value = '';
+    $('answer-message').textContent = '';
     setMessage(flow.index > 0 ? `ステージ${flow.index + 1}の最初に戻しました。` : 'すべて元の位置に戻しました。');
     refresh();
   });
+  // 正解のあとの見せ方。'banner'(大きな文)→ 少したつと 'card'(クリアのカード)→ 閉じると 'badge'(隅のボタン)。null で全部隠す。
+  let bannerTimer = 0;
+  function showClear(state) {
+    clearTimeout(bannerTimer);
+    $('finale-banner').hidden = state !== 'banner';
+    $('clear-card').hidden = state !== 'card';
+    $('clear-badge').hidden = state !== 'badge';
+    if (state === 'banner') bannerTimer = setTimeout(() => showClear('card'), BANNER_MS);
+  }
+  $('clear-close').addEventListener('click', () => showClear('badge'));
+  $('clear-badge').addEventListener('click', () => showClear('card'));
+
   // 答えを判定する。空なら何もしない。判定を待つ間に全部戻したり、欄が閉じたりしたら、結果は捨てる。
   async function submitAnswer() {
     const resets = flow.resets;
@@ -159,8 +181,20 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick, 
       verdict = 'unavailable'; // digest が例外を投げても、黙らずに判定できない文を出す
     }
     if (verdict === 'empty' || flow.resets !== resets || !flow.answer(verdict)) return;
-    setMessage(finale.texts[verdict], { correct: 'ok', wrong: 'error', unavailable: 'warn' }[verdict]);
+    const kind = { correct: 'ok', wrong: 'error', unavailable: 'warn' }[verdict];
+    setMessage(finale.texts[verdict], kind);
+    // 答えの欄の下にも出す。同じ文が続いても、もう一度目に入るように、いったん消してから入れる
+    const message = $('answer-message');
+    message.textContent = '';
+    requestAnimationFrame(() => {
+      message.textContent = finale.texts[verdict];
+      message.className = `message ${kind}`;
+    });
     refresh();
+    if (verdict === 'correct') {
+      showClear('banner');
+      viewer.orbitFinale(ORBIT_MS); // 答えのあとに出す点のまわりを、視点が1周する(ドラッグすると止まる)
+    }
   }
   $('answer-button').addEventListener('click', submitAnswer);
   // 日本語入力の変換を確定する Enter では判定しない。Safari は確定の Enter で isComposing が false になることがあるので、

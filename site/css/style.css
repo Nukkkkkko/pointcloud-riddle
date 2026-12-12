@@ -8,6 +8,7 @@
   --ok: #3fb950;
   --warn: #d29922;
   --error: #f85149;
+  --gold: #f0b93c;
   --gutter: 16px;
 }
 
@@ -256,30 +257,167 @@ button:disabled {
   font-weight: 600;
 }
 
-/* 答えの欄:ラベルを1行目に、入力欄とボタンを2行目に並べる */
+/* 答えの欄とクリアのカードの枠:パネルとは別に、画面の下の真ん中に出す(狭い画面では上。下の @media) */
+.answer,
+.clear-card {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--gutter) * 2);
+  z-index: 20;
+  transform: translateX(-50%);
+  background: rgba(22, 27, 34, 0.92);
+  border: 2px solid var(--gold);
+  border-radius: 12px;
+}
+
+/* 答えの欄:最後の問いなので、光る枠で目立たせる */
 .answer {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 8px;
-  margin: 8px 0;
+  width: min(520px, calc(100% - 2 * var(--gutter)));
+  padding: 14px 18px 8px;
+  animation:
+    answer-in 0.6s ease-out,
+    answer-glow 2.4s ease-in-out 0.6s infinite;
 }
 
 .answer label {
-  flex-basis: 100%;
-  font-size: 13px;
+  display: block;
+  margin-bottom: 8px;
+  color: var(--gold);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-align: center;
+}
+
+.answer-row {
+  display: flex;
+  gap: 8px;
 }
 
 .answer input {
   flex: 1;
   min-width: 0;
-  min-height: 40px;
-  padding: 6px 10px;
+  min-height: 48px;
+  padding: 6px 12px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--bg);
   color: var(--panel-fg);
   font: inherit;
-  font-size: 16px; /* iOS は 16px 未満の入力欄を押すと画面を拡大する */
+  font-size: 20px; /* iOS は 16px 未満の入力欄を押すと画面を拡大する */
+}
+
+.answer button {
+  min-height: 48px;
+  padding: 6px 20px;
+  border-color: var(--gold);
+}
+
+/* 金色のボタン(答える、解説を見る) */
+.answer button,
+.button-link {
+  background: var(--gold);
+  color: #1b1300;
+  font-weight: 700;
+}
+
+.answer .message {
+  text-align: center;
+}
+
+@keyframes answer-in {
+  from {
+    opacity: 0;
+    translate: 0 24px;
+  }
+}
+
+@keyframes answer-glow {
+  50% {
+    box-shadow: 0 0 22px 2px rgba(240, 185, 60, 0.55);
+  }
+}
+
+/* 正解の文:画面の上の方に大きく出し、少したつと消える(main.js の BANNER_MS)。3D の操作は邪魔しない(押しても下に届く) */
+.finale-banner {
+  position: fixed;
+  top: 18%;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  margin: 0;
+  color: var(--gold);
+  font-size: clamp(40px, 9vw, 104px);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-align: center;
+  text-shadow:
+    0 0 18px rgba(240, 185, 60, 0.8),
+    0 4px 12px rgba(0, 0, 0, 0.9);
+  pointer-events: none;
+  animation:
+    banner-in 0.9s cubic-bezier(0.2, 1.4, 0.4, 1),
+    banner-out 0.5s ease-in 1.7s forwards;
+}
+
+@keyframes banner-in {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+}
+
+@keyframes banner-out {
+  to {
+    opacity: 0;
+    transform: translateY(-20px);
+  }
+}
+
+/* クリアのカード:答えの欄と同じ場所(画面の下。狭い画面では上)に出す */
+.clear-card {
+  width: min(420px, calc(100% - 2 * var(--gutter)));
+  padding: 14px 18px 16px;
+  text-align: center;
+  animation: answer-in 0.5s ease-out;
+}
+
+.clear-title {
+  margin: 0 0 12px;
+  color: var(--gold);
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.clear-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
+.button-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 20px;
+  border-radius: 6px;
+  text-decoration: none;
+}
+
+.clear-actions button {
+  min-height: 44px;
+}
+
+/* カードを閉じたあとに残す、カードをまた開くボタン(左下。狭い画面では左上) */
+.clear-badge {
+  position: fixed;
+  left: var(--gutter);
+  bottom: var(--gutter);
+  z-index: 20;
+  border-color: var(--gold);
+  color: var(--gold);
+  font-weight: 700;
 }
 
 .message {
@@ -300,6 +438,21 @@ button:disabled {
   color: var(--warn);
 }
 
+/* 中くらいの幅:真ん中に置くと右上のパネルに重なるので、左に寄せ、パネルにかからない幅にする */
+@media (min-width: 701px) and (max-width: 1240px) {
+  .answer,
+  .clear-card {
+    left: var(--gutter);
+    transform: none;
+  }
+  .answer {
+    width: min(520px, calc(100% - 340px - 3 * var(--gutter)));
+  }
+  .clear-card {
+    width: min(420px, calc(100% - 340px - 3 * var(--gutter)));
+  }
+}
+
 /* 狭い画面(スマホ):パネルを下に置き、畳めるようにして3D表示を広く取る */
 @media (max-width: 700px) {
   #panel {
@@ -315,6 +468,18 @@ button:disabled {
 
   #panel.collapsed {
     overflow: hidden;
+  }
+
+  /* パネルが下にあるので、答えの欄とクリアのカード、隅のボタンは上に出す */
+  .answer,
+  .clear-card,
+  .clear-badge {
+    top: calc(var(--gutter) + env(safe-area-inset-top));
+    bottom: auto;
+  }
+
+  .finale-banner {
+    top: 30%;
   }
 }
 

@@ -18,7 +18,7 @@
 
 | 種類 | 中身 | どこで動くか |
 |---|---|---|
-| データ生成のテスト | pytest 328 件。正規化とハッシュ、`[finale]` の設定、モデルの色、書き出し、既定の設定の通し | Python |
+| データ生成のテスト | pytest 335 件。正規化とハッシュ、`[finale]` の設定、モデルの色、書き出し、既定の設定の通し | Python |
 | ビューアのテスト | node:test 105 件。正規化と判定、読み込み、ステージ4の流れ | Node(ブラウザではない) |
 | 検査と整形 | Ruff、ESLint、Prettier | Python と Node |
 | 結合の確かめ | 作ったデータを読み込み、ステージの流れ、判定に通す。公開するトナカイの点と正解ファイルの点を比べる | Node と Python |
@@ -35,7 +35,7 @@
 | Target ID | Source | Expected | Actual | Evidence | Owning Stage | Verdict |
 |---|---|---|---|---|---|---|
 | TC-strategy | `code-generation-plan.md` > Testing Contract > `obligations.strategy_volume` | 部品ごとに5〜8のテスト。単体のテストと、境目の結合の確かめ | 足した部品ごとに、test_finale・finale.test.js(共通の例17件と判定)、test_mesh_config の finale の分、loader・stages の finale の分。境目の結合の確かめ(作ったデータ → 読み込み → 流れ → 判定)を走らせた | `test-results.md` の「テストと検査」「結合の確かめ」 | build-and-test | Met |
-| TC-scope-floor | `code-generation-plan.md` > Testing Contract > `obligations.scope_floor` | 狙った回帰のテストがあり、いまのテストが通ったまま | pytest 328/328、node 105/105 | `test-results.md` の「テストと検査」 | build-and-test | Met |
+| TC-scope-floor | `code-generation-plan.md` > Testing Contract > `obligations.scope_floor` | 狙った回帰のテストがあり、いまのテストが通ったまま | pytest 335/335、node 105/105 | `test-results.md` の「テストと検査」 | build-and-test | Met |
 | TC-ci | `code-generation-plan.md` > Testing Contract | CI で走らせる決まり | the plan runs no CI Pipeline(`aidlc-state.md` で ci-pipeline は SKIP) | `aidlc-state.md` | build-and-test | N/A |
 | NFR1 | `requirements.md` > NFR1 | 受け付ける表記、テクスチャ、画面の文を設定ファイルに持つ | `datagen/config.toml` の `[finale]` にある | `test_mesh_config.py`、`datagen/config.toml` | build-and-test | Met |
 | NFR2 | `requirements.md` > NFR2 | `site/` に答えの言葉を入れない | grep と NFKC で正規化した検索の両方で一致なし | `test-results.md` の「答えの言葉が site/ にないこと」 | build-and-test | Met |
@@ -66,4 +66,5 @@
 - **R-02(コード生成のレビュー、Minor)**:答えのハッシュは、検索や総当たりで答えが分かる。`docs/concept.md` の「決めたことと理由」に書いた。
 - **鼻の重なり**:トナカイを出すと、A の分の鼻(モデルの色)に、S と T の鼻(緑と青)が重なって見える(要件の仮の決め)。画像(`walk-5-correct-side.png`)で依頼者に見てもらう。
 - **Claude のブラウザの通し**:この WSL には Chromium に要るライブラリと日本語のフォントがなかったので、`apt-get download` で取り、`datagen/out/browser-libs/`(git で無視)に展開して使った。描画は SwiftShader。
+- **答えの欄とクリアのカード**:依頼者の確かめを受けて、答えの欄をパネルの外に出し、正解のあとに「正解！」、クリアのカード(「解説を見る」「閉じる」)、隅の「クリアカード」のボタン、視点の1周を足した(要件 FR4 からの変更。`test-results.md` の「依頼者の確かめのあとに直したこと」)。解説の URL は仮(`https://qiita.com/`)で、記事を書いたら `datagen/config.toml` を差し替える。ポストのボタンは入れていない。
 - **docs の更新**:`docs/progress.md` のイテレーションの一覧とイテレーション5の結果、`docs/concept.md` の「決めたことと理由」(答えの欄、ハッシュとその限界、トナカイの色)を、できた物に合わせて直した。未決事項から「表記のゆれ」を消した。

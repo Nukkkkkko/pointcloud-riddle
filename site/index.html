@@ -82,12 +82,6 @@
           <h2 id="align-heading">位置合わせ</h2>
           <p id="stage-hint" class="hint" data-testid="stage-hint"></p>
           <p id="next-pick" class="next-pick" data-testid="next-pick"></p>
-          <!-- 答えの欄は、全部のステージが済んだら出す。文言は manifest の finale.texts から入れる -->
-          <div id="answer-form" class="answer" hidden data-testid="answer-form">
-            <label id="answer-label" for="answer-input" data-testid="answer-label"></label>
-            <input id="answer-input" type="text" autocomplete="off" data-testid="answer-input" />
-            <button id="answer-button" type="button" data-testid="answer-button"></button>
-          </div>
           <div class="row">
             <button id="undo-button" type="button" data-testid="undo-button">1つ取り消す</button>
             <button id="reset-all-button" type="button" data-testid="reset-all-button">全部戻す</button>
@@ -96,6 +90,29 @@
         </section>
       </div>
     </aside>
+
+    <!-- 答えの欄は、全部のステージが済んだら、パネルとは別に画面の下(狭い画面では上)に出す。文言は manifest の finale.texts から入れる -->
+    <section id="answer-form" class="answer" hidden data-testid="answer-form">
+      <label id="answer-label" for="answer-input" data-testid="answer-label"></label>
+      <div class="answer-row">
+        <input id="answer-input" type="text" autocomplete="off" data-testid="answer-input" />
+        <button id="answer-button" type="button" data-testid="answer-button"></button>
+      </div>
+      <p id="answer-message" class="message" role="status" data-testid="answer-message"></p>
+    </section>
+
+    <!-- 正解したときに、画面に大きく出す文。少したつと消え、クリアのカードに替わる -->
+    <p id="finale-banner" class="finale-banner" hidden data-testid="finale-banner"></p>
+
+    <!-- クリアのカード。閉じると、画面の隅のボタン(clear-badge)だけが残り、押すとまた開く -->
+    <section id="clear-card" class="clear-card" hidden data-testid="clear-card">
+      <p id="clear-title" class="clear-title"></p>
+      <div class="clear-actions">
+        <a id="article-link" class="button-link" target="_blank" rel="noopener" data-testid="article-link"></a>
+        <button id="clear-close" type="button" data-testid="clear-close"></button>
+      </div>
+    </section>
+    <button id="clear-badge" class="clear-badge" type="button" hidden data-testid="clear-badge"></button>
 
     <!-- 通常のスクリプト:起動の失敗を受け取り、赤い帯で知らせる。
          script 要素の読み込み失敗(target が SCRIPT)と、起動直後に window へ届く例外
