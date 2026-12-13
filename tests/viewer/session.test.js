@@ -87,7 +87,7 @@ test('最後に選んだ点から1つずつ取り消せる(FR3.5)', () => {
   assert.equal(session.undo().ok, true);
   assert.equal(session.undo().ok, true);
   assert.equal(session.picks.length, 0);
-  assert.equal(session.undo().reason, '取り消せるマークがありません。'); // 画面の言葉は「マーク」(点は見せない)
+  assert.deepEqual(session.undo(), { ok: false, reason: '取り消せるマークがありません。' }); // 画面の言葉は「マーク」(点は見せない)
 });
 
 test('1 cm以内の点は拒否され、理由が返り、記録されない(FR3.5)', () => {
