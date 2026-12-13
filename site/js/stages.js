@@ -17,7 +17,7 @@ function resultMessage({ applied, errorMm }) {
 export function statusText(scans, visibleNames) {
   const shown = scans.filter((s) => visibleNames.includes(s.name));
   const points = shown.reduce((sum, s) => sum + s.count, 0);
-  return `${shown.length} つのスキャン、合計 ${points.toLocaleString('ja-JP')} 点`;
+  return `${shown.length} つのスキャン 合計 ${points.toLocaleString('ja-JP')} 点`;
 }
 
 export class StageFlow {
