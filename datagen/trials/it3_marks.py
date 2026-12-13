@@ -159,7 +159,7 @@ def main() -> None:
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     config = load_config(CONFIG)
-    kept, _, _, _ = generate(config)
+    kept, _, _, _, _ = generate(config)
     stage = config.stages[0]
     T, S, A = stage.base, stage.moving, stage.reveal[0]
     scans = {s.name: s for s in kept}

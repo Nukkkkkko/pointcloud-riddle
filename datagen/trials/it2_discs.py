@@ -98,7 +98,7 @@ def main() -> None:
 
     config_with_markers = load_config(CONFIG)
     config = dataclasses.replace(config_with_markers, markers=())
-    kept, excluded, _, _ = generate(config)
+    kept, excluded, _, _, _ = generate(config)
     stage = config.stages[0]
     T, S, A = stage.base, stage.moving, stage.reveal[0]
     world = {s.name: s.exact_world for s in kept}
