@@ -69,9 +69,15 @@ def worst_pairing(base: dict[str, np.ndarray], moving: dict[str, np.ndarray]):
 
 
 def pairing_sides(config: Config, centers: Centers) -> list[tuple[dict, dict]]:
-    """ステージごとの、(基準の側、動かす側)の、中心の点のある印の名前 → 位置(印の中心)。"""
+    """ステージごとの、(基準の側、動かす側)の、中心の点のある印の名前 → 位置(印の中心)。
+
+    反射強度だけの印は、表示切替が出るステージ(と、そのあと)からしか選べないので、それより前のステージには入れない。
+    """
     sides = []
+    switch = False
     for i, stage in enumerate(config.stages):
+        switch = switch or stage.intensity_switch
+        markers = [m for m in config.markers if switch or m.intensity is None]
         group = {stage.base}
         grown = True
         while grown:  # それまでのステージでつないだスキャンを、つながりが尽きるまで足す(つないだ順によらない)
@@ -82,7 +88,7 @@ def pairing_sides(config: Config, centers: Centers) -> list[tuple[dict, dict]]:
             grown = len(group) > before
         sides.append(
             tuple(
-                {m.name: np.array(m.center) for m in config.markers if centers[m.name].keys() & scans}
+                {m.name: np.array(m.center) for m in markers if centers[m.name].keys() & scans}
                 for scans in (group, {stage.moving})
             )
         )
