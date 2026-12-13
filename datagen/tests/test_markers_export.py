@@ -371,6 +371,26 @@ def test_only_the_intensity_marker_and_the_nose_reach_the_brightest_intensity(co
         bright = int((scan_["intensity"] >= config.bright_intensity_min).sum())
         assert bright == sum(m["painted"][name] for m in glowing) + truth[0]["nose"][name], name
     assert (scans["Green"]["intensity"] == 255).sum() == truth[0]["nose"]["Green"]  # 鼻は255、♦は250
+    # ビューアは押した点と同じ値の印を選ぶので、反射強度だけの印の値の点は、どのスキャンでも、その印が塗った点だけ。
+    for m in truth[0]["markers"]:
+        if m["intensity"] is not None:
+            for name, scan_ in scans.items():
+                assert (scan_["intensity"] == m["intensity"]).sum() == m["painted"][name], (m["name"], name)
+
+
+def test_dim_marks_are_well_below_the_ordinary_points_around_them(config, scans, truth):
+    # 依頼者の希望(2026-12-14):ほかの部分より弱いマーク。写るスキャンごとに、中心から30cm以内の塗っていない点の
+    # 反射強度の中央値と比べて、半分以下(いまは0.3倍前後。0.6倍では明暗の幅に紛れて見えなかった)。
+    dim = [
+        m for m in truth[0]["markers"] if m["intensity"] is not None and m["intensity"] < config.bright_intensity_min
+    ]
+    assert [m["name"] for m in dim] == ["circle_a_dim", "triangle_st_dim", "square_t_dim"]
+    for m in dim:
+        for name, center in m["centers"].items():
+            scan_ = scans[name]
+            near = np.linalg.norm(scan_["points"] - center, axis=1) < 0.3
+            around = scan_["intensity"][near & (scan_["intensity"] != m["intensity"])]
+            assert m["intensity"] <= 0.5 * np.median(around), (m["name"], name)
 
 
 def test_ground_truth_scanner_positions_follow_azimuth_distance_and_height(config, truth):
@@ -497,8 +517,8 @@ def test_center_points_are_the_marker_centers_in_scanner_coordinates_and_within_
 
 def test_manifest_gives_every_painted_mark_a_center_point_and_never_says_which_is_real(built, config, truth):
     # NFR2、FR3.2、FR4: 中心の点は、ダミーにも本物と同じ形で付く(スキャンごとに、写った印すべて。星は付かない)。
-    # 本物かダミーかは、星と鼻がどこにあるかも、manifest に出ない。♦の中心の点だけが、match が "intensity"
-    # (色はスキャナのベース色、反射強度は♦の値)。
+    # 本物かダミーかは、星と鼻がどこにあるかも、manifest に出ない。反射強度だけの印の中心の点は、match が "intensity"
+    # (色はスキャナのベース色、反射強度はその印の値)。
     manifest_path = built[0] / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     centers = {s["name"]: s["centers"] for s in manifest["scans"]}
@@ -512,15 +532,15 @@ def test_manifest_gives_every_painted_mark_a_center_point_and_never_says_which_i
                 m["centers"][name],
                 base_colors[name] if m["intensity"] is not None else list(m["colors"][name]),
                 "intensity" if m["intensity"] is not None else "color",
+                m["intensity"],
             )
             for m in truth[0]["markers"]
             if name in m["centers"]
         )
-        assert [(c["position"], c["color"], c["match"]) for c in found] == expected
-    intensities = {m.name: m.intensity for m in config.markers if m.intensity is not None}
-    assert {c["intensity"] for s in centers.values() for c in s if c["match"] == "intensity"} == set(
-        intensities.values()
-    )
+        assert [
+            (c["position"], c["color"], c["match"], c["intensity"] if c["match"] == "intensity" else None)
+            for c in found
+        ] == expected
 
 
 def test_manifest_has_the_stage_and_point_scale_of_the_config(config, built):

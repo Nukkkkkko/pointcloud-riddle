@@ -443,12 +443,15 @@ def test_nose_intensity_below_bright_intensity_min_is_rejected(tmp_path):
 
 def test_two_intensity_only_markers_with_the_same_value_are_rejected(tmp_path):
     # ビューアは、押した点と同じ値の印を選ぶ。反射強度だけの印どうしが同じ値だと、どちらを選んだか決まらない。
+    # 隣り合っていない印どうしでも止める(あいだに色の印がある)。
     data = with_base_colors(with_item("marker", color=None, intensity=120))
-    data["marker"].append(data["marker"][0] | {"name": "second"})
-    with pytest.raises(ConfigError, match=r"marker\[1\]\.intensity.*marker\[0\].*120"):
+    first = data["marker"][0]
+    colored = {k: v for k, v in first.items() if k != "intensity"} | {"name": "colored", "color": [10, 20, 30]}
+    data["marker"] += [colored, first | {"name": "third"}]
+    with pytest.raises(ConfigError, match=r"marker\[2\]\.intensity.*marker\[0\].*120"):
         parse_config(data, tmp_path)
-    data["marker"][1]["intensity"] = 121
-    assert [m.intensity for m in parse_config(data, tmp_path).markers] == [120, 121]
+    data["marker"][2]["intensity"] = 121
+    assert [m.intensity for m in parse_config(data, tmp_path).markers] == [120, None, 121]
 
 
 @pytest.mark.parametrize("value", [0, 256, 1.5, "200", True])
