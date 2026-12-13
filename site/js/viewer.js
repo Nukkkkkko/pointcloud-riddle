@@ -103,6 +103,7 @@ export class PointViewer {
     this.controls.addEventListener('change', () => this.requestRender());
     this.controls.addEventListener('start', () => (this.orbit = null)); // 自分で動かしたら、1周の動きを止める
     this.orbit = null; // orbitFinale の動き。{ center, offset, start, duration }
+    this.snaps = new Map(); // setTransform で動かしている途中のスキャン。名前 → { from, to, start, duration }
     this.raycaster = new THREE.Raycaster();
 
     this.#watchTaps();
@@ -212,12 +213,47 @@ export class PointViewer {
 
   // transform: { rotation, translation }(スキャナ座標 → 画面の座標。layout.js の displayTransform)
   // placement: その中の置き場所 [x, y, z]。選ぶ点の座標は、これを引いた、位置合わせ(スキャナ座標)の座標で扱う。
-  setTransform(name, transform, placement) {
+  // durationMs を渡すと、いまの位置から、その時間をかけて動かす(つながったスキャンが、くっつきに行く動き)。
+  setTransform(name, transform, placement, durationMs = 0) {
     const entry = this.#entry(name);
     entry.placement = placement;
-    entry.group.matrix.copy(toMatrix4(transform));
+    const to = toMatrix4(transform);
+    this.snaps.delete(name);
+    if (durationMs > 0) {
+      this.snaps.set(name, { from: entry.group.matrix.clone(), to, start: performance.now(), duration: durationMs });
+    } else {
+      entry.group.matrix.copy(to);
+    }
     entry.group.matrixWorldNeedsUpdate = true;
     this.requestRender();
+  }
+
+  // 点の中心(pivot)を、まっすぐ動かしながら回す(スキャナの原点のまわりに回すと、大きく弧を描いてしまう)。
+  #stepSnaps() {
+    for (const [name, { from, to, start, duration }] of this.snaps) {
+      const t = Math.min((performance.now() - start) / duration, 1);
+      const eased = 1 - (1 - t) ** 3; // 速く動き出し、ゆっくり止まる
+      const { group, points } = this.#entry(name);
+      if (!points.geometry.boundingBox) points.geometry.computeBoundingBox();
+      const pivot = points.geometry.boundingBox.getCenter(new THREE.Vector3());
+      // 変換は回転と平行移動だけ(大きさは1)。
+      const q = new THREE.Quaternion()
+        .setFromRotationMatrix(from)
+        .slerp(new THREE.Quaternion().setFromRotationMatrix(to), eased);
+      const center = pivot.clone().applyMatrix4(from).lerp(pivot.clone().applyMatrix4(to), eased);
+      group.matrix.makeRotationFromQuaternion(q).setPosition(center.sub(pivot.applyQuaternion(q)));
+      if (t === 1) this.#finishSnap(name);
+      group.matrixWorldNeedsUpdate = true;
+    }
+    this.requestRender();
+  }
+
+  // くっつく動きを終わりの位置で止める。点を選ぶときと視点を合わせるときは、終わりの位置で計算する。
+  #finishSnap(name) {
+    const { group } = this.#entry(name);
+    group.matrix.copy(this.snaps.get(name).to);
+    group.matrixWorldNeedsUpdate = true;
+    this.snaps.delete(name);
   }
 
   // 選んだ点に番号付きの小さな球を出す。markers: [{ scan, point, number, side: 'base' | 'moving' }]
@@ -256,6 +292,10 @@ export class PointViewer {
   // { scan: 選んだ中心の点があるスキャン名, point: 位置合わせの座標(いまの変換をかけた、置き場所を除く座標)[x, y, z] } を返す。
   // 押した所の手前の面に印の色の点がなければ null。
   pickPoint(names, clientX, clientY, pointerType = 'mouse') {
+    if (this.snaps.size > 0) {
+      for (const name of [...this.snaps.keys()]) this.#finishSnap(name); // 動いている途中の位置では選ばない
+      this.scene.updateMatrixWorld(true);
+    }
     const entries = names.map((name) => [name, this.#entry(name)]);
     const rect = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(
@@ -313,6 +353,7 @@ export class PointViewer {
   // 名前のスキャン(いまの置き場所のもの)が画面に収まる位置へ、視点を戻す。
   focus(names) {
     this.orbit = null; // 「見る」で視点を動かしたら、1周の動きを止める
+    for (const name of [...this.snaps.keys()]) this.#finishSnap(name);
     this.scene.updateMatrixWorld(true);
     const sphere = new THREE.Sphere();
     const box = new THREE.Box3();
@@ -383,6 +424,7 @@ export class PointViewer {
 
   #frame() {
     if (this.orbit) this.#stepOrbit();
+    if (this.snaps.size > 0) this.#stepSnaps();
     this.controls.update();
     if (!this.needsRender) return;
     this.needsRender = false;

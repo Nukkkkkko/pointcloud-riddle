@@ -259,7 +259,8 @@ button:disabled {
 
 /* 答えの欄とクリアのカードの枠:パネルとは別に、画面の下の真ん中に出す(狭い画面では上。下の @media) */
 .answer,
-.clear-card {
+.clear-card,
+.stage-intro {
   position: fixed;
   left: 50%;
   bottom: calc(var(--gutter) * 2);
@@ -339,7 +340,7 @@ button:disabled {
 }
 
 /* 正解の文:画面の上の方に大きく出し、少したつと消える(main.js の BANNER_MS)。3D の操作は邪魔しない(押しても下に届く) */
-.finale-banner {
+.big-banner {
   position: fixed;
   top: 18%;
   left: 0;
@@ -347,7 +348,7 @@ button:disabled {
   z-index: 20;
   margin: 0;
   color: var(--gold);
-  font-size: clamp(40px, 9vw, 104px);
+  font-size: clamp(30px, 9vw, 104px);
   font-weight: 800;
   letter-spacing: 0.08em;
   text-align: center;
@@ -409,6 +410,69 @@ button:disabled {
   min-height: 44px;
 }
 
+/* ステージの始まりに出す見出しと説明:答えの欄と同じ場所(画面の下。狭い画面では上)に出し、少したつと消える(main.js の INTRO_MS)。
+   押しても下の 3D に届く */
+.stage-intro {
+  width: min(420px, calc(100% - 2 * var(--gutter)));
+  padding: 12px 18px;
+  text-align: center;
+  pointer-events: none;
+  animation:
+    answer-in 0.5s ease-out,
+    fade-out 0.6s ease-in 4.4s forwards;
+}
+
+.stage-intro p {
+  margin: 4px 0;
+}
+
+.stage-intro-title {
+  color: var(--gold);
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+
+.stage-intro-notice {
+  color: var(--gold);
+  font-weight: 700;
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* 表示切替が初めて出たとき:触るまで光らせ、「NEW」を付ける(狭い画面でパネルが畳まれていれば、開くボタンも光らせる) */
+.new-badge {
+  display: none;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--gold);
+  color: #1b1300;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+#color-mode.is-new .new-badge {
+  display: inline-block;
+}
+
+#color-mode.is-new .row,
+#panel-toggle.is-new {
+  border-radius: 6px;
+  animation: new-glow 1.2s ease-in-out infinite;
+}
+
+@keyframes new-glow {
+  50% {
+    box-shadow:
+      0 0 0 2px var(--gold),
+      0 0 14px 2px rgba(240, 185, 60, 0.6);
+  }
+}
+
 /* カードを閉じたあとに残す、カードをまた開くボタン(左下。狭い画面では左上) */
 .clear-badge {
   position: fixed;
@@ -441,14 +505,16 @@ button:disabled {
 /* 中くらいの幅:真ん中に置くと右上のパネルに重なるので、左に寄せ、パネルにかからない幅にする */
 @media (min-width: 701px) and (max-width: 1240px) {
   .answer,
-  .clear-card {
+  .clear-card,
+  .stage-intro {
     left: var(--gutter);
     transform: none;
   }
   .answer {
     width: min(520px, calc(100% - 340px - 3 * var(--gutter)));
   }
-  .clear-card {
+  .clear-card,
+  .stage-intro {
     width: min(420px, calc(100% - 340px - 3 * var(--gutter)));
   }
 }
@@ -473,12 +539,13 @@ button:disabled {
   /* パネルが下にあるので、答えの欄とクリアのカード、隅のボタンは上に出す */
   .answer,
   .clear-card,
-  .clear-badge {
+  .clear-badge,
+  .stage-intro {
     top: calc(var(--gutter) + env(safe-area-inset-top));
     bottom: auto;
   }
 
-  .finale-banner {
+  .big-banner {
     top: 30%;
   }
 }

@@ -48,6 +48,7 @@
           <div id="color-mode" hidden data-testid="color-mode">
             <label class="row">
               表示切替
+              <span class="new-badge" data-testid="new-badge">NEW</span>
               <input
                 id="intensity-switch"
                 type="checkbox"
@@ -102,7 +103,15 @@
     </section>
 
     <!-- 正解したときに、画面に大きく出す文。少したつと消え、クリアのカードに替わる -->
-    <p id="finale-banner" class="finale-banner" hidden data-testid="finale-banner"></p>
+    <p id="finale-banner" class="big-banner" hidden data-testid="finale-banner"></p>
+
+    <!-- ステージが済んだときに大きく出す文(設定の cleared)。少したつと消え、次のステージの見出しと説明(stage-intro)に替わる -->
+    <p id="stage-banner" class="big-banner" hidden data-testid="stage-banner"></p>
+    <section id="stage-intro" class="stage-intro" hidden data-testid="stage-intro">
+      <p id="stage-intro-title" class="stage-intro-title"></p>
+      <p id="stage-intro-hint"></p>
+      <p id="stage-intro-notice" class="stage-intro-notice"></p>
+    </section>
 
     <!-- クリアのカード。閉じると、画面の隅のボタン(clear-badge)だけが残り、押すとまた開く -->
     <section id="clear-card" class="clear-card" hidden data-testid="clear-card">
