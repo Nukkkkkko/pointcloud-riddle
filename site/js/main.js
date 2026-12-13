@@ -114,8 +114,14 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick, 
   }
 
   // snap: つながったばかりのスキャンの名前。そのスキャンは、くっつきに行く動きで動かす。
+  // 次のステージで新しく出るスキャンは、くっつく動きが終わってから出す。
   function refresh(snap = null) {
-    const visible = flow.visibleScans();
+    let visible = flow.visibleScans();
+    if (snap) {
+      const shown = visible.filter((name) => !scanRows.get(name).li.hidden);
+      if (shown.length < visible.length) setTimeout(() => refresh(), SNAP_MS);
+      visible = shown;
+    }
     for (const [name, { li, checkbox }] of scanRows) {
       li.hidden = !visible.includes(name);
       viewer.setVisible(name, !li.hidden && checkbox.checked);
