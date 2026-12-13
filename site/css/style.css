@@ -553,3 +553,12 @@ button:disabled {
 #panel.collapsed #panel-body {
   display: none;
 }
+
+/* 見出し(大きな文、ステージの見出し、クリアのカード、答えの欄)のフォント。読み込めないときは本文のフォントで出す */
+.big-banner,
+.stage-intro-title,
+.clear-title,
+.answer label {
+  font-family: 'Dela Gothic One', sans-serif;
+  font-weight: 400; /* このフォントは太さが1つだけ(太字にすると、ブラウザが無理に太らせる) */
+}
