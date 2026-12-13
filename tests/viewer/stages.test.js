@@ -134,9 +134,9 @@ const SCANS = [
 ];
 
 test('状態の行は、渡した名前のスキャンだけを数える。SCANS にない名前は数えない(FR6.1)', () => {
-  assert.equal(statusText(SCANS, ['Blue', 'Green']), '2 つのスキャン、合計 21,000 点');
-  assert.equal(statusText(SCANS, NAMES), '3 つのスキャン、合計 321,000 点');
-  assert.equal(statusText(SCANS, ['Blue', 'Nobody']), '1 つのスキャン、合計 1,000 点');
+  assert.equal(statusText(SCANS, ['Blue', 'Green']), '2 つのスキャン 合計 21,000 点');
+  assert.equal(statusText(SCANS, NAMES), '3 つのスキャン 合計 321,000 点');
+  assert.equal(statusText(SCANS, ['Blue', 'Nobody']), '1 つのスキャン 合計 1,000 点');
 });
 
 test('全部戻すと、Sは元の位置に戻り、Aが隠れ、ステージ1の最初に戻る(FR14)', () => {
