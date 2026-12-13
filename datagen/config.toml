@@ -11,6 +11,10 @@ seed = 42
 # (見出し [scan] などの後ろに書くと、そのテーブルの項目になって読まれない。見出しより前に書く)
 marker_min_points = 12
 
+# 反射強度の表示で、最も明るい色になる値(ビューアの INTENSITY_FULL_SCALE)。反射強度でだけ見える印と鼻のほかの点は、これ未満
+# (いまの最大は139)。印と鼻の反射強度は、これ以上の互いに違う値にする。
+bright_intensity_min = 204
+
 [object]
 # 対象物のモデル(差し替え可能)。1つのOBJにツリーとトナカイが入っている。
 # 面が三角形だけのモデルが要る(四角形以上の面があると止まる。三角形に分けて書き出し直す)。
@@ -53,18 +57,48 @@ pick_px_touch = 14
 
 # 段の設定。上から段1、段2、…。スキャンは名前(下の [[scanner]] の name)で指す。
 # base: 基準、moving: 動かす、reveal: つながると現れる。3つはすべて違うスキャンにする。
-# threshold_mm: つながったと判定する、ずれの境の値(mm)。hint: 位置合わせの欄の上に出す説明(仮の文)。
+#   段2の基準は、段1でつないだスキャンの組(Blue と Green)。設定には、その組の片方(Green)を書く。
+# threshold_mm: つながったと判定する、ずれの境の値(mm)。偽の組み方のずれの最小が、この2倍より小さいとデータ生成が止まる。
+# hint: 位置合わせの欄の上に出す説明(仮の文)。cleared: 段が済んだときに出す文(仮の文)。画面に出す言葉は「ステージ」を使う。
 # hint の {base}、{moving} は、ビューアが base、moving のスキャン名に入れ替える(ほかの {名前} は書けない)。
 [[stage]]
 base = "Blue"
 moving = "Green"
 reveal = ["Red"]
-threshold_mm = 20.0
+threshold_mm = 2.0
 hint = "{base}と{moving}の両方にある同じ色の印の中心を、{base}、{moving}の順に3組選んでください。"
+cleared = "ステージ1クリア。"
 
-# 印は、1つずつ書く。ここにあるのは段1の色の丸(本物は赤・黄・白、ダミーは桃と黒)。場所は仮の値で、
+[[stage]]
+base = "Green"
+moving = "Red"
+reveal = []
+threshold_mm = 2.0
+hint = "つなげたい印を{base}と{moving}の順に選んでください。"
+cleared = "ステージ2クリア。続きのステージは、まだありません。"
+
+# トナカイの鼻。トナカイ(exclude の物)のうち、箱に入り、テクスチャの色が範囲に入る三角形を鼻とし、scans のスキャンだけに残す
+# (ほかのスキャンでは、外すトナカイの点と一緒に外す)。残した鼻の点は、ベース色のまま、反射強度を intensity にする。
+#   texture: 鼻を見分けるためにだけ読むテクスチャ(点の色はベース色のまま)
+#   box_min、box_max: 鼻の箱(共通の座標。m)。キットの座標の箱(x -0.06〜0.06、y 0.64〜0.75、z 0.35〜0.46)を、
+#     assets/holiday/SOURCE.md の倍率0.8、y軸まわり-163.3°の回転、移動(0.002, 0, 1.175)で移し、軸に沿う箱で包んだ値(小数第3位まで外へ丸めた)
+#   color_min、color_max: 赤とみなす色の範囲(RGBごと。箱の中の、肌の色や茶色の面を除く)
+[nose]
+object = "reindeer"
+texture = "assets/holiday/Textures/colormap.png"
+box_min = [-0.150, 0.512, 0.808]
+box_max = [-0.032, 0.600, 0.921]
+color_min = [170, 0, 0]
+color_max = [255, 100, 100]
+scans = ["Green", "Blue"]
+intensity = 255
+
+# 印は、1つずつ書く。最初は段1の色の丸(本物は赤・黄・白、ダミーは桃と黒)。場所は仮の値で、
 # datagen/trials/it2_discs.py で選んだ(段2・段3の印の場所を空け、互いに離し、偽の組のずれが境の値の2倍以上になり、
 # TやSのどの3つの中心の点を選んでも一直線(ビューアは三角形の最小の角が10°未満)にならないように)。
+# そのあとが、段2の印(スート。本物は♠、♥、♦、ダミーは♣、♥、四角、丸、三角)と、段3の星。場所と大きさは仮の値で、
+# datagen/trials/it3_layout.py で確かめた(どの印も、差し渡し22cm、型抜きの奥行き10cm)。
+# 作業用の名前:Red = A、Green = S、Blue = T。名前の後ろの a、t、s は、その印が写るスキャン。
 # 色は、スキャナのベース色とも、ほかの印とも違う色にする(重なると止まる)。
 #   name: 正解ファイルとエラーで印を指す名前(重ならない)
 #   shape: circle、spade、heart、diamond、club、square、triangle、star のどれか
@@ -135,6 +169,111 @@ direction_deg = 157.5
 depth_m = 0.12
 color = [80, 80, 80]
 dummy = true
+visible_in = ["Green"]
+
+# 段2の本物:♠、♥(RGBで見える。スキャンごとに色が違う)と、♦(反射強度の表示のときだけ見える)。AとSに写る。
+[[marker]]
+name = "spade"
+shape = "spade"
+center = [-0.157, 0.908, 0.394]
+size_m = 0.22
+direction_deg = 112.5
+depth_m = 0.10
+color = { Red = [0, 200, 255], Green = [150, 30, 200] }
+dummy = false
+visible_in = ["Red", "Green"]
+
+[[marker]]
+name = "heart"
+shape = "heart"
+center = [-0.070, 1.283, 0.303]
+size_m = 0.22
+direction_deg = 112.5
+depth_m = 0.10
+color = { Red = [0, 160, 150], Green = [20, 90, 255] }
+dummy = false
+visible_in = ["Red", "Green"]
+
+# 反射強度でだけ見える印は、色を塗らず(color を書かない)、塗る点の反射強度を intensity にする。鼻の値(255)とは違う値にする。
+[[marker]]
+name = "diamond"
+shape = "diamond"
+center = [0.130, 0.834, 0.404]
+size_m = 0.22
+direction_deg = 112.5
+depth_m = 0.10
+intensity = 250
+dummy = false
+visible_in = ["Red", "Green"]
+
+# 段2のダミー:♣と四角はAだけ、♥と丸と三角はTだけに写る。
+[[marker]]
+name = "club_a"
+shape = "club"
+center = [0.46, 0.55, 0.24]
+size_m = 0.22
+direction_deg = 45.0
+depth_m = 0.10
+color = { Red = [110, 60, 20] }
+dummy = true
+visible_in = ["Red"]
+
+[[marker]]
+name = "heart_t"
+shape = "heart"
+center = [-0.14, 0.79, -0.34]
+size_m = 0.22
+direction_deg = 225.0
+depth_m = 0.10
+color = { Blue = [220, 0, 110] }
+dummy = true
+visible_in = ["Blue"]
+
+# 丸は、差し渡しではなく半径で書く(8.8 cm。ほかの形の枠の差し渡し22cmの、0.8倍の半分)。
+[[marker]]
+name = "circle_t"
+shape = "circle"
+center = [0.17, 0.74, -0.34]
+radius_m = 0.088
+direction_deg = 225.0
+depth_m = 0.10
+color = { Blue = [170, 110, 40] }
+dummy = true
+visible_in = ["Blue"]
+
+[[marker]]
+name = "square_a"
+shape = "square"
+center = [0.25, 1.22, 0.08]
+size_m = 0.22
+direction_deg = 45.0
+depth_m = 0.10
+color = { Red = [200, 240, 60] }
+dummy = true
+visible_in = ["Red"]
+
+[[marker]]
+name = "triangle_t"
+shape = "triangle"
+center = [0.0, 1.34, -0.36]
+size_m = 0.22
+direction_deg = 225.0
+depth_m = 0.10
+color = { Blue = [120, 10, 20] }
+dummy = true
+visible_in = ["Blue"]
+
+# 段3の星:Aの方角(90°)から型抜きする。Aには写らず(Aの影の奥)、Sにだけ写る。中心の点は付けない(選べない)。
+[[marker]]
+name = "star"
+shape = "star"
+center = [-0.102, 0.461, 0.565]
+size_m = 0.22
+direction_deg = 90.0
+depth_m = 0.10
+color = { Green = [255, 150, 30] }
+center_point = false
+dummy = false
 visible_in = ["Green"]
 
 # スキャナは3台。名前(name)は画面とファイル名に出る(英数字と _、- の1〜16文字)。

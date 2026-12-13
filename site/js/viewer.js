@@ -110,17 +110,19 @@ export class PointViewer {
       const intensity = new Uint8Array(scan.count * 3);
       scan.intensity.forEach((v, i) => intensity.set(intensityColor(v), i * 3));
       const points = makePoints(scan.positions, new Uint8Array(rgb), this.pointSize);
+      // 暫定:反射強度でだけ見える印(match が 'intensity')の中心の点は描かない。ステップ20で、描き分けに置き換える。
+      const drawn = scan.centers.filter((c) => c.match !== 'intensity');
       // 中心の点は、スキャンと同じグループに入れる(つないだときに一緒に動く)。色は印の色で、色の切り替えの対象外。
       const centers = makePoints(
-        new Float32Array(scan.centers.flatMap((c) => c.position)),
-        new Uint8Array(scan.centers.flatMap((c) => c.color)),
+        new Float32Array(drawn.flatMap((c) => c.position)),
+        new Uint8Array(drawn.flatMap((c) => c.color)),
         this.pointSize * centerPointScale,
       );
       const group = new THREE.Group();
       group.matrixAutoUpdate = false;
       group.add(points, centers);
       this.scene.add(group);
-      const centerSpecs = scan.centers.map((c) => ({ local: new THREE.Vector3(...c.position), color: c.color }));
+      const centerSpecs = drawn.map((c) => ({ local: new THREE.Vector3(...c.position), color: c.color }));
       this.entries.set(scan.name, { group, points, centers, centerSpecs, rgb, intensity, placement: [0, 0, 0] });
     }
     this.setColorMode(this.colorMode);

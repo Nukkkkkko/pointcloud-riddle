@@ -62,25 +62,6 @@ def pose(position, yaw_deg=0.0, name="A") -> ScannerPose:
     return ScannerPose(name=name, position=np.array(position, dtype=float), yaw_deg=yaw_deg)
 
 
-def mean_error_mm(moving, base):
-    """動かす点を基準の点に最小二乗(Kabsch法)で重ねたあとの、対応点どうしの距離の平均(mm)。ビューアの meanErrorMm と同じ計算。"""
-    moving, base = np.asarray(moving, dtype=float), np.asarray(base, dtype=float)
-    p, q = moving - moving.mean(axis=0), base - base.mean(axis=0)
-    u, _, vt = np.linalg.svd(p.T @ q)
-    sign = np.sign(np.linalg.det(vt.T @ u.T))
-    rotation = vt.T @ np.diag([1.0, 1.0, sign]) @ u.T
-    return float(np.linalg.norm(p @ rotation.T - q, axis=1).mean() * 1000)
-
-
-def min_triangle_angle_deg(points):
-    """3点がつくる三角形の、最小の角(度)。ビューアの minTriangleAngleDeg と同じ。"""
-    a, b, c = np.asarray(points, dtype=float)
-    return min(
-        np.degrees(np.arccos((q - p) @ (r - p) / np.linalg.norm(q - p) / np.linalg.norm(r - p)))
-        for p, q, r in ((a, b, c), (b, a, c), (c, a, b))
-    )
-
-
 def angles_deg(points):
     """点の方向の(方位角, 仰角)を度で返す。方位角は -180〜180。"""
     direction = points / np.linalg.norm(points, axis=1, keepdims=True)

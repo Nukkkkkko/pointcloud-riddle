@@ -41,6 +41,7 @@ moving = "C"
 reveal = []
 threshold_mm = 20.0
 hint = ""
+cleared = ""
 [nose]
 object = "deer"
 texture = "nose.png"
@@ -123,7 +124,7 @@ def test_only_red_triangles_in_the_box_are_kept_as_the_nose_in_the_listed_scans_
     # FR7、FR7.1、FR7.2、FR7.4: B には赤い三角形の点だけが、ベース色のまま、決めた反射強度で残る(白い三角形の点は外す)。
     # A にも赤い三角形は写るが、残すスキャンではないので、外した点に入る。残した B の鼻の点は、外した点に入らない。
     red = write_model(tmp_path)
-    kept, excluded, _, _, nose_counts = generate(nose_config(tmp_path))
+    kept, excluded, _, _, nose_counts, _ = generate(nose_config(tmp_path))
     kept, excluded = ({s.name: s for s in scans} for scans in (kept, excluded))
     nose_b = above_floor(kept["B"])
     assert nose_b.sum() == nose_counts["B"] > 12
@@ -240,7 +241,7 @@ def test_without_a_nose_setting_every_point_of_the_excluded_object_is_dropped(tm
     write_model(tmp_path)
     data = tomllib.loads(NOSE_TOML)
     del data["nose"]
-    kept, _, _, _, nose_counts = generate(parse_config(data, tmp_path))
+    kept, _, _, _, nose_counts, _ = generate(parse_config(data, tmp_path))
     assert nose_counts == {} and not any(above_floor(s).any() for s in kept)
 
 
@@ -255,7 +256,9 @@ def test_cli_writes_the_nose_in_the_viewer_file_only_and_logs_its_count(tmp_path
     assert not re.search(r"nose|鼻", (tmp_path / "site" / "manifest.json").read_text(encoding="utf-8"))
     nose = json.loads((tmp_path / "out" / "t.json").read_text(encoding="utf-8"))["nose"]
     assert nose == {"A": 0, "B": int(above_floor(kept[1]).sum()), "C": 0} and nose["B"] > 12
-    assert f"鼻の点: A=0 B={nose['B']} C=0" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert f"鼻の点: A=0 B={nose['B']} C=0" in out
+    assert "ステージ1:偽の組み方のずれの最小 なし" in out  # 印がないので、組み方がない(止めない)
     # 点のバイナリは1点16バイト。残した点と外した点の数は、generate の結果と同じ(鼻の点は、残した側に数えられる)。
     assert (tmp_path / "site" / "scan_B.bin").stat().st_size == 16 * len(kept[1].points)
     assert (tmp_path / "out" / "reindeer_B.bin").stat().st_size == 16 * len(excluded[1].points)

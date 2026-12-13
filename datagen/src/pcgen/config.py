@@ -82,6 +82,7 @@ class StageSpec:
     reveal: tuple[str, ...]
     threshold_mm: float
     hint: str
+    cleared: str  # 段が済んだときの文(画面に出す)
 
 
 @dataclass(frozen=True)
@@ -330,7 +331,10 @@ def _parse_stage(index: int, table: dict, known: set[str]) -> StageSpec:
     unknown = sorted(set(re.findall(r"\{([^{}]*)\}", hint)) - {"base", "moving"})
     if unknown:
         raise ConfigError(f"{where}.hint: 使える置き換えは {{base}} と {{moving}} だけです(知らない名前: {unknown})")
-    return StageSpec(base, moving, reveal, _positive(table, "threshold_mm", where), hint)
+    cleared = _required(table, "cleared", where)
+    if not isinstance(cleared, str):
+        raise ConfigError(f"{where}.cleared: 文字列である必要があります(値: {cleared!r})")
+    return StageSpec(base, moving, reveal, _positive(table, "threshold_mm", where), hint, cleared)
 
 
 def _parse_object_names(obj: dict, key: str) -> tuple[str, ...]:
