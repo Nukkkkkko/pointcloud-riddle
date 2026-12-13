@@ -160,6 +160,8 @@ export class PointViewer {
       const entry = this.#entry(scan.name);
       const layer = pointLayer(scan, this.pointSize);
       layer.points.visible = false;
+      // スキャンに残した鼻の点と同じ座標の点もあるので、あとから描いて上書きする(深さの比べ方は既定の LessEqual。鼻をモデルの色で出す)
+      layer.points.renderOrder = 1;
       entry.group.add(layer.points);
       entry.layers.push(layer);
       entry.finale = layer.points;

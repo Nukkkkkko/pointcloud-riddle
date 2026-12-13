@@ -17,7 +17,7 @@ import open3d as o3d
 import pytest
 from helpers import box_target, grid_residuals, pose, two_boxes_target
 
-from pcgen.cli import generate, main
+from pcgen.cli import finale_scans, generate, main
 from pcgen.config import FINALE_TEXTS, FinaleSpec, MarkerSpec, load_config, parse_config
 from pcgen.export import ExportError, write_excluded, write_ground_truth, write_scans
 from pcgen.finale import answer_hash
@@ -528,11 +528,11 @@ def test_reindeer_points_land_on_the_reindeer_under_the_ground_truth_transform(r
         assert distance_to(deer, target, points).max() < 0.01, name
 
 
-FINALE_COUNTS = {"Red": 8_692, "Green": 6_135, "Blue": 2_046}
+FINALE_COUNTS = {"Red": 8_692, "Green": 6_135 + 55, "Blue": 2_046 + 36}  # 外した点 + 残した鼻の点
 
 
 def test_viewer_output_has_the_model_colored_reindeer_points_and_the_hashes_of_the_answers(config, built, finale):
-    # FR1、FR1.4、FR2.2、FR3: スキャンごとに finale_<名前>.bin。点数は既定の設定で 8,692、6,135、2,046。
+    # FR1、FR1.4、FR2.2、FR3: スキャンごとに finale_<名前>.bin。点数は既定の設定で、外した点と残した鼻の点を足した数。
     # manifest の finale は、scans、hashes(受け付ける表記ごとに1つ)、texts だけ。表記そのものは入らない。
     manifest = json.loads((built[0] / "manifest.json").read_text(encoding="utf-8"))
     assert set(manifest["finale"]) == {"scans", "hashes", "texts", "article_url"}
@@ -545,17 +545,23 @@ def test_viewer_output_has_the_model_colored_reindeer_points_and_the_hashes_of_t
 
 
 def test_finale_points_keep_the_reindeer_coordinates_and_intensity_but_have_the_model_colors(
-    config, finale, reindeer, truth
+    config, finale, reindeer, scans, truth
 ):
-    # FR1.1、FR1.2: 座標と反射強度は、正解ファイルの場所のトナカイの点(外した点)と同じ。色はスキャナのベース色ではなく、
-    # テクスチャにある色(トナカイの毛や角など、1色ではない)。
+    # FR1.1、FR1.2: 座標と反射強度は、正解ファイルの場所のトナカイの点(外した点)と同じ。そのあとに、スキャンに残した鼻の点
+    # (反射強度が鼻の値の点)を、同じ座標と反射強度で足す(答えのあとは、鼻もモデルの色で重ねて出す)。
+    # 色はスキャナのベース色ではなく、テクスチャにある色(トナカイの毛や角など、1色ではない)。
     palette = {tuple(c) for c in read_texture(config.finale.texture_path).reshape(-1, 3)}
     for spec in config.scanners:
-        written, dropped = finale[spec.name], reindeer[spec.name]
-        assert np.array_equal(written["points"], dropped["points"]), spec.name
-        assert np.array_equal(written["intensity"], dropped["intensity"]), spec.name
+        written, dropped, kept = finale[spec.name], reindeer[spec.name], scans[spec.name]
+        nose = kept["intensity"] == config.nose.intensity
+        for key in ("points", "intensity"):
+            assert np.array_equal(written[key], np.concatenate([dropped[key], kept[key][nose]])), spec.name
         colors = {tuple(c) for c in written["colors"]}
         assert colors <= palette and spec.color not in colors and len(colors) > 1, spec.name
+        # 足した鼻の点は、正解ファイルの鼻の点数だけあり(Red は0)、どれも鼻の赤(設定の nose の色の範囲。鼻の三角形はこの範囲で決める)
+        added = written["colors"][len(dropped["points"]) :]
+        assert len(added) == truth[0]["nose"][spec.name], spec.name
+        assert np.all((added >= config.nose.color_min) & (added <= config.nose.color_max)), spec.name
 
     # FR1.1: どの点にどの色が付くか。正解の変換で共通の座標に直した点の、最も近い面のテクスチャの色と、完全に一致する点が
     # 6割以上(点にはノイズがあり、面の境目では隣の面の色になるので、全部は一致しない。いまの実装で約0.8)。
@@ -569,6 +575,12 @@ def test_finale_points_keep_the_reindeer_coordinates_and_intensity_but_have_the_
         u, v = (hit["primitive_uvs"].numpy()[:, i : i + 1] for i in (0, 1))
         expected = texture_colors(model.texture, (1 - u - v) * corner[:, 0] + u * corner[:, 1] + v * corner[:, 2])
         assert np.all(expected == finale[name]["colors"], axis=1).mean() >= 0.6, name
+
+
+def test_finale_scans_add_no_points_without_a_nose(config, cube_scans):
+    # [nose] のない設定では、finale は外した点だけ(スキャンの点から何も足さない)。
+    result = finale_scans(dataclasses.replace(config, nose=None), cube_scans, cube_scans)
+    assert [len(r.points) for r in result] == [len(s.points) for s in cube_scans]
 
 
 def test_viewer_output_never_has_the_answer_words_in_the_manifest_or_the_file_names(config, built):
