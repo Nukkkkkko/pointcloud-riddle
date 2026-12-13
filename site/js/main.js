@@ -53,12 +53,15 @@ function setupPanelToggle() {
   if (window.matchMedia('(max-width: 700px)').matches) button.click();
 }
 
-// 操作方法の窓:開いたときに出し、パネルの「？」でまた開く。窓の外(暗い所)を押しても閉じる。
+// 操作方法の窓:開いたときに出し、パネルの「？」でまた開く。窓の外(暗い所)を押しても閉じる
+// (押したときも窓の外のときだけ。窓の中から外へドラッグしたときは閉じない)。
 function setupHelp() {
   const help = $('help-dialog');
   $('help-button').addEventListener('click', () => help.showModal());
+  let downOutside = false;
+  help.addEventListener('pointerdown', (e) => (downOutside = e.target === help));
   help.addEventListener('click', (e) => {
-    if (e.target === help) help.close();
+    if (downOutside && e.target === help) help.close();
   });
   help.showModal();
 }

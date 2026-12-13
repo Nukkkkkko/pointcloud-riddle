@@ -80,7 +80,6 @@ body {
 .panel-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
 }
 
@@ -113,13 +112,13 @@ body {
 }
 
 h1 {
-  margin: 0 auto 0 0; /* 右に「？」と「パネルを畳む」を寄せる */
+  flex: 1; /* 右に「？」と「パネルを畳む」を寄せる。狭い画面では、題の中で「PC推奨」を折り返して、ボタンを1行に保つ */
+  min-width: 0;
+  margin: 0;
   font-size: 17px;
 }
 
 #help-button {
-  min-width: 40px;
-  padding: 6px;
   font-weight: 700;
 }
 
@@ -577,8 +576,7 @@ button:disabled {
 
 /* 操作方法の窓:画面の真ん中に出し、後ろを暗くする。窓の外を押すと閉じる(main.js) */
 .help {
-  width: min(480px, calc(100% - 2 * var(--gutter)));
-  max-height: calc(100% - 2 * var(--gutter));
+  width: 480px; /* 狭い画面では、ブラウザの既定の max-width で縮む */
   padding: 0;
   border: 1px solid var(--border);
   border-radius: 8px;
