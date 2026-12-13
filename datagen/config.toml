@@ -62,13 +62,16 @@ pick_px_touch = 14
 # hint: 位置合わせの欄の上に出す説明(仮の文)。cleared: 段が済んだときに出す文(仮の文)。画面に出す言葉は「ステージ」を使う。
 # hint の {base}、{moving} は、ビューアが base、moving のスキャン名に入れ替える(ほかの {名前} は書けない)。
 # intensity_switch: この段から、RGB と反射強度の切り替えを画面に出す(書かなければ出さない。済んだあとも出したまま)。
+# title: 段の始まりに画面に出す見出し。notice: そのとき説明と一緒に出す知らせの文。どちらも書かなければ出さない(仮の文)。
+#   cleared は、パネルの文と、画面に大きく出す文の両方に使う。
 [[stage]]
 base = "Blue"
 moving = "Green"
 reveal = ["Red"]
 threshold_mm = 2.0
 hint = "つなげたい印を{base}、{moving}の順に選んでください。"
-cleared = "ステージ1クリア。"
+cleared = "ステージ1クリア！"
+title = "ステージ1"
 
 [[stage]]
 base = "Green"
@@ -76,8 +79,10 @@ moving = "Red"
 reveal = []
 threshold_mm = 2.0
 hint = "つなげたい印を{base}、{moving}の順に選んでください。"
-cleared = "ステージ2クリア。"
+cleared = "ステージ2クリア！"
 intensity_switch = true
+title = "ステージ2"
+notice = "表示切替が使えるようになりました。"
 
 # ステージ4(ステージ2が済んだあとの、答える最後のステージ)。どれも仮の値で、あとから差し替えられる。
 #   answers: 受け付ける答えの表記。ビューアは、入力を「NFKC → 半角の空白・タブ・CR・LF だけを前後から除く → 英字を小文字」にそろえて照らす。

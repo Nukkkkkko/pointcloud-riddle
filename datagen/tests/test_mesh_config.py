@@ -266,6 +266,7 @@ def test_markers_stages_and_viewer_values_are_parsed_with_defaults(tmp_path):
     assert (stage.base, stage.moving, stage.reveal, stage.threshold_mm) == ("Red", "Green", (), 20.0)
     assert (stage.hint, stage.cleared) == ("同じ色の印を選ぶ", "ステージ1クリア。")
     assert stage.intensity_switch is False  # 書かなければ、反射強度の切り替えは出さない
+    assert (stage.title, stage.notice) == ("", "")  # 書かなければ、始まりに見出しも知らせの文も出さない
     assert config.center_point_scale == 2.0 and config.marker_min_points == 12
     assert config.scan_gap_m == 0.5
     assert (config.grid_size_m, config.grid_step_m, config.grid_color) == (6.0, 0.5, (48, 54, 61))
@@ -498,6 +499,8 @@ def test_duplicate_marker_names_and_old_marker_table_are_rejected(tmp_path):
         ("cleared", None),
         ("intensity_switch", "yes"),  # 反射強度の切り替えを出すかは、真偽値
         ("intensity_switch", 1),
+        ("title", 3),  # 始まりに画面に出す見出しと知らせの文も、文字列
+        ("notice", ["知らせ"]),
         ("hint", 3),
         ("hint", None),
         ("hint", "{Blue}と{moving}を選ぶ"),  # 置き換えの名前は base と moving だけ。スキャン名を直接書くとここで止まる
@@ -519,6 +522,12 @@ def test_stage_intensity_switch_true_is_kept(tmp_path):
     # 依頼者の直し(2026-12-11):反射強度の切り替えは、設定で true にしたステージから出す。
     (stage,) = parse_config(with_item("stage", intensity_switch=True), tmp_path).stages
     assert stage.intensity_switch is True
+
+
+def test_stage_title_and_notice_are_kept(tmp_path):
+    # 依頼者の希望(2026-12-12):ステージの始まりに、見出しと説明(と知らせの文)を画面に出す。
+    (stage,) = parse_config(with_item("stage", title="ステージ1", notice="知らせ"), tmp_path).stages
+    assert (stage.title, stage.notice) == ("ステージ1", "知らせ")
 
 
 def test_stage_hint_may_use_base_and_moving_and_is_kept_as_written(tmp_path):

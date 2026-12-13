@@ -175,13 +175,18 @@ def test_default_config_values_match_the_requirements(config):
         ("Green", "Red", (), 2.0),
     ]
     assert [s.cleared for s in config.stages] == [
-        "ステージ1クリア。",
-        "ステージ2クリア。",  # FR3.1: 「続きのステージは、まだありません。」は消す
+        "ステージ1クリア！",  # 依頼者の希望(2026-12-12):クリアの文を画面に大きく出すので「！」
+        "ステージ2クリア！",  # FR3.1: 「続きのステージは、まだありません。」は消す
     ]
+    # 依頼者の希望(2026-12-12):始まりの見出しと、表示切替が出たことの知らせ
+    assert [s.title for s in config.stages] == ["ステージ1", "ステージ2"]
+    assert [s.notice for s in config.stages] == ["", "表示切替が使えるようになりました。"]
     # 依頼者の直し(2026-12-11):説明の文はどちらのステージも同じ形。反射強度の切り替えは、ステージ2から出す。
     assert [s.hint for s in config.stages] == ["つなげたい印を{base}、{moving}の順に選んでください。"] * 2
     assert [s.intensity_switch for s in config.stages] == [False, True]
-    assert not any("段" in s.hint + s.cleared for s in config.stages)  # 画面に出す言葉は「ステージ」
+    assert not any(
+        "段" in s.hint + s.cleared + s.title + s.notice for s in config.stages
+    )  # 画面に出す言葉は「ステージ」
     assert config.bright_intensity_min == 204
     scanners = {s.name: s for s in config.scanners}
     assert list(scanners) == ["Red", "Green", "Blue"]
@@ -484,6 +489,8 @@ def test_manifest_has_the_stage_and_point_scale_of_the_config(config, built):
             "hint": s.hint,
             "cleared": s.cleared,
             "intensity_switch": s.intensity_switch,
+            "title": s.title,
+            "notice": s.notice,
         }
         for s in config.stages
     ]
@@ -828,6 +835,8 @@ def test_manifest_has_stages_point_scale_and_centers_in_coordinate_order_without
             "hint": "選ぶ",
             "cleared": "済み",
             "intensity_switch": False,
+            "title": "",
+            "notice": "",
         }
     ]
     assert (manifest["center_point_scale"], manifest["scan_gap_m"]) == (2.5, 0.8)

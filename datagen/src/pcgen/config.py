@@ -102,6 +102,8 @@ class StageSpec:
     hint: str
     cleared: str  # 段が済んだときの文(画面に出す)
     intensity_switch: bool  # この段から、RGB と反射強度の切り替えを画面に出す(済んだあとも出したまま)
+    title: str = ""  # 段の始まりに画面に出す見出し(空なら出さない)
+    notice: str = ""  # 段の始まりに、説明と一緒に出す知らせの文(空なら出さない)
 
 
 @dataclass(frozen=True)
@@ -425,7 +427,12 @@ def _parse_stage(index: int, table: dict, known: set[str]) -> StageSpec:
     intensity_switch = table.get("intensity_switch", False)
     if not isinstance(intensity_switch, bool):
         raise ConfigError(f"{where}.intensity_switch: true か false である必要があります(値: {intensity_switch!r})")
-    return StageSpec(base, moving, reveal, _positive(table, "threshold_mm", where), hint, cleared, intensity_switch)
+    title, notice = table.get("title", ""), table.get("notice", "")
+    for key, value in [("title", title), ("notice", notice)]:
+        if not isinstance(value, str):
+            raise ConfigError(f"{where}.{key}: 文字列である必要があります(値: {value!r})")
+    threshold = _positive(table, "threshold_mm", where)
+    return StageSpec(base, moving, reveal, threshold, hint, cleared, intensity_switch, title, notice)
 
 
 def _parse_object_names(obj: dict, key: str) -> tuple[str, ...]:
