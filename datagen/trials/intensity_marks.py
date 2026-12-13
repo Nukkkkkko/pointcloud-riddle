@@ -24,17 +24,17 @@ WEAK_RATIO = 0.3  # 0.6 では、ふつうの点の明暗の幅に紛れて見�
 # (名前、写るスキャン、形、光るなら反射強度・弱いなら None)
 NEW = [
     ("club_a_glow", ("Red",), "club", 240),
-    ("diamond_st_glow", ("Green", "Blue"), "diamond", 235),
-    ("spade_t_glow", ("Blue",), "spade", 230),
+    ("triangle_st_glow", ("Green", "Blue"), "triangle", 235),
+    ("square_t_glow", ("Blue",), "square", 230),
     ("circle_a_dim", ("Red",), "circle", None),
-    ("triangle_st_dim", ("Green", "Blue"), "triangle", None),
-    ("square_t_dim", ("Blue",), "square", None),
+    ("diamond_st_dim", ("Green", "Blue"), "diamond", None),
+    ("spade_t_dim", ("Blue",), "spade", None),
 ]
 
 
 def main():
     config = load_config(CONFIG)
-    others = tuple(m for m in config.markers if m.name not in {n for n, *_ in NEW})  # 置き直すときは、前の分を除く
+    others = tuple(m for m in config.markers if not m.name.endswith(("_glow", "_dim")))  # 前に置いた分は除いて置き直す
     scans = Scans(config)
     intensity = {s.name: s.intensity for s in scans.kept}
     nose, _ = gaze_point(config, scans)

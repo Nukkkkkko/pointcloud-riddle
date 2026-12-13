@@ -41,11 +41,11 @@ DISCS = ("red", "yellow", "white", "pink", "black")
 # 段2の反射強度のダミー(光る3つ、弱い3つ)。datagen/trials/intensity_marks.py で置いた。
 INTENSITY_DUMMIES = (
     "club_a_glow",
-    "diamond_st_glow",
-    "spade_t_glow",
+    "triangle_st_glow",
+    "square_t_glow",
     "circle_a_dim",
-    "triangle_st_dim",
-    "square_t_dim",
+    "diamond_st_dim",
+    "spade_t_dim",
 )
 # FR5.4、FR6: 段2の印と星の、塗った点数(印の名前 → スキャンの名前 → 点数)。場所は datagen/trials/polish_marks.py で選んだ。
 # 本物の3つは、Sで形をずらしたので(♠の場所はSで♥、♥の場所は♦、♦の場所は♠)、Sの値は、ずらしたあとの形で数えた値。
@@ -59,11 +59,11 @@ STAGE_2_COUNTS = {
     "square_a": {"Red": 193, "Green": 0, "Blue": 0},
     "triangle_t": {"Red": 0, "Green": 0, "Blue": 133},
     "club_a_glow": {"Red": 206, "Green": 0, "Blue": 0},
-    "diamond_st_glow": {"Red": 0, "Green": 101, "Blue": 138},
-    "spade_t_glow": {"Red": 0, "Green": 0, "Blue": 235},
+    "triangle_st_glow": {"Red": 0, "Green": 102, "Blue": 139},
+    "square_t_glow": {"Red": 0, "Green": 0, "Blue": 155},
     "circle_a_dim": {"Red": 178, "Green": 0, "Blue": 0},
-    "triangle_st_dim": {"Red": 0, "Green": 102, "Blue": 139},
-    "square_t_dim": {"Red": 0, "Green": 0, "Blue": 155},
+    "diamond_st_dim": {"Red": 0, "Green": 101, "Blue": 138},
+    "spade_t_dim": {"Red": 0, "Green": 0, "Blue": 235},
     "star": {"Red": 0, "Green": 100, "Blue": 0},
 }
 
@@ -366,7 +366,7 @@ def test_every_point_has_the_scanner_base_color_except_the_painted_markers(confi
 def test_only_the_intensity_marker_and_the_nose_reach_the_brightest_intensity(config, scans, truth):
     # FR3.3、AC2: 反射強度が最も明るい色になる値(204)以上の点は、♦と光るダミーの点と、鼻の点(S、T)だけ。ほかの点は204未満。
     glowing = [m for m in truth[0]["markers"] if (m["intensity"] or 0) >= config.bright_intensity_min]
-    assert [m["name"] for m in glowing] == ["diamond", "club_a_glow", "diamond_st_glow", "spade_t_glow"]
+    assert [m["name"] for m in glowing] == ["diamond", "club_a_glow", "triangle_st_glow", "square_t_glow"]
     for name, scan_ in scans.items():
         bright = int((scan_["intensity"] >= config.bright_intensity_min).sum())
         assert bright == sum(m["painted"][name] for m in glowing) + truth[0]["nose"][name], name
@@ -384,7 +384,7 @@ def test_dim_marks_are_well_below_the_ordinary_points_around_them(config, scans,
     dim = [
         m for m in truth[0]["markers"] if m["intensity"] is not None and m["intensity"] < config.bright_intensity_min
     ]
-    assert [m["name"] for m in dim] == ["circle_a_dim", "triangle_st_dim", "square_t_dim"]
+    assert [m["name"] for m in dim] == ["circle_a_dim", "diamond_st_dim", "spade_t_dim"]
     for m in dim:
         for name, center in m["centers"].items():
             scan_ = scans[name]
