@@ -285,7 +285,6 @@ button:disabled {
   margin-bottom: 8px;
   color: var(--gold);
   font-size: 18px;
-  font-weight: 700;
   letter-spacing: 0.1em;
   text-align: center;
 }
@@ -349,7 +348,6 @@ button:disabled {
   margin: 0;
   color: var(--gold);
   font-size: clamp(30px, 9vw, 104px);
-  font-weight: 800;
   letter-spacing: 0.08em;
   text-align: center;
   text-shadow:
@@ -387,7 +385,6 @@ button:disabled {
   margin: 0 0 12px;
   color: var(--gold);
   font-size: 28px;
-  font-weight: 800;
   letter-spacing: 0.08em;
 }
 
@@ -410,7 +407,7 @@ button:disabled {
   min-height: 44px;
 }
 
-/* ステージの始まりに出す見出しと説明:答えの欄と同じ場所(画面の下。狭い画面では上)に出し、少したつと消える(main.js の INTRO_MS)。
+/* ステージの始まりに出す見出しと説明:答えの欄と同じ場所(画面の下。狭い画面では上)に出し、少したつと消える(約5秒)。
    押しても下の 3D に届く */
 .stage-intro {
   width: min(420px, calc(100% - 2 * var(--gutter)));
@@ -426,10 +423,13 @@ button:disabled {
   margin: 4px 0;
 }
 
+.stage-intro p:empty {
+  display: none; /* 見出しや知らせの文を設定に書かなかったとき */
+}
+
 .stage-intro-title {
   color: var(--gold);
   font-size: 24px;
-  font-weight: 800;
   letter-spacing: 0.1em;
 }
 
@@ -554,7 +554,7 @@ button:disabled {
   display: none;
 }
 
-/* 見出し(大きな文、ステージの見出し、クリアのカード、答えの欄)のフォント。読み込めないときは本文のフォントで出す */
+/* 見出し(大きな文、ステージの見出し、クリアのカード、答えの欄)のフォント。読み込めないときは、ブラウザの既定のゴシックで出す */
 .big-banner,
 .stage-intro-title,
 .clear-title,
