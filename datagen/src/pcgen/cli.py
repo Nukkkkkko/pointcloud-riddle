@@ -18,6 +18,7 @@ from .markers import (
     check_bright_intensity,
     check_nose,
     check_visibility,
+    free_marker_intensities,
     paint_markers,
 )
 from .mesh import NOSE_OBJECT, MeshError, load_target
@@ -86,6 +87,7 @@ def generate(
         kept.append(kept_points)
         excluded.append(excluded_points)
     check_bright_intensity(kept, config.bright_intensity_min, nose_id)
+    free_marker_intensities(kept, {m.intensity for m in config.markers if m.intensity is not None})
     counts = paint_markers(config.markers, kept, nose_id)
     check_visibility(config.markers, counts, config.marker_min_points)
     nose_counts = {}
