@@ -38,6 +38,15 @@ DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config.toml"
 POINT_RANGES = {"Red": (10_016, 15_022), "Green": (13_335, 20_001), "Blue": (13_157, 19_735)}
 # 段1の色の丸(本物は赤・黄・白、ダミーは桃と黒)。そのあとの印が、段2の印と、段3の星。
 DISCS = ("red", "yellow", "white", "pink", "black")
+# 段2の反射強度のダミー(光る3つ、弱い3つ)。datagen/trials/intensity_marks.py で置いた。
+INTENSITY_DUMMIES = (
+    "club_a_glow",
+    "diamond_st_glow",
+    "spade_t_glow",
+    "circle_a_dim",
+    "triangle_st_dim",
+    "square_t_dim",
+)
 # FR5.4、FR6: 段2の印と星の、塗った点数(印の名前 → スキャンの名前 → 点数)。場所は datagen/trials/polish_marks.py で選んだ。
 # 本物の3つは、Sで形をずらしたので(♠の場所はSで♥、♥の場所は♦、♦の場所は♠)、Sの値は、ずらしたあとの形で数えた値。
 STAGE_2_COUNTS = {
@@ -49,6 +58,12 @@ STAGE_2_COUNTS = {
     "circle_t": {"Red": 0, "Green": 0, "Blue": 174},
     "square_a": {"Red": 193, "Green": 0, "Blue": 0},
     "triangle_t": {"Red": 0, "Green": 0, "Blue": 133},
+    "club_a_glow": {"Red": 206, "Green": 0, "Blue": 0},
+    "diamond_st_glow": {"Red": 0, "Green": 101, "Blue": 138},
+    "spade_t_glow": {"Red": 0, "Green": 0, "Blue": 235},
+    "circle_a_dim": {"Red": 178, "Green": 0, "Blue": 0},
+    "triangle_st_dim": {"Red": 0, "Green": 102, "Blue": 139},
+    "square_t_dim": {"Red": 0, "Green": 0, "Blue": 155},
     "star": {"Red": 0, "Green": 100, "Blue": 0},
 }
 
@@ -223,7 +238,7 @@ def test_default_config_finale_has_the_three_answers_the_texture_and_the_screen_
 
 
 def test_default_config_stage_2_marks_the_star_and_the_nose_follow_the_requirements(config):
-    # FR5、FR5.2、FR6、FR7、FR3.3: 段2の印8つ、スキャンごとの色、星、鼻。
+    # FR5、FR5.2、FR6、FR7、FR3.3: 段2の印8つと反射強度のダミー6つ、スキャンごとの色、星、鼻。
     marks = {m.name: m for m in config.markers[5:]}
     assert list(marks) == [
         "spade",
@@ -234,6 +249,7 @@ def test_default_config_stage_2_marks_the_star_and_the_nose_follow_the_requireme
         "circle_t",
         "square_a",
         "triangle_t",
+        *INTENSITY_DUMMIES,
         "star",
     ]
     # スキャンごとの色(♦は反射強度だけの印なので、色がない)。形や場所は、点数と一直線の確かめが縛っている。
@@ -246,10 +262,18 @@ def test_default_config_stage_2_marks_the_star_and_the_nose_follow_the_requireme
         "circle_t": {"Blue": (170, 110, 40)},
         "square_a": {"Red": (200, 240, 60)},
         "triangle_t": {"Blue": (120, 10, 20)},
+        **{name: {} for name in INTENSITY_DUMMIES},
         "star": {"Green": (255, 150, 30)},
     }
-    assert [m.name for m in config.markers if m.intensity is not None] == ["diamond"]
+    assert [m.name for m in config.markers if m.intensity is not None] == ["diamond", *INTENSITY_DUMMIES]
     assert marks["diamond"].intensity == 250 and marks["star"].center_point is False
+    # 依頼者の希望(2026-12-14):反射強度に切り替えたとき、光るのが本物の♦と鼻だけだと分かりやすすぎるので、ダミーを足す。
+    # 光るダミーは、最も明るい色になる値以上(♦と同じ明るさに見える)。弱いマークは、ふつうの点(最大139)より下の値。
+    # どれも、ステージ2の片方の側(Red だけ、または Green と Blue)にだけ写るので、本物の組にならない。
+    dummies = [marks[n] for n in INTENSITY_DUMMIES]
+    assert all(m.dummy for m in dummies)
+    assert [m.intensity >= config.bright_intensity_min for m in dummies] == [True] * 3 + [False] * 3
+    assert all(set(m.visible_in) in ({"Red"}, {"Green", "Blue"}, {"Blue"}) for m in dummies)
     assert all(m.center_point for m in config.markers if m.name != "star")
     # 依頼者の確かめ(2026-12-13)のあと:どの印も、ツリーの1枚の面の正面から型抜きする。奥行きは、段の奥まで届かない6cm。
     assert {m.depth_m for m in config.markers} == {0.06}
@@ -340,11 +364,12 @@ def test_every_point_has_the_scanner_base_color_except_the_painted_markers(confi
 
 
 def test_only_the_intensity_marker_and_the_nose_reach_the_brightest_intensity(config, scans, truth):
-    # FR3.3、AC2: 反射強度が最も明るい色になる値(204)以上の点は、♦の点(A、S)と、鼻の点(S、T)だけ。ほかの点は204未満。
-    diamond = {m["name"]: m for m in truth[0]["markers"]}["diamond"]["painted"]
+    # FR3.3、AC2: 反射強度が最も明るい色になる値(204)以上の点は、♦と光るダミーの点と、鼻の点(S、T)だけ。ほかの点は204未満。
+    glowing = [m for m in truth[0]["markers"] if (m["intensity"] or 0) >= config.bright_intensity_min]
+    assert [m["name"] for m in glowing] == ["diamond", "club_a_glow", "diamond_st_glow", "spade_t_glow"]
     for name, scan_ in scans.items():
         bright = int((scan_["intensity"] >= config.bright_intensity_min).sum())
-        assert bright == diamond[name] + truth[0]["nose"][name], name
+        assert bright == sum(m["painted"][name] for m in glowing) + truth[0]["nose"][name], name
     assert (scans["Green"]["intensity"] == 255).sum() == truth[0]["nose"]["Green"]  # 鼻は255、♦は250
 
 
@@ -397,7 +422,7 @@ def test_the_real_triples_make_a_triangle_with_no_small_angle(config):
 
 
 def test_every_wrong_way_of_pairing_is_over_twice_the_threshold_and_the_real_pairing_is_exact(config, truth):
-    # FR10、FR10.3: 偽の組み方のずれの最小は、どのステージも境の値(2mm)の2倍以上(いまの配置で約9.7mmと約7.2mm。
+    # FR10、FR10.3: 偽の組み方のずれの最小は、どのステージも境の値(2mm)の2倍以上(いまの配置で約13.3mmと約4.8mm。
     # その値は、画面に出す記録のテストで確かめる)。本物の3組(正解ファイルのステージの real_markers)は1mm以下。
     # 本物の3組は、正解ファイルの中心の点を、基準・動かすそれぞれのスキャナ座標のまま、3点ずつ重ねて測る
     # (ステージ2の基準は S)。偽の組み方の側(pairing_sides)の位置は、印の中心(共通の座標)。
@@ -422,7 +447,7 @@ def test_ground_truth_has_the_real_pairs_of_both_stages(truth):
 
 
 def test_generate_stops_when_a_wrong_pairing_is_too_close(config):
-    # FR10: 境の値の2倍が最小のずれ(ステージ1は約9.7mm、ステージ2は約7.2mm)より大きいと、ステージと組み方を含むエラーで止まる。
+    # FR10: 境の値の2倍が最小のずれ(ステージ1は約13.3mm、ステージ2は約4.8mm)より大きいと、ステージと組み方を含むエラーで止まる。
     # 10mm(2倍は20mm)では先に調べるステージ1で、4mm(2倍は8mm)ではステージ1を通ってステージ2で止まる。
     for threshold, stage in ((10.0, "ステージ1"), (4.0, "ステージ2")):
         stages = tuple(dataclasses.replace(s, threshold_mm=threshold) for s in config.stages)
@@ -465,8 +490,9 @@ def test_center_points_are_the_marker_centers_in_scanner_coordinates_and_within_
             points = scans[name]["points"][marker_points(specs[marker["name"]], scans[name])]
             assert np.linalg.norm(points - center, axis=1).min() <= 0.05, (marker["name"], name)
             checked += 1
-    # 色の丸:本物3つ × 2つのスキャン、ダミー2つ × 1つ。段2の印:♠♥♦ × 2つ、ダミー5つ × 1つ。星は中心の点がない。
-    assert checked == 8 + 6 + 5
+    # 色の丸:本物3つ × 2つのスキャン、ダミー2つ × 1つ。段2の印:♠♥♦ × 2つ、ダミー5つ × 1つ。
+    # 反射強度のダミー:Green と Blue の2つ × 2つ、ほかの4つ × 1つ。星は中心の点がない。
+    assert checked == 8 + 6 + 5 + 8
 
 
 def test_manifest_gives_every_painted_mark_a_center_point_and_never_says_which_is_real(built, config, truth):
@@ -476,7 +502,7 @@ def test_manifest_gives_every_painted_mark_a_center_point_and_never_says_which_i
     manifest_path = built[0] / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     centers = {s["name"]: s["centers"] for s in manifest["scans"]}
-    assert {name: len(c) for name, c in centers.items()} == {"Red": 5, "Green": 7, "Blue": 7}
+    assert {name: len(c) for name, c in centers.items()} == {"Red": 7, "Green": 9, "Blue": 11}
     assert all(set(c) == {"position", "color", "intensity", "match"} for s in centers.values() for c in s)
     assert not re.search(r"dummy|real|本物|ダミー|star|星|nose|鼻", manifest_path.read_text(encoding="utf-8"))
     base_colors = {s.name: list(s.color) for s in config.scanners}
@@ -491,7 +517,10 @@ def test_manifest_gives_every_painted_mark_a_center_point_and_never_says_which_i
             if name in m["centers"]
         )
         assert [(c["position"], c["color"], c["match"]) for c in found] == expected
-    assert {c["intensity"] for s in centers.values() for c in s if c["match"] == "intensity"} == {250}
+    intensities = {m.name: m.intensity for m in config.markers if m.intensity is not None}
+    assert {c["intensity"] for s in centers.values() for c in s if c["match"] == "intensity"} == set(
+        intensities.values()
+    )
 
 
 def test_manifest_has_the_stage_and_point_scale_of_the_config(config, built):
@@ -687,10 +716,10 @@ def test_same_config_gives_identical_bytes_and_logs_the_counts(config, built, sc
         expected.append(f"印 {m['name']}{'(ダミー)' if m['dummy'] else ''}: 塗った点 {painted}")
     # そのあとに、スキャンごとの鼻の点の数が出る。
     expected.append("鼻の点: " + " ".join(f"{n}={c}" for n, c in truth[0]["nose"].items()))
-    # 最後に、ステージごとに、偽の組み方のずれの最小(mm。FR10.3 の約9.7mmと約7.2mm)が出る。前に Open3D の警告が出ることがある。
+    # 最後に、ステージごとに、偽の組み方のずれの最小(mm。FR10.3 の約13.3mmと約4.8mm)が出る。前に Open3D の警告が出ることがある。
     lines = capsys.readouterr().out.splitlines()
     stage_lines = lines[len(lines) - len(config.stages) :]
-    assert stage_lines == ["ステージ1:偽の組み方のずれの最小 9.7 mm", "ステージ2:偽の組み方のずれの最小 7.2 mm"]
+    assert stage_lines == ["ステージ1:偽の組み方のずれの最小 13.3 mm", "ステージ2:偽の組み方のずれの最小 4.8 mm"]
     assert lines[len(lines) - len(config.stages) - len(expected) : len(lines) - len(config.stages)] == expected
 
 
