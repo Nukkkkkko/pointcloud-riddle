@@ -44,7 +44,7 @@ function finaleEntry(name, n) {
 }
 
 const HASH = '0123456789abcdef'.repeat(4);
-const TEXT_KEYS = ['label', 'button', 'correct', 'wrong', 'unavailable', 'article', 'close', 'badge'];
+const TEXT_KEYS = ['title', 'label', 'button', 'correct', 'wrong', 'unavailable', 'article', 'close', 'badge'];
 const FINALE = {
   scans: [finaleEntry('A', 1), finaleEntry('B', 0)],
   hashes: [HASH, 'f'.repeat(64)],

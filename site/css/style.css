@@ -280,12 +280,17 @@ button:disabled {
     answer-glow 2.4s ease-in-out 0.6s infinite;
 }
 
+.answer-title {
+  margin: 0 0 4px;
+  color: var(--gold);
+  font-size: 24px;
+  letter-spacing: 0.1em;
+  text-align: center;
+}
+
 .answer label {
   display: block;
   margin-bottom: 8px;
-  color: var(--gold);
-  font-size: 18px;
-  letter-spacing: 0.1em;
   text-align: center;
 }
 
@@ -558,7 +563,7 @@ button:disabled {
 .big-banner,
 .stage-intro-title,
 .clear-title,
-.answer label {
+.answer-title {
   font-family: 'Dela Gothic One', sans-serif;
   font-weight: 400; /* このフォントは太さが1つだけ(太字にすると、ブラウザが無理に太らせる) */
 }

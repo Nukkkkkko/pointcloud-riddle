@@ -203,7 +203,8 @@ def test_default_config_finale_has_the_three_answers_the_texture_and_the_screen_
     assert finale.texture_path == DEFAULT_CONFIG.parent / "assets" / "holiday" / "Textures" / "colormap.png"
     assert finale.texture_path.is_file()
     assert finale.texts == {
-        "label": "答え",
+        "title": "ステージ3",
+        "label": "隠れているものの正体を当てよう。",
         "button": "答える",
         "correct": "正解！",
         "wrong": "ちがうようです。",

@@ -78,6 +78,7 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick, 
   viewer.setScans(scans, centerPointScale, pick);
   viewer.setGrid(grid);
   viewer.setFinale(finale.scans);
+  $('answer-title').textContent = finale.texts.title;
   $('answer-label').textContent = finale.texts.label;
   $('answer-button').textContent = finale.texts.button;
   $('finale-banner').textContent = finale.texts.correct;
@@ -141,7 +142,7 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick, 
     renderSummary();
     // 全部のステージが済んだら、説明と「1つ取り消す」を隠し、答えの欄を出す(正解のあとは欄も隠す)。
     $('stage-hint').hidden = $('undo-button').hidden = flow.nextPick() === null;
-    $('answer-form').hidden = !flow.answerOpen();
+    $('answer-form').hidden = !flow.answerOpen() || !$('stage-banner').hidden;
     if (!flow.answered) showClear(null);
     viewer.showFinale(flow.answered);
     $('undo-button').disabled = session.picks.length === 0;
@@ -187,13 +188,14 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick, 
   $('clear-close').addEventListener('click', () => showClear('badge'));
 
   // ステージの見せ方。'banner'(済んだときの大きな文)→ 少したつと 'intro'(次のステージの見出しと説明。CSS で約5秒で消える)。
-  // 全部のステージが済んだら intro は出さない(答えの欄が出る)。null で全部隠す。
+  // 全部のステージが済んだら intro は出さず、大きな文のあとに答えの欄を出す。null で全部隠す。
   let stageTimer = 0;
   function showStage(state) {
     clearTimeout(stageTimer);
     if (state === 'intro' && flow.nextPick() === null) state = null;
     $('stage-banner').hidden = state !== 'banner';
     $('stage-intro').hidden = state !== 'intro';
+    $('answer-form').hidden = !flow.answerOpen() || !$('stage-banner').hidden;
     if (state === 'banner') stageTimer = setTimeout(() => showStage('intro'), BANNER_MS);
     if (state !== 'intro') return;
     $('stage-intro-title').textContent = flow.stage.title;

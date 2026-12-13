@@ -354,7 +354,7 @@ def _parse_nose(table: dict, base_dir: Path, known: set[str]) -> NoseSpec:
     )
 
 
-FINALE_TEXTS = ("label", "button", "correct", "wrong", "unavailable", "article", "close", "badge")
+FINALE_TEXTS = ("title", "label", "button", "correct", "wrong", "unavailable", "article", "close", "badge")
 
 
 def _parse_finale(table: dict, base_dir: Path) -> FinaleSpec:

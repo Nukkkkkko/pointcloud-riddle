@@ -93,7 +93,7 @@ function checkStage(stage, index, names) {
   for (const key of ['title', 'notice']) if (typeof stage[key] !== 'string') fail(`${key} が文字列ではありません`);
 }
 
-const FINALE_TEXT_KEYS = ['label', 'button', 'correct', 'wrong', 'unavailable', 'article', 'close', 'badge'];
+const FINALE_TEXT_KEYS = ['title', 'label', 'button', 'correct', 'wrong', 'unavailable', 'article', 'close', 'badge'];
 
 // finale の scans の名前が scans にあり重ならないこと、hashes が64桁の小文字16進、texts が空でない文字列を確かめる。
 function checkFinale(finale, names) {
@@ -126,7 +126,7 @@ function checkFinale(finale, names) {
 // 戻り値: { scans: [{ name, count, positions: Float32Array, colors: Uint8Array, intensity: Uint8Array, centers }],
 //           stages: [{ base, moving, reveal, thresholdMm, hint, cleared, intensitySwitch, title, notice }], centerPointScale, scanGapM,
 //           grid: { sizeM, stepM, color: [r, g, b] }, pick: { bandM, px: { mouse, pen, touch } },
-//           finale: { scans: [{ name, count, positions, colors, intensity }], hashes: [64桁の小文字16進], texts: { label, button, correct, wrong, unavailable, article, close, badge }, articleUrl } }
+//           finale: { scans: [{ name, count, positions, colors, intensity }], hashes: [64桁の小文字16進], texts: { title, label, button, correct, wrong, unavailable, article, close, badge }, articleUrl } }
 // centers はスキャナ座標の中心の点 [{ position: [x, y, z], color: [r, g, b], intensity, match }]。
 // finale は答えたあとに出す点(スキャンごと。centers はない)、答えの表記のハッシュ、答えの欄の画面の文。
 // intensity は反射強度の表示で描く値、match は当たりが色で見分けるか('color')、反射強度で見分けるか('intensity')。
