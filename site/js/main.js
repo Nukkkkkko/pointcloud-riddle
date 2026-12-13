@@ -53,8 +53,19 @@ function setupPanelToggle() {
   if (window.matchMedia('(max-width: 700px)').matches) button.click();
 }
 
+// 操作方法の窓:開いたときに出し、パネルの「？」でまた開く。窓の外(暗い所)を押しても閉じる。
+function setupHelp() {
+  const help = $('help-dialog');
+  $('help-button').addEventListener('click', () => help.showModal());
+  help.addEventListener('click', (e) => {
+    if (e.target === help) help.close();
+  });
+  help.showModal();
+}
+
 function main() {
   setupPanelToggle();
+  setupHelp();
   let viewer;
   try {
     viewer = new PointViewer($('viewport'));
@@ -284,7 +295,10 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick, 
 
   refresh();
   viewer.focus(flow.visibleScans());
-  showStage('intro');
+  // 最初の操作方法の窓を閉じてから、ステージ1の見出しと説明を出す(窓の裏で消えてしまわないように)
+  const help = $('help-dialog');
+  if (help.open) help.addEventListener('close', () => showStage('intro'), { once: true });
+  else showStage('intro');
 }
 
 main();

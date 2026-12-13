@@ -68,7 +68,7 @@ body {
   top: var(--gutter);
   right: var(--gutter);
   z-index: 10;
-  width: 340px;
+  width: 360px; /* 見出しの行に、題と「？」と「パネルを畳む」が1行で収まる幅 */
   max-height: calc(100% - 2 * var(--gutter));
   overflow-y: auto;
   padding: 12px var(--gutter) var(--gutter);
@@ -113,8 +113,14 @@ body {
 }
 
 h1 {
-  margin: 0;
+  margin: 0 auto 0 0; /* 右に「？」と「パネルを畳む」を寄せる */
   font-size: 17px;
+}
+
+#help-button {
+  min-width: 40px;
+  padding: 6px;
+  font-weight: 700;
 }
 
 .pc-note {
@@ -507,8 +513,9 @@ button:disabled {
   color: var(--warn);
 }
 
-/* 中くらいの幅:真ん中に置くと右上のパネルに重なるので、左に寄せ、パネルにかからない幅にする */
-@media (min-width: 701px) and (max-width: 1240px) {
+/* 中くらいの幅:真ん中に置くと右上のパネルに重なるので、左に寄せ、パネルにかからない幅にする
+   (幅520pxの答えの欄が、幅360pxのパネルにかからない境は約1272px) */
+@media (min-width: 701px) and (max-width: 1280px) {
   .answer,
   .clear-card,
   .stage-intro {
@@ -516,11 +523,11 @@ button:disabled {
     transform: none;
   }
   .answer {
-    width: min(520px, calc(100% - 340px - 3 * var(--gutter)));
+    width: min(520px, calc(100% - 360px - 3 * var(--gutter)));
   }
   .clear-card,
   .stage-intro {
-    width: min(420px, calc(100% - 340px - 3 * var(--gutter)));
+    width: min(420px, calc(100% - 360px - 3 * var(--gutter)));
   }
 }
 
@@ -566,4 +573,52 @@ button:disabled {
 .answer-title {
   font-family: 'Dela Gothic One', sans-serif;
   font-weight: 400; /* このフォントは太さが1つだけ(太字にすると、ブラウザが無理に太らせる) */
+}
+
+/* 操作方法の窓:画面の真ん中に出し、後ろを暗くする。窓の外を押すと閉じる(main.js) */
+.help {
+  width: min(480px, calc(100% - 2 * var(--gutter)));
+  max-height: calc(100% - 2 * var(--gutter));
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  color: var(--panel-fg);
+}
+
+.help::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.help-body {
+  padding: 16px 20px;
+}
+
+.help h2 {
+  margin: 0 0 4px;
+  padding: 0;
+  border: 0;
+  color: var(--panel-fg);
+  font-size: 18px;
+}
+
+.help h3 {
+  margin: 14px 0 4px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.help ul {
+  margin: 0;
+  padding-left: 1.2em;
+  line-height: 1.6;
+}
+
+.help-actions {
+  margin-top: 16px;
+  text-align: center;
+}
+
+.help-actions button {
+  min-width: 120px;
 }
