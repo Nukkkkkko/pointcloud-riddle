@@ -13,7 +13,7 @@ WEAK_RATIO を掛けた値にする。最後に pcgen を通して、偽の組�
 import dataclasses
 
 import numpy as np
-from polish_marks import CONFIG, FACETS, Scans, candidates, far, gaze_point, spot, thin
+from polish_marks import CONFIG, DEPTH, FACETS, Scans, candidates, far, gaze_point, spot, thin
 
 from pcgen.cli import generate
 from pcgen.config import MarkerSpec, load_config
@@ -32,18 +32,14 @@ NEW = [
 ]
 
 
-def natural_median(scans, name, c, direction, shape, size):
-    idx = scans.painted(name, c, direction, shape, size)[0]
-    return float(np.median(scans.intensity[name][idx]))
-
-
 def main():
     config = load_config(CONFIG)
+    others = tuple(m for m in config.markers if m.name not in {n for n, *_ in NEW})  # 置き直すときは、前の分を除く
     scans = Scans(config)
-    scans.intensity = {s.name: s.intensity for s in scans.kept}
+    intensity = {s.name: s.intensity for s in scans.kept}
     nose, _ = gaze_point(config, scans)
     points = round(150 * (SIZE / 0.22) ** 2)
-    taken = [np.array(m.center) for m in config.markers]
+    taken = [np.array(m.center) for m in others]
     chosen = {}
     for name, want, shape, value in NEW:
         size = DISC if shape == "circle" else SIZE
@@ -54,36 +50,33 @@ def main():
         spots = thin(spots, 0.03)
         if not spots:
             raise SystemExit(f"{name}:置ける場所がありません")
-        best = spots[0]
-        taken.append(best[0])
+        c, _, direction, values = spots[0]
+        taken.append(c)
         if value is None:
-            value = round(min(natural_median(scans, n, best[0], best[2], shape, size) for n in want) * WEAK_RATIO)
-        chosen[name] = (best, want, shape, size, value)
-        print(f"{name}: 候補 {len(spots)}、{best[3]}、反射強度 {value}")
-
-    markers = list(config.markers)
-    for name, (s, want, shape, size, value) in chosen.items():
-        markers.append(
-            MarkerSpec(
-                name=name,
-                shape=shape,
-                center=tuple(float(v) for v in s[0]),
-                size_m=size,
-                direction_deg=float(s[2]),
-                depth_m=0.06,
-                colors={},
-                dummy=True,
-                visible_in=want,
-                intensity=value,
-            )
+            medians = [np.median(intensity[n][scans.painted(n, c, direction, shape, size)[0]]) for n in want]
+            value = round(min(medians) * WEAK_RATIO)
+        print(f"{name}: 候補 {len(spots)}、{values}、反射強度 {value}")
+        chosen[name] = MarkerSpec(
+            name=name,
+            shape=shape,
+            center=tuple(float(v) for v in c),
+            size_m=size,
+            direction_deg=float(direction),
+            depth_m=DEPTH,
+            colors={},
+            dummy=True,
+            visible_in=want,
+            intensity=value,
         )
-    _, _, counts, _, _, minimums = generate(dataclasses.replace(config, markers=tuple(markers)))
+
+    _, _, counts, _, _, minimums = generate(dataclasses.replace(config, markers=(*others, *chosen.values())))
     print("偽の組み方のずれの最小(ステージごと、mm):", [round(m, 1) for m in minimums])
-    for name, (s, want, shape, size, value) in chosen.items():
-        key, size_value = ("radius_m", round(size / 2, 3)) if shape == "circle" else ("size_m", size)
+    for m in chosen.values():
+        key, size_value = ("radius_m", round(m.size_m / 2, 3)) if m.shape == "circle" else ("size_m", m.size_m)
         print(
-            f"[{name}] shape = {shape}  center = [{', '.join(f'{v:.3f}' for v in s[0])}]  {key} = {size_value}  "
-            f"direction_deg = {s[2]}  intensity = {value}  visible_in = {list(want)}  塗った点 {counts[name]}"
+            f"[{m.name}] shape = {m.shape}  center = [{', '.join(f'{v:.3f}' for v in m.center)}]  {key} = {size_value}  "
+            f"direction_deg = {m.direction_deg}  intensity = {m.intensity}  visible_in = {list(m.visible_in)}  "
+            f"塗った点 {counts[m.name]}"
         )
 
 

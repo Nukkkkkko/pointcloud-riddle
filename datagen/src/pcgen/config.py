@@ -557,9 +557,11 @@ def parse_config(data: dict, base_dir: Path) -> Config:
                 f"nose.object: 外す物(object.exclude)にある物である必要があります(値: {nose.object!r}。外す物: {list(exclude)})"
             )
         # 鼻の値の点は、印として見分けない。反射強度でだけ見える印と同じ値だと、見分けられなくなる。
-        for i, m in enumerate(parsed_markers):
-            if m.intensity == nose.intensity:
-                raise ConfigError(f"nose.intensity: marker[{i}]({m.name})の反射強度と同じ値です(値: {nose.intensity})")
+        if nose.intensity in first_with:
+            i = first_with[nose.intensity]
+            raise ConfigError(
+                f"nose.intensity: marker[{i}]({parsed_markers[i].name})の反射強度と同じ値です(値: {nose.intensity})"
+            )
 
     return Config(
         seed=seed,
