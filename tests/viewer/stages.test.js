@@ -12,7 +12,7 @@ const STAGE = {
   moving: 'Green',
   reveal: ['Red'],
   thresholdMm: 20,
-  hint: 'つなげたい印を{base}、{moving}の順に選んでください。',
+  hint: 'つなげたいマークを{base}、{moving}の順に選んでください。',
   cleared: 'いちおわり。', // 設定の文を出すことを確かめるため、ふつうの文とは違う文にする(FR14)
   intensitySwitch: false,
 };
@@ -22,11 +22,11 @@ const STAGE2 = {
   moving: 'Red',
   reveal: [],
   thresholdMm: 2,
-  hint: 'つなげたい印を{base}、{moving}の順に選んでください。',
+  hint: 'つなげたいマークを{base}、{moving}の順に選んでください。',
   cleared: 'ステージ2クリア。続きのステージは、まだありません。',
   intensitySwitch: true,
 };
-const STAGE2_HINT = 'つなげたい印をGreen・Blue、Redの順に選んでください。';
+const STAGE2_HINT = 'つなげたいマークをGreen・Blue、Redの順に選んでください。';
 const CLEARED = STAGE.cleared;
 
 // 基準の3点と、それを (1, 1, 1) だけ動かした動かす側の3点。ぴったり重なるので、ずれは0 mm。
@@ -57,9 +57,9 @@ const newFlow = (stage = STAGE) => new StageFlow(NAMES, [stage]);
 test('最初はTとSだけが表示され、案内は段の hint、次に選ぶのはTの1組目(FR6、FR7.1)', () => {
   const flow = newFlow();
   assert.deepEqual(flow.visibleScans(), ['Blue', 'Green']);
-  assert.equal(flow.hint(), 'つなげたい印をBlue、Greenの順に選んでください。');
+  assert.equal(flow.hint(), 'つなげたいマークをBlue、Greenの順に選んでください。');
   assert.deepEqual(flow.nextPick(), { side: 'base', scans: ['Blue'], pair: 1, total: 3 });
-  assert.match(flow.guide(), /次に選ぶ点.*Blue.*1\/3/);
+  assert.match(flow.guide(), /次に選ぶマーク:スキャン Blue のマーク 1\/3/);
 });
 
 test('説明文の {base} と {moving} は、段の設定のスキャン名に入れ替わる。知らない名前はそのまま残す(FR7.1)', () => {
@@ -109,12 +109,12 @@ test('最後のステージをクリアしたら案内が、そのステージ�
   assert.equal(flow.guide(), CLEARED);
 });
 
-test('つながらなかったら「つながりませんでした(ずれ XX.X mm)。点を選び直してください。」と出てAは出ず、何度でも選び直せて、つながればクリアになる(FR13)', () => {
+test('つながらなかったら「つながりませんでした(ずれ XX.X mm)。マークを選び直してください。」と出てAは出ず、何度でも選び直せて、つながればクリアになる(FR13)', () => {
   const flow = newFlow();
   for (let i = 0; i < 2; i++) {
     const result = pickThree(flow, FIFTY_MM.moving, FIFTY_MM.base);
     assert.equal(result.applied, false);
-    assert.equal(result.message, 'つながりませんでした(ずれ 50.0 mm)。点を選び直してください。');
+    assert.equal(result.message, 'つながりませんでした(ずれ 50.0 mm)。マークを選び直してください。');
     assert.deepEqual(flow.visibleScans(), ['Blue', 'Green']);
   }
   assert.equal(pickThree(flow).applied, true);
@@ -180,12 +180,12 @@ test('ステージ1がつながったら、結果の文にステージ1の設定
   assert.equal(result.message, `つながりました(ずれ 0.0 mm)。${STAGE.cleared}`);
   assert.deepEqual(flow.visibleScans(), NAMES);
   assert.deepEqual(flow.nextPick(), { side: 'base', scans: ['Green', 'Blue'], pair: 1, total: 3 });
-  assert.match(flow.guide(), /次に選ぶ点.*GreenとBlue.*1\/3/);
+  assert.match(flow.guide(), /次に選ぶマーク:スキャン GreenとBlue のマーク 1\/3/);
 });
 
 test('ステージ2の説明の文の {base} は、組のスキャン名を「・」でつないだものになる。{moving} は動かすスキャン。ステージ3でも変わらない(FR12.1、FR14.1)', () => {
   const flow = twoStageFlow();
-  assert.equal(flow.hint(), 'つなげたい印をBlue、Greenの順に選んでください。'); // ステージ1
+  assert.equal(flow.hint(), 'つなげたいマークをBlue、Greenの順に選んでください。'); // ステージ1
   clearStage1(flow);
   assert.equal(flow.hint(), STAGE2_HINT);
   pickStage2(flow);
@@ -318,7 +318,7 @@ test('ダミーを混ぜた組(ここでは基準の1組目と2組目を入れ�
   const result = pickStage2(flow, [MOVING2[1], MOVING2[0], MOVING2[2]]);
   assert.equal(result.applied, false);
   assert.equal(result.rejected, true);
-  assert.match(result.message, /^つながりませんでした\(ずれ \d+\.\d mm\)。点を選び直してください。$/);
+  assert.match(result.message, /^つながりませんでした\(ずれ \d+\.\d mm\)。マークを選び直してください。$/);
   assert.deepEqual(flow.session.getTransform('Red'), identityTransform());
   assert.equal(flow.nextPick().pair, 1);
   assert.equal(pickStage2(flow).applied, true);

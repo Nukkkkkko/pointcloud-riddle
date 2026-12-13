@@ -69,7 +69,7 @@ base = "Blue"
 moving = "Green"
 reveal = ["Red"]
 threshold_mm = 2.0
-hint = "つなげたい印を{base}、{moving}の順に選んでください。"
+hint = "つなげたいマークを{base}、{moving}の順に選んでください。"
 cleared = "ステージ1クリア！"
 title = "ステージ1"
 
@@ -78,7 +78,7 @@ base = "Green"
 moving = "Red"
 reveal = []
 threshold_mm = 2.0
-hint = "つなげたい印を{base}、{moving}の順に選んでください。"
+hint = "つなげたいマークを{base}、{moving}の順に選んでください。"
 cleared = "ステージ2クリア！"
 intensity_switch = true
 title = "ステージ2"

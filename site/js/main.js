@@ -164,7 +164,7 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick, 
   });
   $('undo-button').addEventListener('click', () => {
     const result = session.undo();
-    setMessage(result.ok ? '最後に選んだ点を取り消しました。' : result.reason, result.ok ? '' : 'error');
+    setMessage(result.ok ? '最後に選んだマークを取り消しました。' : result.reason, result.ok ? '' : 'error');
     refresh();
   });
   $('reset-all-button').addEventListener('click', () => {
@@ -265,7 +265,10 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick, 
     }
     const hit = viewer.pickPoint(expected.scans, clientX, clientY, pointerType);
     if (!hit) {
-      setMessage(`スキャン ${names} の色のついた印に当たりませんでした。印の上をもう一度選んでください。`, 'warn');
+      setMessage(
+        `スキャン ${names} の色のついたマークに当たりませんでした。マークの上をもう一度選んでください。`,
+        'warn',
+      );
       return;
     }
     const { index, stage } = flow;
