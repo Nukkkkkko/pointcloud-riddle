@@ -38,18 +38,18 @@ DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config.toml"
 POINT_RANGES = {"Red": (10_016, 15_022), "Green": (13_335, 20_001), "Blue": (13_157, 19_735)}
 # 段1の色の丸(本物は赤・黄・白、ダミーは桃と黒)。そのあとの印が、段2の印と、段3の星。
 DISCS = ("red", "yellow", "white", "pink", "black")
-# FR5.4、FR6: 段2の印と星の、塗った点数(印の名前 → スキャンの名前 → 点数)。Aの値は datagen/trials/it3_layout.py で確かめた値。
+# FR5.4、FR6: 段2の印と星の、塗った点数(印の名前 → スキャンの名前 → 点数)。場所は datagen/trials/polish_marks.py で選んだ。
 # 本物の3つは、Sで形をずらしたので(♠の場所はSで♥、♥の場所は♦、♦の場所は♠)、Sの値は、ずらしたあとの形で数えた値。
 STAGE_2_COUNTS = {
-    "spade": {"Red": 345, "Green": 449, "Blue": 0},
-    "heart": {"Red": 442, "Green": 247, "Blue": 0},
-    "diamond": {"Red": 255, "Green": 215, "Blue": 0},
-    "club_a": {"Red": 108, "Green": 0, "Blue": 0},
-    "heart_t": {"Red": 0, "Green": 0, "Blue": 476},
-    "circle_t": {"Red": 0, "Green": 0, "Blue": 135},
-    "square_a": {"Red": 102, "Green": 0, "Blue": 0},
-    "triangle_t": {"Red": 0, "Green": 0, "Blue": 147},
-    "star": {"Red": 0, "Green": 215, "Blue": 0},
+    "spade": {"Red": 231, "Green": 187, "Blue": 0},
+    "heart": {"Red": 278, "Green": 100, "Blue": 0},
+    "diamond": {"Red": 144, "Green": 176, "Blue": 0},
+    "club_a": {"Red": 172, "Green": 0, "Blue": 0},
+    "heart_t": {"Red": 0, "Green": 0, "Blue": 290},
+    "circle_t": {"Red": 0, "Green": 0, "Blue": 174},
+    "square_a": {"Red": 193, "Green": 0, "Blue": 0},
+    "triangle_t": {"Red": 0, "Green": 0, "Blue": 133},
+    "star": {"Red": 0, "Green": 100, "Blue": 0},
 }
 
 
@@ -165,7 +165,10 @@ def test_default_config_values_match_the_requirements(config):
         ("pink", "circle", True, ("Blue",)),
         ("black", "circle", True, ("Green",)),
     ]
-    assert {m.size_m for m in config.markers[:5]} == {0.1}  # 依頼者がビューアで確かめて決めた半径(5 cm)の直径
+    # 依頼者の希望(2026-12-13):印の大きさをそろえる。形の枠は22cmから18cmに小さくし、丸の直径はその0.8倍の14.4cm
+    assert {m.name: m.size_m for m in config.markers} == {
+        m.name: 0.144 if m.shape == "circle" else 0.18 for m in config.markers
+    }
     assert (config.marker_min_points, config.center_point_scale) == (12, 2.0)
     assert config.scan_gap_m == 0.5
     assert (config.grid_size_m, config.grid_step_m, config.grid_color) == (6.0, 0.5, (48, 54, 61))
@@ -191,8 +194,10 @@ def test_default_config_values_match_the_requirements(config):
     scanners = {s.name: s for s in config.scanners}
     assert list(scanners) == ["Red", "Green", "Blue"]
     assert [scanners[n].color for n in scanners] == [(235, 110, 110), (110, 215, 120), (90, 150, 235)]
-    assert [scanners[n].yaw_deg for n in scanners] == [25, 140, 290]
-    assert [scanners[n].azimuth_deg for n in scanners] == [90, 135, 225]
+    # 依頼者の了承(2026-12-13):Green を 157.5°に回す(ツリーの面が、ステージ1の2台にもステージ2の2台にも正面寄りになる)。
+    # 向き(yaw)は、方位を回した分だけ戻して、スキャナ座標での見え方を前と同じにする。
+    assert [scanners[n].yaw_deg for n in scanners] == [25, 117.5, 290]
+    assert [scanners[n].azimuth_deg for n in scanners] == [90, 157.5, 225]
     assert all(s.distance_m == 3.5 and s.height_m == 1.0 for s in scanners.values())
 
 
@@ -218,7 +223,7 @@ def test_default_config_finale_has_the_three_answers_the_texture_and_the_screen_
 
 
 def test_default_config_stage_2_marks_the_star_and_the_nose_follow_the_requirements(config):
-    # FR5、FR5.2、FR6、FR7、FR3.3: 段2の印8つ(差し渡し22cm、奥行き10cm)、スキャンごとの色、星、鼻。
+    # FR5、FR5.2、FR6、FR7、FR3.3: 段2の印8つ、スキャンごとの色、星、鼻。
     marks = {m.name: m for m in config.markers[5:]}
     assert list(marks) == [
         "spade",
@@ -246,6 +251,15 @@ def test_default_config_stage_2_marks_the_star_and_the_nose_follow_the_requireme
     assert [m.name for m in config.markers if m.intensity is not None] == ["diamond"]
     assert marks["diamond"].intensity == 250 and marks["star"].center_point is False
     assert all(m.center_point for m in config.markers if m.name != "star")
+    # 依頼者の確かめ(2026-12-13)のあと:どの印も、ツリーの1枚の面の正面から型抜きする。奥行きは、段の奥まで届かない6cm。
+    assert {m.depth_m for m in config.markers} == {0.06}
+    # 向きは、中心が乗る面の向き(22.5°+45°×k。中心の方角との差が22.5°以内)。黒だけは、Sだけに写る所が幹の前にしかない。
+    for m in config.markers:
+        if m.name == "black":
+            assert m.direction_deg == 105.0
+            continue
+        azimuth = np.degrees(np.arctan2(m.center[2], m.center[0]))
+        assert m.direction_deg % 45 == 22.5 and abs((m.direction_deg - azimuth + 180) % 360 - 180) < 22.5, m.name
     nose = config.nose
     assert (nose.object, nose.scans, nose.intensity) == ("reindeer", ("Green", "Blue"), 255)
     assert nose.texture_path == DEFAULT_CONFIG.parent / "assets" / "holiday" / "Textures" / "colormap.png"
@@ -364,7 +378,7 @@ def test_every_marker_shows_in_its_scans_only_and_the_stage_2_counts_are_the_agr
 
 
 def test_discs_are_at_least_34_cm_apart_and_22_cm_from_the_stage_2_and_3_marks(config):
-    # FR3.5: 色の丸どうしの間は34cm以上(ダミーも含めた5つ)。段2・段3の印(差し渡し22cm)からは、丸も、印どうしも22cm以上
+    # FR3.5: 色の丸どうしの間は34cm以上(ダミーも含めた5つ)。段2・段3の印(差し渡し18cm)からは、丸も、印どうしも22cm以上
     # (印の型抜きが重なると、塗る点が重なって止まる)。
     centers = {m.name: np.array(m.center) for m in config.markers}
     discs = [centers[n] for n in DISCS]
@@ -383,7 +397,7 @@ def test_the_real_triples_make_a_triangle_with_no_small_angle(config):
 
 
 def test_every_wrong_way_of_pairing_is_over_twice_the_threshold_and_the_real_pairing_is_exact(config, truth):
-    # FR10、FR10.3: 偽の組み方のずれの最小は、どのステージも境の値(2mm)の2倍以上(いまの配置で約7.7mmと約11.9mm。
+    # FR10、FR10.3: 偽の組み方のずれの最小は、どのステージも境の値(2mm)の2倍以上(いまの配置で約9.7mmと約7.2mm。
     # その値は、画面に出す記録のテストで確かめる)。本物の3組(正解ファイルのステージの real_markers)は1mm以下。
     # 本物の3組は、正解ファイルの中心の点を、基準・動かすそれぞれのスキャナ座標のまま、3点ずつ重ねて測る
     # (ステージ2の基準は S)。偽の組み方の側(pairing_sides)の位置は、印の中心(共通の座標)。
@@ -408,10 +422,12 @@ def test_ground_truth_has_the_real_pairs_of_both_stages(truth):
 
 
 def test_generate_stops_when_a_wrong_pairing_is_too_close(config):
-    # FR10: 境の値を、最小のずれ(ステージ1は約7.7mm)の2倍より大きい 10mm にすると、ステージと組み方を含むエラーで止まる。
-    stages = tuple(dataclasses.replace(s, threshold_mm=10.0) for s in config.stages)
-    with pytest.raises(PairingError, match=r"ステージ1.*境の値 10 mm"):
-        generate(dataclasses.replace(config, stages=stages))
+    # FR10: 境の値の2倍が最小のずれ(ステージ1は約9.7mm、ステージ2は約7.2mm)より大きいと、ステージと組み方を含むエラーで止まる。
+    # 10mm(2倍は20mm)では先に調べるステージ1で、4mm(2倍は8mm)ではステージ1を通ってステージ2で止まる。
+    for threshold, stage in ((10.0, "ステージ1"), (4.0, "ステージ2")):
+        stages = tuple(dataclasses.replace(s, threshold_mm=threshold) for s in config.stages)
+        with pytest.raises(PairingError, match=rf"{stage}.*境の値 {threshold:g} mm"):
+            generate(dataclasses.replace(config, stages=stages))
 
 
 def test_cli_prints_the_error_and_exits_1_when_a_wrong_pairing_is_too_close(tmp_path, capsys, monkeypatch):
@@ -528,7 +544,7 @@ def test_reindeer_points_land_on_the_reindeer_under_the_ground_truth_transform(r
         assert distance_to(deer, target, points).max() < 0.01, name
 
 
-FINALE_COUNTS = {"Red": 8_692, "Green": 6_135 + 55, "Blue": 2_046 + 36}  # 外した点 + 残した鼻の点
+FINALE_COUNTS = {"Red": 8_692, "Green": 4_713 + 48, "Blue": 2_046 + 36}  # 外した点 + 残した鼻の点
 
 
 def test_viewer_output_has_the_model_colored_reindeer_points_and_the_hashes_of_the_answers(config, built, finale):
@@ -671,10 +687,10 @@ def test_same_config_gives_identical_bytes_and_logs_the_counts(config, built, sc
         expected.append(f"印 {m['name']}{'(ダミー)' if m['dummy'] else ''}: 塗った点 {painted}")
     # そのあとに、スキャンごとの鼻の点の数が出る。
     expected.append("鼻の点: " + " ".join(f"{n}={c}" for n, c in truth[0]["nose"].items()))
-    # 最後に、ステージごとに、偽の組み方のずれの最小(mm。FR10.3 の約7.7mmと約11.9mm)が出る。前に Open3D の警告が出ることがある。
+    # 最後に、ステージごとに、偽の組み方のずれの最小(mm。FR10.3 の約9.7mmと約7.2mm)が出る。前に Open3D の警告が出ることがある。
     lines = capsys.readouterr().out.splitlines()
     stage_lines = lines[len(lines) - len(config.stages) :]
-    assert stage_lines == ["ステージ1:偽の組み方のずれの最小 7.7 mm", "ステージ2:偽の組み方のずれの最小 11.9 mm"]
+    assert stage_lines == ["ステージ1:偽の組み方のずれの最小 9.7 mm", "ステージ2:偽の組み方のずれの最小 7.2 mm"]
     assert lines[len(lines) - len(config.stages) - len(expected) : len(lines) - len(config.stages)] == expected
 
 
