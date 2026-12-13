@@ -106,3 +106,4 @@
 <!-- Format: NEVER/ALWAYS [behavior] (learned [date]) -->
 - ALWAYS 会話(チャットのメッセージ、質問、進み具合の報告)も、成果物も、日本語で書く。Conversation language: Japanese (learned 2026-12-08) <!-- cid:261208-iteration1-tree-scans:intent-capture:737425114b75c46349cb1eefb97c342bf6e59525c5be637659420bf4493cb86b -->
 - ALWAYS 仮の値(角度、乱数の種、色、揺らし幅など)は、コードに埋め込まず設定ファイルの値として持ち、あとからコードを直さずに差し替えられるようにする。 (learned 2026-12-08) <!-- cid:261208-iteration1-tree-scans:requirements-analysis:b87449233ddf1ffbf0d641ae24cd20390d79f8ebc1d4274322c0dfad09d2ec03 -->
+- ALWAYS 画面に出す言葉(説明の文、クリアの文など)では、「段」ではなく「ステージ」を使う。「段」は直訳すぎるため。コードの名前やコメント、作業の記録の「段」は変えなくてよい。 (learned 2026-12-10) <!-- cid:261210-iteration3-stage2-3:requirements-analysis:2349a1a8a65fbda92e6edc45fdf11663a4956d24464cc76d84064106d61302da -->
