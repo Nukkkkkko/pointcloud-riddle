@@ -794,7 +794,7 @@ def with_finale(tmp_path, **fields):
 
 
 def test_finale_is_optional_and_its_items_are_parsed(tmp_path):
-    # FR2、FR3、FR3.2: [finale] がなければ None。あれば、受け付ける表記(書いたまま)、テクスチャ(設定からの相対パス)、画面の文を持つ。
+    # FR2、FR3、FR3.2: [finale] がなければ None(省けるのは設定を読む段階だけで、pcgen のコマンドは止める。R-01)。あれば、受け付ける表記(書いたまま)、テクスチャ(設定からの相対パス)、画面の文を持つ。
     assert parse_config(GOOD, tmp_path).finale is None
     finale = parse_config(with_finale(tmp_path), tmp_path).finale
     assert finale.answers == ("トナカイ", "となかい", "reindeer")

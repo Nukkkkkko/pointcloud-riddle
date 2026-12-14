@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 import open3d as o3d
 
+from pcgen.config import FINALE_TEXTS
 from pcgen.mesh import Target
 from pcgen.scanner import ScannerPose
 
@@ -28,20 +29,8 @@ def split_texture(top=(255, 0, 0), bottom=(0, 0, 255)) -> np.ndarray:
 
 def finale_toml(texture: str) -> str:
     """コマンド(pcgen)に要る [finale] の TOML。texture は設定ファイルからの相対パスか絶対パス。"""
-    texts = {k: k for k in ("title", "label", "button", "correct", "wrong", "unavailable", "article", "close", "badge")}
-    lines = [f'{k} = "{v}"' for k, v in texts.items()]
-    return (
-        "\n".join(
-            [
-                "[finale]",
-                'answers = ["ヒミツ"]',
-                f'texture = "{texture}"',
-                *lines,
-                'article_url = "https://example.com/"',
-            ]
-        )
-        + "\n"
-    )
+    texts = "".join(f'{k} = "{k}"\n' for k in FINALE_TEXTS)
+    return f'[finale]\nanswers = ["ヒミツ"]\ntexture = "{texture}"\narticle_url = "https://example.com/"\n{texts}'
 
 
 def box_target(size=(1.0, 1.0, 1.0), uv=(0.5, 0.5), texture=None) -> Target:

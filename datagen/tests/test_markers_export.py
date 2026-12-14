@@ -817,13 +817,8 @@ def test_cli_reports_a_model_error_with_the_offending_item(tmp_path, capsys):
 
 def test_cli_stops_and_writes_nothing_without_finale(tmp_path, capsys):
     # R-01: [finale] がないと、ビューアが読めない manifest(答えの欄の項目がない)になるので、項目名を示して止める。
-    assets = f'"{DEFAULT_CONFIG.parent.as_posix()}/assets/'
-    text = DEFAULT_CONFIG.read_text(encoding="utf-8").replace('mesh = "assets/', f"mesh = {assets}")
-    text = text.replace('texture = "assets/', f"texture = {assets}")
-    text, removed = re.subn(r"^\[finale\]\n.*?(?=^\[)", "", text, flags=re.DOTALL | re.MULTILINE)
-    assert removed == 1
-    config_path = tmp_path / "no_finale.toml"
-    config_path.write_text(text, encoding="utf-8")
+    config_path = write_cube_config(tmp_path, ["A", "B"])  # [finale] は末尾にあるので、その手前で切る
+    config_path.write_text(config_path.read_text(encoding="utf-8").split("[finale]")[0], encoding="utf-8")
     site, out = tmp_path / "site", tmp_path / "out"
     code = main(["--config", str(config_path), "--out", str(site), "--ground-truth", str(out / "ground_truth.json")])
     assert code == 1
