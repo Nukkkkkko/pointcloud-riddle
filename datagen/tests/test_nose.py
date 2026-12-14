@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import numpy as np
 import open3d as o3d
 import pytest
-from helpers import split_texture
+from helpers import finale_toml, split_texture
 from PIL import Image
 
 from pcgen.cli import generate, main
@@ -282,7 +282,9 @@ def test_cli_writes_the_nose_in_the_viewer_file_only_and_logs_its_count(tmp_path
     # FR7.3、FR7.4、FR11、NFR2: ビューアのファイル(B)には鼻の点が入り、外した点のファイルには入らない。
     # manifest に鼻の手がかりは出ない。正解ファイルとログに、鼻の点の数が出る。
     write_model(tmp_path)
-    (tmp_path / "nose.toml").write_text(NOSE_TOML, encoding="utf-8")
+    (tmp_path / "nose.toml").write_text(
+        NOSE_TOML + finale_toml("nose.png"), encoding="utf-8"
+    )  # コマンドは [finale] が要る
     kept, excluded, *_ = generate(nose_config(tmp_path))
     argv = ["--config", str(tmp_path / "nose.toml"), "--out", str(tmp_path / "site")]
     assert main([*argv, "--ground-truth", str(tmp_path / "out" / "t.json")]) == 0

@@ -26,6 +26,24 @@ def split_texture(top=(255, 0, 0), bottom=(0, 0, 255)) -> np.ndarray:
     return np.asarray(image, dtype=np.uint8).copy()
 
 
+def finale_toml(texture: str) -> str:
+    """コマンド(pcgen)に要る [finale] の TOML。texture は設定ファイルからの相対パスか絶対パス。"""
+    texts = {k: k for k in ("title", "label", "button", "correct", "wrong", "unavailable", "article", "close", "badge")}
+    lines = [f'{k} = "{v}"' for k, v in texts.items()]
+    return (
+        "\n".join(
+            [
+                "[finale]",
+                'answers = ["ヒミツ"]',
+                f'texture = "{texture}"',
+                *lines,
+                'article_url = "https://example.com/"',
+            ]
+        )
+        + "\n"
+    )
+
+
 def box_target(size=(1.0, 1.0, 1.0), uv=(0.5, 0.5), texture=None) -> Target:
     """底面が高さ0、水平の中心が原点の直方体。すべての頂点のUVを uv にする。"""
     mesh = o3d.geometry.TriangleMesh.create_box(*size)
