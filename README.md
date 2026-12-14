@@ -11,7 +11,6 @@
 | 場所 | 中身 |
 |---|---|
 | `datagen/` | 点群データを作るPythonのツール(`pcgen`)。Open3Dで対象物を仮想スキャンし、点ごとにXYZ、色、反射強度を書き出す。設定は `datagen/config.toml`。既定の設定は、ツリーとトナカイのモデルを3つのスキャナ(Red、Green、Blue)でスキャンし、スキャンごとにベース色で塗る。トナカイの点は表示用のスキャンから外し、モデルの色を付けて、答えのあとに出す点(`site/data/finale_<名前>.bin`)として書く。答えは、正規化した表記のハッシュだけを `manifest.json` に書く |
-| `datagen/assets/spot/` | 試作の対象物のモデル(Spot)。出典は `SOURCE.md`。いまの既定の設定では使わない |
 | `datagen/assets/holiday/` | 対象物のモデル(ツリーとトナカイ)。出典は `SOURCE.md`。データ生成の既定の設定が使う |
 | `datagen/trials/` | 企画を決めるときに使った、試しのスクリプト。使い方は [docs/progress.md](docs/progress.md) の「別の環境で続けるときのメモ」 |
 | `site/` | 公開するビューア(Three.js)。ビルドは不要 |
@@ -88,5 +87,4 @@ uv run --no-project --with nodejs-wheel npm run format:check
 
 ## 対象物のモデル
 
-- Spot(牛)のモデルは Keenan Crane's 3D Model Repository(カーネギーメロン大学)のもので、CC0 1.0(パブリックドメイン)で公開されている。入手元と取得日は [datagen/assets/spot/SOURCE.md](datagen/assets/spot/SOURCE.md) にある。
 - ツリーとトナカイのモデルは Kenney(https://kenney.nl/)の Holiday Kit 2.0 のもので、CC0 1.0 で公開されている。2つを1つにまとめて使う。入手元と、まとめ方は [datagen/assets/holiday/SOURCE.md](datagen/assets/holiday/SOURCE.md) にある。
