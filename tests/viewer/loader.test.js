@@ -24,6 +24,8 @@ function entry(name, n, centers = []) {
 }
 
 const STAGE = { base: 'A', moving: 'B', reveal: ['C'], threshold_mm: 20, hint: '説明文' };
+const GRID = { size_m: 6, step_m: 0.5, color: [48, 54, 61] };
+const PICK = { band_m: 0.05, px: { mouse: 6, pen: 8, touch: 14 } };
 const CENTER = { position: [1, 2, 3], color: [230, 25, 75] };
 
 // 段1つと中心の点の大きさのある、いまの形の manifest。over で項目を差し替える。
@@ -32,7 +34,9 @@ function manifest(over = {}) {
     scans: [entry('A', 2, [CENTER]), entry('B', 2), entry('C', 2)],
     stages: [STAGE],
     center_point_scale: 2,
-    pick_depth_band_m: 0.05,
+    scan_gap_m: 0.5,
+    grid: GRID,
+    pick: PICK,
     ...over,
   };
 }
@@ -152,10 +156,12 @@ test('manifestの中身が不正なときはmanifest.jsonのエラーになる(R
 });
 
 test('段・中心の点の大きさ・スキャンごとの中心の点を読み、段は threshold_mm を thresholdMm にして返す(FR4.2、FR15)', async () => {
-  const { scans, stages, centerPointScale, pickDepthBandM } = await loadScans('data', fakeFetch(goodFiles()));
+  const { scans, stages, centerPointScale, scanGapM, grid, pick } = await loadScans('data', fakeFetch(goodFiles()));
   assert.deepEqual(stages, [{ base: 'A', moving: 'B', reveal: ['C'], thresholdMm: 20, hint: '説明文' }]);
   assert.equal(centerPointScale, 2);
-  assert.equal(pickDepthBandM, 0.05);
+  assert.equal(scanGapM, 0.5);
+  assert.deepEqual(grid, { sizeM: 6, stepM: 0.5, color: [48, 54, 61] });
+  assert.deepEqual(pick, { bandM: 0.05, px: { mouse: 6, pen: 8, touch: 14 } });
   assert.deepEqual(scans[0].centers, [CENTER]);
   assert.deepEqual(scans[1].centers, []);
 });
@@ -190,11 +196,28 @@ test('中心の点の色・位置・中心の点の大きさが正しくない�
     [withCenter({ ...CENTER, position: [1, 2, null] }), /position/],
     [{ center_point_scale: 0 }, /center_point_scale/],
     [{ center_point_scale: -1 }, /center_point_scale/],
-    [{ pick_depth_band_m: 0 }, /pick_depth_band_m/],
-    [{ pick_depth_band_m: -0.05 }, /pick_depth_band_m/],
-    [{ pick_depth_band_m: '0.05' }, /pick_depth_band_m/],
+    [{ scan_gap_m: 0 }, /scan_gap_m/],
+    [{ scan_gap_m: -0.5 }, /scan_gap_m/],
+    [{ scan_gap_m: '0.5' }, /scan_gap_m/],
+    [{ grid: { ...GRID, size_m: 0 } }, /grid\.size_m/],
+    [{ grid: { ...GRID, step_m: -0.5 } }, /grid\.step_m/],
+    [{ grid: { ...GRID, step_m: 7 } }, /grid\.step_m/],
+    [{ grid: { ...GRID, color: [0, 256, 0] } }, /grid\.color/],
+    [{ grid: { ...GRID, color: [0, 1] } }, /grid\.color/],
+    [{ pick: { ...PICK, band_m: 0 } }, /pick\.band_m/],
+    [{ pick: { ...PICK, band_m: '0.05' } }, /pick\.band_m/],
+    [{ pick: { ...PICK, px: { ...PICK.px, touch: -1 } } }, /pick\.px\.touch/],
+    [{ pick: { ...PICK, px: { ...PICK.px, pen: 0 } } }, /pick\.px\.pen/],
+    [{ pick: null }, /pick\.band_m/],
+    [{ pick: { band_m: 0.05 } }, /pick\.px\.mouse/],
   ];
   for (const [over, pattern] of bad) await rejectsManifest(manifest(over), pattern);
+});
+
+test('格子の刻みが一辺ちょうど(step_m == size_m)でも読める。データを作る側(Python)の確かめと同じ境目', async () => {
+  const json = manifest({ grid: { ...GRID, step_m: GRID.size_m } });
+  const { grid } = await loadScans('data', fakeFetch(goodFiles({ 'data/manifest.json': { json } })));
+  assert.deepEqual(grid, { sizeM: 6, stepM: 6, color: [48, 54, 61] });
 });
 
 test('2つ目のスキャンの中心の点の誤りは、エラー文の scans と centers の番号で分かる(R-11)', async () => {
@@ -202,14 +225,16 @@ test('2つ目のスキャンの中心の点の誤りは、エラー文の scans 
   await rejectsManifest(manifest({ scans }), /scans\[1\]\.centers\[1\]\.color/);
 });
 
-test('stages・center_point_scale・pick_depth_band_m・centers のどれかがない古い manifest は、データを作り直す案内つきのエラーになる(FR4.2)', async () => {
+test('stages・center_point_scale・centers のどれかがない古い manifest は、データを作り直す案内つきのエラーになる(FR4.2)', async () => {
   const noCenters = [{ ...entry('A', 2), centers: undefined }, entry('B', 2), entry('C', 2)];
   const cases = [
     { scans: noCenters },
     manifest({ scans: noCenters }),
     manifest({ stages: undefined }),
     manifest({ center_point_scale: undefined }),
-    manifest({ pick_depth_band_m: undefined }),
+    manifest({ scan_gap_m: undefined }),
+    manifest({ grid: undefined }),
+    manifest({ pick: undefined }),
     manifest({ stages: [] }),
   ];
   for (const json of cases) await rejectsManifest(json, /古い形式/);
