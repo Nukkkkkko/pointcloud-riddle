@@ -1,15 +1,40 @@
-// 点を選ぶ規則。描画(Three.js)に依存しない。
-// 当たり(hit)は { distance: カメラからの奥行き, distanceToRay: レイからの距離 } を持つ任意のオブジェクトで、選んだ当たりをそのまま返す。
+// 点を選ぶ規則。描画(Three.js)に依存しない。選べるのは、印の中心の点だけ。
+// 押した所を覆っている(描かれた点の中に押した所がある)点のうち、いちばん手前の点の奥行きを「面」とする。
+// 覆う点がなければ(点のまばらな所)、レイにいちばん近い点の奥行きを面とする。
+// 当たりの幅の中で、面から frontBandM の奥行きまでに印の色の点があれば、その色の中心の点を選ぶ(段差や点のまばらな所でも押せるように)。
+// 印の色がなければ(ベース色だけなら)、当たらない。覆っていない手前の点(遠くから見た枝や葉の縁など)は、面を決めない。
 
-const closestToRay = (hits) => hits.reduce((a, b) => (b.distanceToRay < a.distanceToRay ? b : a));
+const sameColor = (a, b) => a.every((v, i) => v === b[i]);
 
-// pointHits: スキャンの点の当たり。centerHits: 中心の点の当たり。depthBand: いちばん手前の当たりからの奥行きの幅(m)。
-// いちばん手前の当たりから depthBand 以内の中心の点があれば、レイにいちばん近いもの。なければ、同じ幅の中の点のうちレイにいちばん近いもの。
-// 何も当たらなければ null。
-export function choosePick(pointHits, centerHits, depthBand) {
-  const nearest = Math.min(...pointHits.map((h) => h.distance), ...centerHits.map((h) => h.distance));
-  const inBand = (hits) => hits.filter((h) => h.distance <= nearest + depthBand);
-  const candidates = inBand(centerHits);
-  if (candidates.length === 0) candidates.push(...inBand(pointHits));
-  return candidates.length === 0 ? null : closestToRay(candidates);
+// ray: { origin: [x, y, z], direction: [x, y, z](長さ1) }。
+// pointHits: スキャンの普通の点の当たり。{ distance: カメラからの奥行き, distanceToRay: レイからの距離, color: 元の RGB(反射強度の表示でも元の色) }。
+// centers: 中心の点。{ position: [x, y, z](画面に出ている座標), color: [r, g, b] }。1つのスキャンで同じ色の印は1つだけ。
+// pxWorld: 画面上の当たりの幅(px)が、奥行き1 m で何 m になるか。minWidthM: 当たりの幅の下限(m)。描かれている点が押した所を覆う、レイからの距離にする(四角に描かれる点なら、その外接円の半径)。
+// frontBandM: 手前の面とみなす奥行きの幅(m)。
+// どの点も、その点の奥行きでの幅(pxWorld x 奥行き。ただし minWidthM 以上)の中だけを当たりにする。
+// 押した所を覆っているのは、レイから minWidthM までの点。
+// 中心の点そのものも、その幅の中なら点と同じように数える。手前の面に印の色が2つあれば、レイにいちばん近い点の色にする。
+// 選んだ中心の点をそのまま返す。なければ null。
+export function choosePick(ray, pointHits, centers, { pxWorld, minWidthM, frontBandM }) {
+  const widthAt = (depth) => Math.max(minWidthM, pxWorld * depth);
+  const hits = pointHits.map((h) => ({
+    depth: h.distance,
+    offset: h.distanceToRay,
+    center: centers.find((c) => sameColor(c.color, h.color)),
+  }));
+  for (const c of centers) {
+    const rel = c.position.map((v, i) => v - ray.origin[i]);
+    const depth = rel.reduce((sum, v, i) => sum + v * ray.direction[i], 0);
+    if (depth > 0)
+      hits.push({ depth, offset: Math.hypot(...rel.map((v, i) => v - depth * ray.direction[i])), center: c });
+  }
+  const inside = hits.filter((h) => h.offset <= widthAt(h.depth));
+  if (inside.length === 0) return null;
+  const covering = inside.filter((h) => h.offset <= minWidthM);
+  const surface = covering.length
+    ? Math.min(...covering.map((h) => h.depth))
+    : inside.reduce((a, b) => (b.offset < a.offset ? b : a)).depth;
+  const marked = inside.filter((h) => h.center && h.depth <= surface + frontBandM);
+  marked.sort((a, b) => a.offset - b.offset);
+  return marked[0]?.center ?? null;
 }

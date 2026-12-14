@@ -34,21 +34,37 @@ noise_sigma_m = 0.002
 [viewer]
 # 中心の点の大きさ。ほかの点の何倍か。
 center_point_scale = 2.0
-# 点を選ぶとき、いちばん手前の当たりから、この奥行き(m)の中にある中心の点を優先する。
-pick_depth_band_m = 0.05
+# 最初の置き場所で、基準(T)と動かす(S)の点群の外形(箱)の、横(x)の端と端があく幅(m)。外形の中心どうしの距離ではない。
+# スキャンは、スキャナ座標のままではなく、TとSが横に並び、底が床にそろうように置く。つなぐとSはTに重なる。
+scan_gap_m = 0.5
+# 足元(床の高さ)に引く格子。一辺の長さ(m)、刻み(m。一辺以下)、色(RGB)。背景(#0d1117)になじむ暗い色にして、点群の見え方の邪魔をしない。
+grid_size_m = 6.0
+grid_step_m = 0.5
+grid_color = [48, 54, 61]
+# 印を押すときの当たり(手で確かめて決める仮の値)。
+# pick_band_m: 押した所を覆う点のうちいちばん手前の点(覆う点がなければ、押した所にいちばん近い点)の奥行きを面とし、
+#   面からこの奥行き(m)までに印の色の点があれば印を選ぶ。段差や点のまばらな所でも押せるようにする。
+#   広げすぎると、手前の物に隠れた印まで選べてしまう。押した所を覆っていない手前の点(枝や葉の縁など)は、面を決めない。
+# pick_px_*: 当たりの幅(画面上の px)。マウス、ペン、指。描かれている点の大きさより狭くはならない。
+pick_band_m = 0.05
+pick_px_mouse = 6
+pick_px_pen = 8
+pick_px_touch = 14
 
 # 段の設定。上から段1、段2、…。スキャンは名前(下の [[scanner]] の name)で指す。
 # base: 基準、moving: 動かす、reveal: つながると現れる。3つはすべて違うスキャンにする。
 # threshold_mm: つながったと判定する、ずれの境の値(mm)。hint: 位置合わせの欄の上に出す説明(仮の文)。
+# hint の {base}、{moving} は、ビューアが base、moving のスキャン名に入れ替える(ほかの {名前} は書けない)。
 [[stage]]
 base = "Blue"
 moving = "Green"
 reveal = ["Red"]
 threshold_mm = 20.0
-hint = "BlueとGreenの両方にある同じ色の印の中心を、Blue、Greenの順に3組選んでください。"
+hint = "{base}と{moving}の両方にある同じ色の印の中心を、{base}、{moving}の順に3組選んでください。"
 
 # 印は、1つずつ書く。ここにあるのは段1の色の丸(本物は赤・黄・白、ダミーは桃と黒)。場所は仮の値で、
-# datagen/trials/it2_discs.py で選んだ(段2・段3の印の場所を空け、互いに離し、偽の組のずれが境の値の2倍以上になるように)。
+# datagen/trials/it2_discs.py で選んだ(段2・段3の印の場所を空け、互いに離し、偽の組のずれが境の値の2倍以上になり、
+# TやSのどの3つの中心の点を選んでも一直線(ビューアは三角形の最小の角が10°未満)にならないように)。
 # 色は、スキャナのベース色とも、ほかの印とも違う色にする(重なると止まる)。
 #   name: 正解ファイルとエラーで印を指す名前(重ならない)
 #   shape: いまは "circle" だけ
@@ -61,8 +77,8 @@ hint = "BlueとGreenの両方にある同じ色の印の中心を、Blue、Green
 [[marker]]
 name = "red"
 shape = "circle"
-center = [-0.562, 0.493, -0.138]
-radius_m = 0.04
+center = [-0.292, 1.122, -0.205]
+radius_m = 0.05
 direction_deg = 180.0
 depth_m = 0.12
 color = [230, 25, 75]
@@ -72,8 +88,8 @@ visible_in = ["Blue", "Green"]
 [[marker]]
 name = "yellow"
 shape = "circle"
-center = [-0.380, 0.676, 0.112]
-radius_m = 0.04
+center = [-0.401, 0.719, 0.143]
+radius_m = 0.05
 direction_deg = 180.0
 depth_m = 0.12
 color = [255, 225, 25]
@@ -83,8 +99,8 @@ visible_in = ["Blue", "Green"]
 [[marker]]
 name = "white"
 shape = "circle"
-center = [-0.311, 1.085, -0.213]
-radius_m = 0.04
+center = [-0.551, 0.446, -0.122]
+radius_m = 0.05
 direction_deg = 180.0
 depth_m = 0.12
 color = [255, 255, 255]
@@ -96,8 +112,8 @@ visible_in = ["Blue", "Green"]
 [[marker]]
 name = "pink"
 shape = "circle"
-center = [0.167, 1.619, -0.194]
-radius_m = 0.04
+center = [0.166, 0.439, -0.530]
+radius_m = 0.05
 direction_deg = 157.5
 depth_m = 0.12
 color = [255, 150, 210]
@@ -107,8 +123,8 @@ visible_in = ["Blue"]
 [[marker]]
 name = "black"
 shape = "circle"
-center = [-0.216, 0.597, 0.419]
-radius_m = 0.04
+center = [-0.048, 0.255, 0.113]
+radius_m = 0.05
 direction_deg = 157.5
 depth_m = 0.12
 color = [80, 80, 80]

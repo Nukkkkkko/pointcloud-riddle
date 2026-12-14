@@ -72,6 +72,15 @@ def mean_error_mm(moving, base):
     return float(np.linalg.norm(p @ rotation.T - q, axis=1).mean() * 1000)
 
 
+def min_triangle_angle_deg(points):
+    """3点がつくる三角形の、最小の角(度)。ビューアの minTriangleAngleDeg と同じ。"""
+    a, b, c = np.asarray(points, dtype=float)
+    return min(
+        np.degrees(np.arccos((q - p) @ (r - p) / np.linalg.norm(q - p) / np.linalg.norm(r - p)))
+        for p, q, r in ((a, b, c), (b, a, c), (c, a, b))
+    )
+
+
 def angles_deg(points):
     """点の方向の(方位角, 仰角)を度で返す。方位角は -180〜180。"""
     direction = points / np.linalg.norm(points, axis=1, keepdims=True)

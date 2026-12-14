@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import { applyTransform, identityTransform } from '../../site/js/align.js';
-import { StageFlow } from '../../site/js/stages.js';
+import { StageFlow, statusText } from '../../site/js/stages.js';
 import { assertClose } from './helpers.js';
 
 const NAMES = ['Blue', 'Green', 'Red'];
@@ -44,10 +44,21 @@ const newFlow = (stage = STAGE) => new StageFlow(NAMES, [stage]);
 test('最初はTとSだけが表示され、案内は段の hint、次に選ぶのはTの1組目(FR6、FR7.1)', () => {
   const flow = newFlow();
   assert.deepEqual(flow.visibleScans(), ['Blue', 'Green']);
-  assert.equal(flow.stage.hint, STAGE.hint);
+  assert.equal(flow.hint(), STAGE.hint);
   assert.deepEqual(flow.nextPick(), { side: 'base', scan: 'Blue', pair: 1, total: 3 });
   assert.match(flow.guide(), /次に選ぶ点.*Blue.*1\/3/);
-  assert.equal(flow.pick('Green', MOVING[0]).ok, false); // まずTの点
+});
+
+test('説明文の {base} と {moving} は、段の設定のスキャン名に入れ替わる。知らない名前はそのまま残す(FR7.1)', () => {
+  const hint = (text, stage = STAGE) => newFlow({ ...stage, hint: text }).hint();
+  assert.equal(
+    hint('{base}と{moving}の両方にある印を、{base}、{moving}の順に'),
+    'BlueとGreenの両方にある印を、Blue、Greenの順に',
+  );
+  // 設定の名前を変えれば、説明文の名前も変わる
+  assert.equal(hint('{base}→{moving}', { ...STAGE, base: 'Green', moving: 'Blue' }), 'Green→Blue');
+  // 知らない名前、組み込みの名前(constructor)、スキャン名そのものは触らない
+  assert.equal(hint('{reveal}{constructor}{Blue}{}'), '{reveal}{constructor}{Blue}{}');
 });
 
 test('基準と動かすは段の設定の名前に従う(FR7)', () => {
@@ -100,6 +111,19 @@ test('つながらなかったら「つながりませんでした(ずれ XX.X m
 test('境の値は段の設定から受け取る: ずれ約1.2 mm の組は、境の値が1 mm の段ではつながらず、20 mm の段ではつながる(FR11、FR15)', () => {
   assert.equal(pickThree(newFlow({ ...STAGE, thresholdMm: 1 }), skewed(0.003)).applied, false);
   assert.equal(pickThree(newFlow({ ...STAGE, thresholdMm: 20 }), skewed(0.003)).applied, true);
+});
+
+// 状態の行(FR6.1)。点数が違う3つのスキャンで、どれを数えたかが合計から分かるようにする。
+const SCANS = [
+  { name: 'Blue', count: 1000 },
+  { name: 'Green', count: 20000 },
+  { name: 'Red', count: 300000 },
+];
+
+test('状態の行は、渡した名前のスキャンだけを数える。SCANS にない名前は数えない(FR6.1)', () => {
+  assert.equal(statusText(SCANS, ['Blue', 'Green']), '2 つのスキャン、合計 21,000 点');
+  assert.equal(statusText(SCANS, NAMES), '3 つのスキャン、合計 321,000 点');
+  assert.equal(statusText(SCANS, ['Blue', 'Nobody']), '1 つのスキャン、合計 1,000 点');
 });
 
 test('全部戻すと、Sは元の位置に戻り、Aが隠れ、段1の最初に戻る(FR14)', () => {
