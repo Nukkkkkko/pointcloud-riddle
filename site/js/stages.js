@@ -1,9 +1,9 @@
-// 段の流れ。どのスキャンを見せるか、次に何を選ぶか、結果の文言を決める。描画(Three.js)と画面(DOM)に依存しない。
-// このイテレーションは段1だけ。段の設定は manifest の stages(基準 base、動かす moving、現れる reveal、境の値 thresholdMm、説明 hint)。
+// ステージの流れ。どのスキャンを見せるか、次に何を選ぶか、結果の文言を決める。描画(Three.js)と画面(DOM)に依存しない。
+// ステージの設定は manifest の stages(基準 base、動かす moving、現れる reveal、境の値 thresholdMm、説明 hint、済んだときの文 cleared)。
+// ステージを順に進める。2つ目からは、基準の側が、それまでにつないだスキャンの組になる(session.js の baseScans)。
+// 最後のステージが済んだあとは、何も選べない(ステージ3)。
 
 import { AlignSession } from './session.js';
-
-const CLEARED_TEXT = '段1クリア。続きの段は、まだありません。';
 
 // 判定の結果(applied か rejected)の文言。
 function resultMessage({ applied, errorMm }) {
@@ -19,58 +19,88 @@ export function statusText(scans, visibleNames) {
 }
 
 export class StageFlow {
-  // names: 全スキャンの名前(表示の順)。stages: 段の設定の配列。段1(stages[0])を遊ぶ。
+  // names: 全スキャンの名前(表示の順)。stages: ステージの設定の配列(遊ぶ順)。
   constructor(names, stages) {
     this.names = [...names];
     this.stages = stages;
-    this.stage = stages[0];
-    this.session = new AlignSession(this.names, this.stage.thresholdMm);
+    this.index = 0; // いま遊んでいるステージ。stages.length なら、全部済んだあと(ステージ3)
+    this.baseNames = ''; // 基準の側のスキャン名(組なら「と」でつなぐ)。ステージを始めるときに決め、全部済んだあとも残す
+    this.session = new AlignSession(this.names, stages[0].thresholdMm);
     this.#start();
   }
 
-  // 動かすスキャンがつながったら、段をクリアしている。
-  #cleared() {
-    return this.session.isConnected(this.stage.moving);
+  // いま遊んでいるステージ(全部済んだあとは、最後のステージ)。
+  get stage() {
+    return this.stages[this.#current()];
   }
 
-  // 表示するスキャン。どの段の reveal にも入っていないもの、とクリアした段の reveal。
+  #current() {
+    return Math.min(this.index, this.stages.length - 1);
+  }
+
+  #finished() {
+    return this.index >= this.stages.length;
+  }
+
+  // 表示するスキャン。まだ済んでいないステージの reveal に入っているもの以外。
   visibleScans() {
-    const hidden = new Set(this.stages.flatMap((s) => s.reveal));
-    if (this.#cleared()) this.stage.reveal.forEach((n) => hidden.delete(n));
+    const hidden = new Set(this.stages.slice(this.index).flatMap((s) => s.reveal));
     return this.names.filter((n) => !hidden.has(n));
   }
 
-  // 次に選ぶ点。クリアしたあとは null。
+  // 次に選ぶ点。全部済んだあとは null。
   nextPick() {
-    return this.#cleared() ? null : this.session.expectedPick();
+    return this.#finished() ? null : this.session.expectedPick();
   }
 
-  // 欄の上の説明(FR7.1)。段の設定の hint の {base}、{moving} を、段のスキャン名に入れ替える。知らない名前はそのまま。
+  // 欄の上の説明(FR7.1)。ステージの設定の hint の {base}、{moving} を、スキャン名に入れ替える。知らない名前はそのまま。
   hint() {
-    const { base, moving } = this.stage;
-    return this.stage.hint.replace(/\{(base|moving)\}/g, (_, key) => (key === 'base' ? base : moving));
+    return this.stage.hint.replace(/\{(base|moving)\}/g, (_, key) =>
+      key === 'base' ? this.baseNames : this.stage.moving,
+    );
   }
 
   guide() {
     const next = this.nextPick();
-    return next ? `次に選ぶ点:スキャン ${next.scan} の点 ${next.pair}/${next.total}` : CLEARED_TEXT;
+    return next ? `次に選ぶ点:スキャン ${next.scans.join('と')} の点 ${next.pair}/${next.total}` : this.stage.cleared;
   }
 
-  // 点(位置合わせの座標。いまの変換をかけた、置き場所を除くスキャナ座標)を1つ選ぶ。クリア後は何も選ばず { ok: false }(理由はなし)。
+  // 点(位置合わせの座標。いまの変換をかけた、置き場所を除くスキャナ座標)を1つ選ぶ。全部済んだあとは何も選ばず { ok: false }(理由はなし)。
   // 3組そろって判定したときは、結果に message(つながった、つながらなかった)を付ける。
+  // つながって次のステージがあるときは、message に、そのステージの済んだときの文を足して次へ進む(最後のステージは guide が出す)。
   pick(scan, point) {
-    if (this.#cleared()) return { ok: false };
+    if (this.#finished()) return { ok: false };
     const result = this.session.pickPoint(scan, point);
-    return result.applied || result.rejected ? { ...result, message: resultMessage(result) } : result;
+    if (!(result.applied || result.rejected)) return result;
+    let message = resultMessage(result);
+    if (result.applied) {
+      if (this.index + 1 < this.stages.length) message += this.stage.cleared;
+      this.#advance();
+    }
+    return { ...result, message };
   }
 
-  // 段1の最初に戻る。
+  // 全部戻すで戻すものがあるか。いまのステージで、点を選びかけているか、つないだ分がある(ステージごとに1つつなぐので、前のステージの分は index 個)。
+  canReset() {
+    return this.session.picks.length > 0 || this.session.connections.length > this.#current();
+  }
+
+  // いまのステージの最初に戻る(それまでのステージでつないだ分は残す)。全部済んだあとは、最後のステージの最初に戻る。
   resetAll() {
-    this.session.resetAll();
+    this.index = this.#current();
+    this.session.resetAll(this.index);
+    this.#start();
+  }
+
+  #advance() {
+    this.index++;
+    if (this.#finished()) return;
+    this.session.thresholdMm = this.stage.thresholdMm;
     this.#start();
   }
 
   #start() {
     this.session.select(this.stage.base, this.stage.moving);
+    this.baseNames = this.session.baseScans.join('と');
   }
 }

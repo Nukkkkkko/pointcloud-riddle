@@ -157,3 +157,11 @@ test('反射強度の表示で、反射強度でだけ見える印と普通の�
   assert.equal(pickIn('intensity', [redHit(0.004), intensityHit(DIAMOND_INTENSITY, 2.0, 0.001)], centers), diamond);
   assert.equal(pickIn('intensity', [redHit(0.001), intensityHit(DIAMOND_INTENSITY, 2.0, 0.004)], centers), redCenter);
 });
+
+test('同じ色の印が2つのスキャンにあるときは、押した点と同じスキャンの中心の点を選ぶ(複数のスキャンの点をまとめて当てはめる。FR12.1)', () => {
+  const tRed = { ...center(RED, 0.003, 2.0), scan: 'T' };
+  const sRed = { ...center(RED, 0.008, 2.0), scan: 'S' };
+  const sHit = { ...hit(RED, 2.0, 0.002), scan: 'S' };
+  assert.equal(pick([sHit], [tRed, sRed], 0, 0.05), sRed);
+  assert.equal(pick([{ ...sHit, scan: 'T' }], [tRed, sRed], 0, 0.05), tRed);
+});

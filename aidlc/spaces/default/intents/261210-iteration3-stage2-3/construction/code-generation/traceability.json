@@ -1,0 +1,229 @@
+{
+  "stage": "code-generation",
+  "upstream_ids": [
+    "FR1.1",
+    "FR1.2",
+    "FR2.1",
+    "FR2.2",
+    "FR3.1",
+    "FR3.2",
+    "FR3.3",
+    "FR4.1",
+    "FR5.1",
+    "FR5.2",
+    "FR5.3",
+    "FR5.4",
+    "FR6.1",
+    "FR7.1",
+    "FR7.2",
+    "FR7.3",
+    "FR7.4",
+    "FR8",
+    "FR9",
+    "FR10.1",
+    "FR10.2",
+    "FR10.3",
+    "FR11",
+    "FR12.1",
+    "FR12.2",
+    "FR12.3",
+    "FR12.4",
+    "FR13.1",
+    "FR13.2",
+    "FR14.1",
+    "FR14.2",
+    "FR15",
+    "NFR1",
+    "NFR2",
+    "NFR3",
+    "NFR4",
+    "NFR5"
+  ],
+  "coverage": [
+    {
+      "id": "FR1.1",
+      "status": "OK",
+      "target": "datagen/src/pcgen/markers.py"
+    },
+    {
+      "id": "FR1.2",
+      "status": "OK",
+      "target": "datagen/src/pcgen/config.py"
+    },
+    {
+      "id": "FR2.1",
+      "status": "OK",
+      "target": "datagen/src/pcgen/config.py"
+    },
+    {
+      "id": "FR2.2",
+      "status": "OK",
+      "target": "datagen/src/pcgen/config.py"
+    },
+    {
+      "id": "FR3.1",
+      "status": "OK",
+      "target": "datagen/src/pcgen/markers.py"
+    },
+    {
+      "id": "FR3.2",
+      "status": "OK",
+      "target": "datagen/src/pcgen/export.py"
+    },
+    {
+      "id": "FR3.3",
+      "status": "OK",
+      "target": "datagen/src/pcgen/cli.py"
+    },
+    {
+      "id": "FR4.1",
+      "status": "OK",
+      "target": "datagen/src/pcgen/export.py"
+    },
+    {
+      "id": "FR5.1",
+      "status": "OK",
+      "target": "datagen/config.toml"
+    },
+    {
+      "id": "FR5.2",
+      "status": "OK",
+      "target": "datagen/config.toml"
+    },
+    {
+      "id": "FR5.3",
+      "status": "OK",
+      "target": "datagen/config.toml"
+    },
+    {
+      "id": "FR5.4",
+      "status": "OK",
+      "target": "datagen/tests/test_markers_export.py"
+    },
+    {
+      "id": "FR6.1",
+      "status": "OK",
+      "target": "datagen/src/pcgen/markers.py"
+    },
+    {
+      "id": "FR7.1",
+      "status": "OK",
+      "target": "datagen/src/pcgen/mesh.py"
+    },
+    {
+      "id": "FR7.2",
+      "status": "OK",
+      "target": "datagen/src/pcgen/cli.py"
+    },
+    {
+      "id": "FR7.3",
+      "status": "OK",
+      "target": "datagen/src/pcgen/cli.py"
+    },
+    {
+      "id": "FR7.4",
+      "status": "OK",
+      "target": "datagen/src/pcgen/cli.py"
+    },
+    {
+      "id": "FR8",
+      "status": "OK",
+      "target": "datagen/config.toml"
+    },
+    {
+      "id": "FR9",
+      "status": "OK",
+      "target": "datagen/config.toml"
+    },
+    {
+      "id": "FR10.1",
+      "status": "OK",
+      "target": "datagen/src/pcgen/pairing.py"
+    },
+    {
+      "id": "FR10.2",
+      "status": "OK",
+      "target": "datagen/src/pcgen/pairing.py"
+    },
+    {
+      "id": "FR10.3",
+      "status": "OK",
+      "target": "datagen/tests/test_markers_export.py"
+    },
+    {
+      "id": "FR11",
+      "status": "OK",
+      "target": "datagen/src/pcgen/export.py"
+    },
+    {
+      "id": "FR12.1",
+      "status": "OK",
+      "target": "site/js/session.js"
+    },
+    {
+      "id": "FR12.2",
+      "status": "OK",
+      "target": "site/js/stages.js"
+    },
+    {
+      "id": "FR12.3",
+      "status": "OK",
+      "target": "site/js/stages.js"
+    },
+    {
+      "id": "FR12.4",
+      "status": "OK",
+      "target": "site/js/layout.js"
+    },
+    {
+      "id": "FR13.1",
+      "status": "OK",
+      "target": "site/js/viewer.js"
+    },
+    {
+      "id": "FR13.2",
+      "status": "OK",
+      "target": "site/js/viewer.js"
+    },
+    {
+      "id": "FR14.1",
+      "status": "OK",
+      "target": "site/js/stages.js"
+    },
+    {
+      "id": "FR14.2",
+      "status": "OK",
+      "target": "datagen/config.toml"
+    },
+    {
+      "id": "FR15",
+      "status": "OK",
+      "target": "site/index.html"
+    },
+    {
+      "id": "NFR1",
+      "status": "OK",
+      "target": "datagen/config.toml"
+    },
+    {
+      "id": "NFR2",
+      "status": "OK",
+      "target": "datagen/tests/test_markers_export.py"
+    },
+    {
+      "id": "NFR3",
+      "status": "OK",
+      "target": "datagen/tests/test_pairing.py"
+    },
+    {
+      "id": "NFR4",
+      "status": "OK",
+      "target": "datagen/src/pcgen/pairing.py"
+    },
+    {
+      "id": "NFR5",
+      "status": "OK",
+      "target": "aidlc/spaces/default/intents/261210-iteration3-stage2-3/construction/code-generation/images/walk-4-cleared.png"
+    }
+  ]
+}

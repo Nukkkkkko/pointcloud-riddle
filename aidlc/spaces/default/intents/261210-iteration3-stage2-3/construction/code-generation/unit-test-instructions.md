@@ -7,7 +7,7 @@
 この作業で足すテストのファイル:
 
 ```bash
-uv run --project datagen pytest datagen/tests/test_mesh_config.py datagen/tests/test_markers_export.py datagen/tests/test_scanner.py datagen/tests/test_pairing.py
+uv run --project datagen pytest datagen/tests/test_mesh_config.py datagen/tests/test_markers_export.py datagen/tests/test_scanner.py datagen/tests/test_nose.py datagen/tests/test_pairing.py
 ```
 
 - 設定の検証、塗り方、鼻、偽の組み方の確かめは、小さな手組みの点やモデルで確かめる(`datagen/tests/helpers.py`)。
