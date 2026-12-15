@@ -23,10 +23,18 @@ function entry(name, n, centers = []) {
   };
 }
 
-const STAGE = { base: 'A', moving: 'B', reveal: ['C'], threshold_mm: 20, hint: '説明文' };
+const STAGE = {
+  base: 'A',
+  moving: 'B',
+  reveal: ['C'],
+  threshold_mm: 20,
+  hint: '説明文',
+  cleared: 'クリア文',
+  intensity_switch: true,
+};
 const GRID = { size_m: 6, step_m: 0.5, color: [48, 54, 61] };
 const PICK = { band_m: 0.05, px: { mouse: 6, pen: 8, touch: 14 } };
-const CENTER = { position: [1, 2, 3], color: [230, 25, 75] };
+const CENTER = { position: [1, 2, 3], color: [230, 25, 75], intensity: 110, match: 'color' };
 
 // 段1つと中心の点の大きさのある、いまの形の manifest。over で項目を差し替える。
 function manifest(over = {}) {
@@ -155,9 +163,23 @@ test('manifestの中身が不正なときはmanifest.jsonのエラーになる(R
   for (const [json, pattern] of cases) await rejectsManifest(json, pattern);
 });
 
-test('段・中心の点の大きさ・スキャンごとの中心の点を読み、段は threshold_mm を thresholdMm にして返す(FR4.2、FR15)', async () => {
+test('段・中心の点の大きさ・スキャンごとの中心の点を読み、段は threshold_mm を thresholdMm、intensity_switch を intensitySwitch にして返す(FR4.2、FR15)', async () => {
   const { scans, stages, centerPointScale, scanGapM, grid, pick } = await loadScans('data', fakeFetch(goodFiles()));
-  assert.deepEqual(stages, [{ base: 'A', moving: 'B', reveal: ['C'], thresholdMm: 20, hint: '説明文' }]);
+  assert.deepEqual(stages, [
+    {
+      base: 'A',
+      moving: 'B',
+      reveal: ['C'],
+      thresholdMm: 20,
+      hint: '説明文',
+      cleared: 'クリア文',
+      intensitySwitch: true,
+    },
+  ]);
+  // false もそのまま渡す(段ごとに値を読んでいる)
+  const offManifest = { json: manifest({ stages: [{ ...STAGE, intensity_switch: false }] }) };
+  const off = await loadScans('data', fakeFetch(goodFiles({ 'data/manifest.json': offManifest })));
+  assert.equal(off.stages[0].intensitySwitch, false);
   assert.equal(centerPointScale, 2);
   assert.equal(scanGapM, 0.5);
   assert.deepEqual(grid, { sizeM: 6, stepM: 0.5, color: [48, 54, 61] });
@@ -178,6 +200,10 @@ test('manifestの段が、知らないスキャン名・名前の重なり・形
     [{ ...STAGE, threshold_mm: -5 }, /threshold_mm/],
     [{ ...STAGE, threshold_mm: '20' }, /threshold_mm/],
     [{ ...STAGE, hint: 3 }, /hint/],
+    [{ ...STAGE, cleared: 3 }, /cleared/],
+    [{ ...STAGE, intensity_switch: 'yes' }, /intensity_switch/],
+    [{ ...STAGE, intensity_switch: 1 }, /intensity_switch/],
+    [{ ...STAGE, intensity_switch: null }, /intensity_switch/], // undefined ではないので古い形式でなく、形の誤りで止まる
   ];
   for (const [stage, pattern] of bad) await rejectsManifest(manifest({ stages: [stage] }), pattern);
 });
@@ -194,6 +220,9 @@ test('中心の点の色・位置・中心の点の大きさが正しくない�
     [withCenter({ ...CENTER, color: [1, 2] }), /color/],
     [withCenter({ ...CENTER, position: [1, 2] }), /position/],
     [withCenter({ ...CENTER, position: [1, 2, null] }), /position/],
+    [withCenter({ ...CENTER, intensity: 256 }), /scans\[0\]\.centers\[0\]\.intensity/],
+    [withCenter({ ...CENTER, intensity: '110' }), /intensity/],
+    [withCenter({ ...CENTER, match: 'shape' }), /scans\[0\]\.centers\[0\]\.match/],
     [{ center_point_scale: 0 }, /center_point_scale/],
     [{ center_point_scale: -1 }, /center_point_scale/],
     [{ scan_gap_m: 0 }, /scan_gap_m/],
@@ -212,6 +241,21 @@ test('中心の点の色・位置・中心の点の大きさが正しくない�
     [{ pick: { band_m: 0.05 } }, /pick\.px\.mouse/],
   ];
   for (const [over, pattern] of bad) await rejectsManifest(manifest(over), pattern);
+});
+
+test('反射強度でだけ見える印(match が intensity)の中心の点は、反射強度と match がそのまま読める(FR3.2)', async () => {
+  const diamond = { position: [0, 0, 1], color: [90, 150, 235], intensity: 250, match: 'intensity' };
+  const files = goodFiles({ 'data/manifest.json': { json: manifest(withCenter(diamond)) } });
+  const { scans } = await loadScans('data', fakeFetch(files));
+  assert.deepEqual(scans[0].centers, [diamond]);
+});
+
+test('中心の点の反射強度は、0 と 255 も読める(境目)', async () => {
+  for (const intensity of [0, 255]) {
+    const files = goodFiles({ 'data/manifest.json': { json: manifest(withCenter({ ...CENTER, intensity })) } });
+    const { scans } = await loadScans('data', fakeFetch(files));
+    assert.equal(scans[0].centers[0].intensity, intensity);
+  }
 });
 
 test('格子の刻みが一辺ちょうど(step_m == size_m)でも読める。データを作る側(Python)の確かめと同じ境目', async () => {
@@ -236,6 +280,12 @@ test('stages・center_point_scale・centers のどれかがない古い manifest
     manifest({ grid: undefined }),
     manifest({ pick: undefined }),
     manifest({ stages: [] }),
+    // イテレーション2のデータ:中心の点に intensity、match がなく、段に cleared がない
+    manifest(withCenter({ ...CENTER, intensity: undefined })),
+    manifest(withCenter({ ...CENTER, match: undefined })),
+    manifest({ stages: [{ ...STAGE, cleared: undefined }] }),
+    // イテレーション3の途中のデータ:段に intensity_switch がない
+    manifest({ stages: [{ ...STAGE, intensity_switch: undefined }] }),
   ];
   for (const json of cases) await rejectsManifest(json, /古い形式/);
 });
