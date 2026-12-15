@@ -1,0 +1,1 @@
+"段4を作る(docs/progress.md のイテレーション5)。答えの入力欄に『トナカイ』と入れると、捨てたトナカイの点が現れる。docs/progress.md の『イテレーション5』のタスクを行う。段階は 要件の分析(requirements-analysis)→ コード生成(code-generation)→ ビルドとテスト(build-and-test)の3つだけにし、目的の確認(intent-capture)は立てない(目的は docs/progress.md の節を使う)。レビューは adversarial、テストの量は standard、コード計画の承認は off。Conversation language: Japanese"
