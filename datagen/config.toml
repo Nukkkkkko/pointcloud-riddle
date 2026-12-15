@@ -234,7 +234,7 @@ center = [-0.057, 1.212, 0.265]
 size_m = 0.18
 direction_deg = 112.5
 depth_m = 0.06
-color = { Red = [0, 160, 150], Green = [20, 90, 255] }
+color = { Red = [0, 160, 150], Green = [90, 40, 0] }
 dummy = false
 visible_in = ["Red", "Green"]
 
