@@ -126,6 +126,20 @@ test('manifestとバイナリを読み、位置・色・反射強度の型付き
   assert.ok(scan.positions instanceof Float32Array && scan.colors instanceof Uint8Array);
 });
 
+test('データを作り直したあとも古いファイルを使わないよう、どのファイルもサーバーに確かめてから読む', async () => {
+  const seen = [];
+  const files = fakeFetch(goodFiles());
+  await loadScans('data', (url, init) => {
+    seen.push([url, init?.cache]);
+    return files(url);
+  });
+  assert.ok(seen.length > 1);
+  assert.deepEqual(
+    seen.filter(([, cache]) => cache !== 'no-cache'),
+    [],
+  );
+});
+
 test('manifestと大きさが合わないバイナリはエラーになり、ファイル名が入る(R-05)', async () => {
   const files = goodFiles({ 'data/scan_A.bin': { buffer: new ArrayBuffer(31) } });
   await assert.rejects(loadScans('data', fakeFetch(files)), (e) => {
