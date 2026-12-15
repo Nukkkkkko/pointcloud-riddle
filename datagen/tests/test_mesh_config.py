@@ -265,6 +265,7 @@ def test_markers_stages_and_viewer_values_are_parsed_with_defaults(tmp_path):
     (stage,) = config.stages
     assert (stage.base, stage.moving, stage.reveal, stage.threshold_mm) == ("Red", "Green", (), 20.0)
     assert (stage.hint, stage.cleared) == ("同じ色の印を選ぶ", "ステージ1クリア。")
+    assert stage.intensity_switch is False  # 書かなければ、反射強度の切り替えは出さない
     assert config.center_point_scale == 2.0 and config.marker_min_points == 12
     assert config.scan_gap_m == 0.5
     assert (config.grid_size_m, config.grid_step_m, config.grid_color) == (6.0, 0.5, (48, 54, 61))
@@ -495,6 +496,8 @@ def test_duplicate_marker_names_and_old_marker_table_are_rejected(tmp_path):
         ("threshold_mm", 0),
         ("cleared", 3),  # 済んだときの文(FR14.2)も文字列
         ("cleared", None),
+        ("intensity_switch", "yes"),  # 反射強度の切り替えを出すかは、真偽値
+        ("intensity_switch", 1),
         ("hint", 3),
         ("hint", None),
         ("hint", "{Blue}と{moving}を選ぶ"),  # 置き換えの名前は base と moving だけ。スキャン名を直接書くとここで止まる
@@ -510,6 +513,12 @@ def test_duplicate_marker_names_and_old_marker_table_are_rejected(tmp_path):
 def test_invalid_stage_item_names_the_stage_and_the_field(tmp_path, field, value):
     with pytest.raises(ConfigError, match=rf"stage\[0\]\.{field}"):
         parse_config(with_item("stage", **{field: value}), tmp_path)
+
+
+def test_stage_intensity_switch_true_is_kept(tmp_path):
+    # 依頼者の直し(2026-12-11):反射強度の切り替えは、設定で true にしたステージから出す。
+    (stage,) = parse_config(with_item("stage", intensity_switch=True), tmp_path).stages
+    assert stage.intensity_switch is True
 
 
 def test_stage_hint_may_use_base_and_moving_and_is_kept_as_written(tmp_path):

@@ -61,12 +61,13 @@ pick_px_touch = 14
 # threshold_mm: つながったと判定する、ずれの境の値(mm)。偽の組み方のずれの最小が、この2倍より小さいとデータ生成が止まる。
 # hint: 位置合わせの欄の上に出す説明(仮の文)。cleared: 段が済んだときに出す文(仮の文)。画面に出す言葉は「ステージ」を使う。
 # hint の {base}、{moving} は、ビューアが base、moving のスキャン名に入れ替える(ほかの {名前} は書けない)。
+# intensity_switch: この段から、RGB と反射強度の切り替えを画面に出す(書かなければ出さない。済んだあとも出したまま)。
 [[stage]]
 base = "Blue"
 moving = "Green"
 reveal = ["Red"]
 threshold_mm = 2.0
-hint = "{base}と{moving}の両方にある同じ色の印の中心を、{base}、{moving}の順に3組選んでください。"
+hint = "つなげたい印を{base}、{moving}の順に選んでください。"
 cleared = "ステージ1クリア。"
 
 [[stage]]
@@ -74,8 +75,9 @@ base = "Green"
 moving = "Red"
 reveal = []
 threshold_mm = 2.0
-hint = "つなげたい印を{base}と{moving}の順に選んでください。"
+hint = "つなげたい印を{base}、{moving}の順に選んでください。"
 cleared = "ステージ2クリア。続きのステージは、まだありません。"
+intensity_switch = true
 
 # トナカイの鼻。トナカイ(exclude の物)のうち、箱に入り、テクスチャの色が範囲に入る三角形を鼻とし、scans のスキャンだけに残す
 # (ほかのスキャンでは、外すトナカイの点と一緒に外す)。残した鼻の点は、ベース色のまま、反射強度を intensity にする。

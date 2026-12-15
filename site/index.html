@@ -44,15 +44,23 @@
           </div>
           <p class="hint">ホイールで、マウスの位置に向かって寄ります。</p>
 
-          <div class="row" role="radiogroup" aria-label="点の色">
-            <label><input type="radio" name="color-mode" value="rgb" checked data-testid="color-mode-rgb" /> RGB</label>
-            <label
-              ><input type="radio" name="color-mode" value="intensity" data-testid="color-mode-intensity" />
-              反射強度</label
-            >
-          </div>
-          <div id="intensity-legend" class="legend" hidden data-testid="intensity-legend">
-            <span>弱</span><span class="legend-bar"></span><span>強</span>
+          <!-- 表示切替は、設定で intensity_switch のステージから出す(ステージ1は RGB のまま) -->
+          <div id="color-mode" hidden data-testid="color-mode">
+            <label class="row">
+              表示切替
+              <input
+                id="intensity-switch"
+                type="checkbox"
+                role="switch"
+                autocomplete="off"
+                aria-describedby="color-mode-label"
+                data-testid="intensity-switch"
+              />
+            </label>
+            <p id="color-mode-label" class="hint" data-testid="color-mode-label">いまの表示:RGB</p>
+            <div id="intensity-legend" class="legend" hidden data-testid="intensity-legend">
+              <span>弱</span><span class="legend-bar"></span><span>強</span>
+            </div>
           </div>
 
           <label class="row slider">

@@ -23,7 +23,15 @@ function entry(name, n, centers = []) {
   };
 }
 
-const STAGE = { base: 'A', moving: 'B', reveal: ['C'], threshold_mm: 20, hint: '説明文', cleared: 'クリア文' };
+const STAGE = {
+  base: 'A',
+  moving: 'B',
+  reveal: ['C'],
+  threshold_mm: 20,
+  hint: '説明文',
+  cleared: 'クリア文',
+  intensity_switch: true,
+};
 const GRID = { size_m: 6, step_m: 0.5, color: [48, 54, 61] };
 const PICK = { band_m: 0.05, px: { mouse: 6, pen: 8, touch: 14 } };
 const CENTER = { position: [1, 2, 3], color: [230, 25, 75], intensity: 110, match: 'color' };
@@ -155,11 +163,23 @@ test('manifestの中身が不正なときはmanifest.jsonのエラーになる(R
   for (const [json, pattern] of cases) await rejectsManifest(json, pattern);
 });
 
-test('段・中心の点の大きさ・スキャンごとの中心の点を読み、段は threshold_mm を thresholdMm にして返す(FR4.2、FR15)', async () => {
+test('段・中心の点の大きさ・スキャンごとの中心の点を読み、段は threshold_mm を thresholdMm、intensity_switch を intensitySwitch にして返す(FR4.2、FR15)', async () => {
   const { scans, stages, centerPointScale, scanGapM, grid, pick } = await loadScans('data', fakeFetch(goodFiles()));
   assert.deepEqual(stages, [
-    { base: 'A', moving: 'B', reveal: ['C'], thresholdMm: 20, hint: '説明文', cleared: 'クリア文' },
+    {
+      base: 'A',
+      moving: 'B',
+      reveal: ['C'],
+      thresholdMm: 20,
+      hint: '説明文',
+      cleared: 'クリア文',
+      intensitySwitch: true,
+    },
   ]);
+  // false もそのまま渡す(段ごとに値を読んでいる)
+  const offManifest = { json: manifest({ stages: [{ ...STAGE, intensity_switch: false }] }) };
+  const off = await loadScans('data', fakeFetch(goodFiles({ 'data/manifest.json': offManifest })));
+  assert.equal(off.stages[0].intensitySwitch, false);
   assert.equal(centerPointScale, 2);
   assert.equal(scanGapM, 0.5);
   assert.deepEqual(grid, { sizeM: 6, stepM: 0.5, color: [48, 54, 61] });
@@ -181,6 +201,9 @@ test('manifestの段が、知らないスキャン名・名前の重なり・形
     [{ ...STAGE, threshold_mm: '20' }, /threshold_mm/],
     [{ ...STAGE, hint: 3 }, /hint/],
     [{ ...STAGE, cleared: 3 }, /cleared/],
+    [{ ...STAGE, intensity_switch: 'yes' }, /intensity_switch/],
+    [{ ...STAGE, intensity_switch: 1 }, /intensity_switch/],
+    [{ ...STAGE, intensity_switch: null }, /intensity_switch/], // undefined ではないので古い形式でなく、形の誤りで止まる
   ];
   for (const [stage, pattern] of bad) await rejectsManifest(manifest({ stages: [stage] }), pattern);
 });
@@ -261,6 +284,8 @@ test('stages・center_point_scale・centers のどれかがない古い manifest
     manifest(withCenter({ ...CENTER, intensity: undefined })),
     manifest(withCenter({ ...CENTER, match: undefined })),
     manifest({ stages: [{ ...STAGE, cleared: undefined }] }),
+    // イテレーション3の途中のデータ:段に intensity_switch がない
+    manifest({ stages: [{ ...STAGE, intensity_switch: undefined }] }),
   ];
   for (const json of cases) await rejectsManifest(json, /古い形式/);
 });
