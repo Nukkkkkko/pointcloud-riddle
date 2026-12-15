@@ -27,7 +27,14 @@ GOOD = {
         }
     ],
     "stage": [
-        {"base": "Red", "moving": "Green", "reveal": [], "threshold_mm": 20.0, "hint": "同じ色の印を選ぶ"},
+        {
+            "base": "Red",
+            "moving": "Green",
+            "reveal": [],
+            "threshold_mm": 20.0,
+            "hint": "同じ色の印を選ぶ",
+            "cleared": "ステージ1クリア。",
+        },
     ],
     "scanner": [
         {"name": "Red", "azimuth_deg": 0, "distance_m": 2.5, "height_m": 1.0, "color": [235, 110, 110]},
@@ -250,11 +257,15 @@ def test_markers_stages_and_viewer_values_are_parsed_with_defaults(tmp_path):
     config = parse_config(GOOD, tmp_path)
     (marker,) = config.markers
     assert (marker.name, marker.shape, marker.center) == ("red", "circle", (0.1, 1.2, -0.3))
-    assert (marker.radius_m, marker.direction_deg, marker.depth_m) == (0.04, 180.0, 0.12)
-    assert marker.color == (230, 25, 75) and marker.visible_in == ("Red", "Green") and marker.dummy is False
+    assert (marker.size_m, marker.direction_deg, marker.depth_m) == (0.08, 180.0, 0.12)
+    # 配列の色は、設定のすべてのスキャンで同じ色になる(1つの印が複数のスキャンで同じ色なのは、色の重なりにならない)。
+    assert marker.colors == {"Red": (230, 25, 75), "Green": (230, 25, 75)}
+    assert marker.intensity is None and marker.center_point is True
+    assert marker.visible_in == ("Red", "Green") and marker.dummy is False
     (stage,) = config.stages
     assert (stage.base, stage.moving, stage.reveal, stage.threshold_mm) == ("Red", "Green", (), 20.0)
-    assert stage.hint == "同じ色の印を選ぶ"
+    assert (stage.hint, stage.cleared) == ("同じ色の印を選ぶ", "ステージ1クリア。")
+    assert stage.intensity_switch is False  # 書かなければ、反射強度の切り替えは出さない
     assert config.center_point_scale == 2.0 and config.marker_min_points == 12
     assert config.scan_gap_m == 0.5
     assert (config.grid_size_m, config.grid_step_m, config.grid_color) == (6.0, 0.5, (48, 54, 61))
@@ -275,7 +286,8 @@ def test_markers_stages_and_viewer_values_are_parsed_with_defaults(tmp_path):
     ("field", "value"),
     [
         ("name", ""),
-        ("shape", "star"),  # このイテレーションは circle だけ
+        ("shape", "hexagon"),  # 知らない形
+        ("shape", ["heart"]),  # 1つの形が文字列でない
         ("center", [1, 2]),
         ("center", [1, 2, "3"]),
         ("radius_m", 0),
@@ -302,18 +314,165 @@ def test_missing_marker_item_is_rejected_with_its_name(tmp_path, field):
 
 
 @pytest.mark.parametrize(
-    ("color", "other"),
+    ("color", "message"),
     [
-        ([230, 25, 75], r"marker\[0\]"),  # ほかの印と同じ色
-        ([235, 110, 110], r"scanner\[0\]"),  # スキャナのベース色と同じ
+        (
+            {"Red": [230, 25, 75], "Green": [1, 2, 3]},
+            r"marker\[1\]\.color\.Red: marker\[0\]\.color\.Red",
+        ),  # 同じスキャンで同じ色
+        (
+            {"Red": [60, 180, 75], "Green": [1, 2, 3]},
+            r"marker\[1\]\.color\.Red: marker\[0\]\.color\.Green",
+        ),  # 別のスキャンの色と同じ
+        ({"Red": [235, 110, 110], "Green": [1, 2, 3]}, r"marker\[1\]\.color\.Red: scanner\[0\]\.color\(Red\)"),
     ],
 )
-def test_marker_color_that_clashes_with_another_marker_or_a_scanner_color_is_rejected(tmp_path, color, other):
-    # 印の色が重なると、色だけでは印を見分けられない。
-    data = modified()
+def test_marker_color_that_clashes_with_another_marker_or_a_scanner_color_is_rejected(tmp_path, color, message):
+    # FR2.2: 印の色が重なると、色だけでは印を見分けられない。どのスキャンの色どうしが重なったかを示して止まる。
+    data = with_item("marker", color={"Red": [230, 25, 75], "Green": [60, 180, 75]})
     data["marker"].append({**data["marker"][0], "name": "second", "color": color})
-    with pytest.raises(ConfigError, match=rf"marker\[1\]\.color.*{other}"):
+    with pytest.raises(ConfigError, match=message):
         parse_config(data, tmp_path)
+
+
+def test_a_shape_other_than_the_circle_is_sized_by_size_m_and_the_circle_by_radius_m(tmp_path):
+    # FR1、FR1.1: 丸は radius_m(大きさは直径で持つ)、ほかの形は差し渡し size_m。
+    assert parse_config(GOOD, tmp_path).markers[0].size_m == 0.08  # radius_m = 0.04 の2倍
+    marker = parse_config(with_item("marker", shape="heart", radius_m=None, size_m=0.2), tmp_path).markers[0]
+    assert (marker.shape, marker.size_m) == ("heart", 0.2)
+
+
+@pytest.mark.parametrize(("size", "message"), [(None, "必須"), (0, "0より大きい"), (-0.1, "0より大きい")])
+def test_shape_other_than_the_circle_needs_a_positive_size_m(tmp_path, size, message):
+    with pytest.raises(ConfigError, match=rf"marker\[0\]\.size_m.*{message}"):
+        parse_config(
+            with_item("marker", shape="heart", radius_m=None, **({} if size is None else {"size_m": size})), tmp_path
+        )
+
+
+def test_a_table_gives_each_scan_its_shape_and_a_scan_outside_it_gets_that_of_the_first_in_visible_in(tmp_path):
+    # FR1.3: 表は、スキャン名ごとの形。表にないスキャン(写り方の確かめで、印を塗って数える)は、visible_in の最初のスキャンの形。
+    # 表を書く順、名前順を、visible_in の順と逆にしてある(「表の最初」や「名前順の最初」を既定の形にする取り違えを見分ける)。
+    shapes = {"Green": "heart", "Red": "spade"}
+    data = with_item("marker", shape=shapes, radius_m=None, size_m=0.2, visible_in=["Red", "Green"])
+    marker = parse_config(data, tmp_path).markers[0]
+    assert (marker.shape_in("Red"), marker.shape_in("Green")) == ("spade", "heart")
+    assert marker.shape == "spade"
+    data = with_item("marker", shape=shapes, radius_m=None, size_m=0.2, visible_in=["Red"])
+    assert parse_config(data, tmp_path).markers[0].shape_in("Blue") == "spade"
+    data = with_item("marker", shape=shapes, radius_m=None, size_m=0.2, visible_in=["Green"])
+    assert parse_config(data, tmp_path).markers[0].shape_in("Blue") == "heart"
+
+
+@pytest.mark.parametrize(
+    ("shape", "message"),
+    [
+        ({"Red": "spade", "Green": "hexagon"}, r"hexagon"),  # 知らない形
+        ({"Red": "spade", "Green": "heart", "Blue": "club"}, r"Blue"),  # 設定にないスキャン名
+        ({"Red": "spade"}, r"Green"),  # visible_in のスキャンの形がない
+        ({"Red": "spade", "Green": ["heart"]}, r"Green"),  # 形が文字列でない
+    ],
+)
+def test_invalid_shape_table_names_the_marker_and_the_field(tmp_path, shape, message):
+    # FR1.3: どの印のどの項目かを示して止まる。
+    with pytest.raises(ConfigError, match=rf"marker\[0\]\.shape.*{message}"):
+        parse_config(with_item("marker", shape=shape, radius_m=None, size_m=0.2), tmp_path)
+
+
+def test_a_shape_table_is_sized_by_radius_m_only_when_every_shape_is_the_circle(tmp_path):
+    # FR1.2、FR1.3: どの形も丸なら radius_m、1つでも丸以外があれば size_m で大きさを書く。
+    discs = with_item("marker", shape={"Red": "circle", "Green": "circle"})
+    assert parse_config(discs, tmp_path).markers[0].size_m == 0.08
+    with pytest.raises(ConfigError, match=r"marker\[0\]\.size_m.*必須"):
+        parse_config(with_item("marker", shape={"Red": "circle", "Green": "heart"}), tmp_path)
+    with pytest.raises(ConfigError, match=r"marker\[0\]\.radius_m.*必須"):
+        parse_config(with_item("marker", shape={"Red": "circle", "Green": "circle"}, radius_m=None), tmp_path)
+    mixed = with_item("marker", shape={"Red": "circle", "Green": "heart"}, radius_m=None, size_m=0.2)
+    assert parse_config(mixed, tmp_path).markers[0].size_m == 0.2
+
+
+def test_a_color_table_gives_each_scan_its_own_color(tmp_path):
+    # FR2、FR2.1: 表の色は、スキャン名ごと。(配列の色は、すべてのスキャンで同じ色になる。上の既定の値のテスト)
+    table = {"Red": [230, 25, 75], "Green": [60, 180, 75]}
+    assert parse_config(with_item("marker", color=table), tmp_path).markers[0].colors == {
+        "Red": (230, 25, 75),
+        "Green": (60, 180, 75),
+    }
+
+
+@pytest.mark.parametrize(
+    ("color", "message"),
+    [
+        ({"Red": [230, 25, 75]}, r"color.*Green"),  # visible_in のスキャンの色がない
+        ({"Red": [230, 25, 75], "Green": [1, 2, 3], "Blue": [4, 5, 6]}, r"color.*Blue"),  # 知らないスキャン
+        ({"Red": [230, 25, 75], "Green": [1, 2, 256]}, r"color\.Green"),  # 色の値が不正
+    ],
+)
+def test_color_table_must_cover_visible_in_and_name_known_scans(tmp_path, color, message):
+    with pytest.raises(ConfigError, match=rf"marker\[0\]\.{message}"):
+        parse_config(with_item("marker", color=color), tmp_path)
+
+
+def test_color_table_may_leave_out_a_scan_that_the_marker_does_not_show_in(tmp_path):
+    marker = parse_config(with_item("marker", color={"Red": [230, 25, 75]}, visible_in=["Red"]), tmp_path).markers[0]
+    assert marker.colors == {"Red": (230, 25, 75)}
+
+
+def with_base_colors(data):
+    """全スキャナにベース色がある設定(反射強度だけの印は、ベース色のままの点に反射強度だけを付ける)。"""
+    data["scanner"][1]["color"] = [110, 215, 120]
+    return data
+
+
+@pytest.mark.parametrize("value", [204, 250, 255])
+def test_intensity_only_marker_has_an_intensity_and_no_color(tmp_path, value):
+    # FR3、FR3.3: 反射強度だけの印は intensity(最も明るい色になる値 204 以上、255 以下。境の値も含む)を持ち、色は持たない。
+    marker = parse_config(with_base_colors(with_item("marker", color=None, intensity=value)), tmp_path).markers[0]
+    assert marker.intensity == value and marker.colors == {}
+
+
+def test_intensity_below_bright_intensity_min_is_rejected_for_a_marker_and_for_the_nose(tmp_path):
+    # FR3.3: 反射強度でだけ見える印と鼻の値は、境の値(省くと204)以上。境目:203は止まり、204は通る。
+    marker = with_base_colors(with_item("marker", color=None, intensity=203))
+    with pytest.raises(ConfigError, match=r"marker\[0\]\.intensity.*204"):
+        parse_config(marker, tmp_path)
+    with pytest.raises(ConfigError, match=r"nose\.intensity.*204"):
+        parse_config(with_nose(intensity=203), tmp_path)
+    assert parse_config(with_nose(intensity=204), tmp_path).nose.intensity == 204
+    # 境の値を変えると、それに従う(203 の印が、境の値 180 では通る)。
+    assert parse_config(marker | {"bright_intensity_min": 180}, tmp_path).markers[0].intensity == 203
+
+
+@pytest.mark.parametrize("value", [0, 256, 1.5, "200", True])
+def test_intensity_outside_1_to_255_or_not_an_integer_is_rejected(tmp_path, value):
+    with pytest.raises(ConfigError, match=r"marker\[0\]\.intensity"):
+        parse_config(with_base_colors(with_item("marker", color=None, intensity=value)), tmp_path)
+
+
+def test_intensity_and_color_together_are_rejected(tmp_path):
+    with pytest.raises(ConfigError, match=r"marker\[0\]\.intensity.*color"):
+        parse_config(with_item("marker", intensity=250), tmp_path)
+
+
+def test_intensity_only_marker_needs_every_scanner_to_have_a_base_color(tmp_path):
+    # 中心の点は、そのスキャンのベース色のまま描くので、ベース色のないスキャナがあると決められない。
+    with pytest.raises(ConfigError, match=r"marker\[0\]\.intensity.*Green"):
+        parse_config(with_item("marker", color=None, intensity=250), tmp_path)
+
+
+def test_center_point_may_be_turned_off_and_must_be_a_boolean(tmp_path):
+    # FR4: 中心の点を出さない印(星)は center_point = false(省くと true。既定の値のテスト)。
+    assert parse_config(with_item("marker", center_point=False), tmp_path).markers[0].center_point is False
+    with pytest.raises(ConfigError, match=r"marker\[0\]\.center_point"):
+        parse_config(with_item("marker", center_point="no"), tmp_path)
+
+
+def test_intensity_only_marker_is_not_subject_to_the_color_rule(tmp_path):
+    # 色を持たないので、色の重なりの対象外。普通の印と並べられる。
+    data = with_base_colors(modified())
+    first = data["marker"][0]
+    data["marker"].append({k: v for k, v in first.items() if k != "color"} | {"name": "second", "intensity": 250})
+    assert [m.name for m in parse_config(data, tmp_path).markers] == ["red", "second"]
 
 
 def test_duplicate_marker_names_and_old_marker_table_are_rejected(tmp_path):
@@ -335,6 +494,10 @@ def test_duplicate_marker_names_and_old_marker_table_are_rejected(tmp_path):
         ("reveal", ["Green"]),  # moving と同じ
         ("reveal", ["Nowhere"]),
         ("threshold_mm", 0),
+        ("cleared", 3),  # 済んだときの文(FR14.2)も文字列
+        ("cleared", None),
+        ("intensity_switch", "yes"),  # 反射強度の切り替えを出すかは、真偽値
+        ("intensity_switch", 1),
         ("hint", 3),
         ("hint", None),
         ("hint", "{Blue}と{moving}を選ぶ"),  # 置き換えの名前は base と moving だけ。スキャン名を直接書くとここで止まる
@@ -350,6 +513,12 @@ def test_duplicate_marker_names_and_old_marker_table_are_rejected(tmp_path):
 def test_invalid_stage_item_names_the_stage_and_the_field(tmp_path, field, value):
     with pytest.raises(ConfigError, match=rf"stage\[0\]\.{field}"):
         parse_config(with_item("stage", **{field: value}), tmp_path)
+
+
+def test_stage_intensity_switch_true_is_kept(tmp_path):
+    # 依頼者の直し(2026-12-11):反射強度の切り替えは、設定で true にしたステージから出す。
+    (stage,) = parse_config(with_item("stage", intensity_switch=True), tmp_path).stages
+    assert stage.intensity_switch is True
 
 
 def test_stage_hint_may_use_base_and_moving_and_is_kept_as_written(tmp_path):
@@ -494,3 +663,87 @@ def test_obj_whose_face_count_differs_from_open3d_is_refused(tmp_path):
     obj = write_obj(tmp_path, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf\t1 2 3\n")
     with pytest.raises(MeshError, match=r"三角形の数\(0\)が、読み込んだ三角形の数\(1\)と合いません"):
         load_target(obj, None, 1.0)
+
+
+# ---- 鼻の設定([nose]) ----
+
+NOSE = {
+    "object": "reindeer",
+    "texture": "colormap.png",
+    "box_min": [-0.15, 0.5, 0.8],
+    "box_max": [-0.03, 0.6, 0.92],
+    "color_min": [170, 0, 0],
+    "color_max": [255, 100, 100],
+    "scans": ["Red", "Green"],
+    "intensity": 255,
+}
+
+
+def with_nose(**fields):
+    """鼻のある設定。鼻の物(reindeer)は、外す物(object.exclude)でもある。"""
+    return modified(**{"object.exclude": ["reindeer"]}) | {"nose": NOSE | fields}
+
+
+def test_nose_is_optional_and_its_items_are_parsed(tmp_path):
+    # FR7、FR7.1: 鼻がなければ None。あれば、物の名前、箱、赤の範囲、残すスキャン、反射強度を持つ。
+    assert parse_config(GOOD, tmp_path).nose is None
+    nose = parse_config(with_nose(), tmp_path).nose
+    assert (nose.object, nose.texture_path) == ("reindeer", tmp_path / "colormap.png")
+    assert (nose.box_min, nose.box_max) == ((-0.15, 0.5, 0.8), (-0.03, 0.6, 0.92))
+    assert (nose.color_min, nose.color_max) == ((170, 0, 0), (255, 100, 100))
+    assert (nose.scans, nose.intensity) == (("Red", "Green"), 255)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("object", ""),
+        ("object", "tree"),  # 外す物(object.exclude)にない物。鼻は、外す物の点から残す
+        ("texture", 3),
+        ("box_min", [0, 0]),
+        ("box_max", [-0.03, 0.4, 0.92]),  # 箱の下の端より小さい
+        ("color_min", [170, 0, 256]),
+        ("color_max", [169, 100, 100]),  # 赤の下の端より小さい
+        ("scans", []),
+        ("intensity", 256),
+    ],
+)
+def test_invalid_nose_item_names_the_field(tmp_path, field, value):
+    with pytest.raises(ConfigError, match=rf"nose\.{field}"):
+        parse_config(with_nose(**{field: value}), tmp_path)
+
+
+def test_nose_must_be_a_table(tmp_path):
+    with pytest.raises(ConfigError, match=r"nose.*テーブル"):
+        parse_config(modified() | {"nose": 3}, tmp_path)
+
+
+@pytest.mark.parametrize("field", list(NOSE))
+def test_missing_nose_item_is_rejected_with_its_name(tmp_path, field):
+    data = with_nose()
+    del data["nose"][field]
+    with pytest.raises(ConfigError, match=rf"nose\.{field}"):
+        parse_config(data, tmp_path)
+
+
+def test_nose_intensity_must_differ_from_the_intensity_of_an_intensity_only_marker(tmp_path):
+    # FR3.3: 鼻と、反射強度でだけ見える印が同じ値だと、ビューアで見分けられない(鼻の値の点を♦と取り違える)。
+    # 2つ目の印の値と同じでも止まる(1つ目だけを調べていない)。
+    data = with_base_colors(with_nose(intensity=250))
+    first = data["marker"][0]
+    data["marker"].append(
+        {k: v for k, v in first.items() if k != "color"} | {"name": "second", "intensity": 250, "visible_in": ["Red"]}
+    )
+    with pytest.raises(ConfigError, match=r"nose\.intensity.*marker\[1\]"):
+        parse_config(data, tmp_path)
+    data["nose"]["intensity"] = 255  # 違う値なら通る
+    assert parse_config(data, tmp_path).nose.intensity == 255
+
+
+@pytest.mark.parametrize("value", [0, 256, 1.5, True])
+def test_bright_intensity_min_must_be_an_integer_from_1_to_255(tmp_path, value):
+    # FR3.3: 反射強度の表示で最も明るくなる値(ビューアの INTENSITY_FULL_SCALE)。省くと204。
+    with pytest.raises(ConfigError, match="bright_intensity_min"):
+        parse_config(modified() | {"bright_intensity_min": value}, tmp_path)
+    assert parse_config(GOOD, tmp_path).bright_intensity_min == 204
+    assert parse_config(modified() | {"bright_intensity_min": 180}, tmp_path).bright_intensity_min == 180

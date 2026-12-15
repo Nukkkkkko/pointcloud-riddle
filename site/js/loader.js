@@ -51,6 +51,12 @@ function checkEntry(entry, index) {
     if (!isTriple(c.color, isByte)) {
       throw new LoadError('manifest.json', `${at}.color が0〜255の整数3つではありません`);
     }
+    if (!isByte(c.intensity)) {
+      throw new LoadError('manifest.json', `${at}.intensity が0〜255の整数ではありません`);
+    }
+    if (!['color', 'intensity'].includes(c.match)) {
+      throw new LoadError('manifest.json', `${at}.match が "color" か "intensity" ではありません`);
+    }
   });
 }
 
@@ -82,13 +88,16 @@ function checkStage(stage, index, names) {
   }
   if (!isPositive(stage.threshold_mm)) fail('threshold_mm が正の数ではありません');
   if (typeof stage.hint !== 'string') fail('hint が文字列ではありません');
+  if (typeof stage.cleared !== 'string') fail('cleared が文字列ではありません');
+  if (typeof stage.intensity_switch !== 'boolean') fail('intensity_switch が true か false ではありません');
 }
 
 // manifest.json を読み、各バイナリを型付き配列にして返す。
 // 戻り値: { scans: [{ name, count, positions: Float32Array, colors: Uint8Array, intensity: Uint8Array, centers }],
-//           stages: [{ base, moving, reveal, thresholdMm, hint }], centerPointScale, scanGapM,
+//           stages: [{ base, moving, reveal, thresholdMm, hint, cleared, intensitySwitch }], centerPointScale, scanGapM,
 //           grid: { sizeM, stepM, color: [r, g, b] }, pick: { bandM, px: { mouse, pen, touch } } }
-// centers はスキャナ座標の中心の点 [{ position: [x, y, z], color: [r, g, b] }]。
+// centers はスキャナ座標の中心の点 [{ position: [x, y, z], color: [r, g, b], intensity, match }]。
+// intensity は反射強度の表示で描く値、match は当たりが色で見分けるか('color')、反射強度で見分けるか('intensity')。
 // baseUrl は manifest.json のあるフォルダ(末尾の / は付けても付けなくてもよい)。
 export async function loadScans(baseUrl, fetchFn = fetch) {
   const base = baseUrl.replace(/\/$/, '');
@@ -106,11 +115,13 @@ export async function loadScans(baseUrl, fetchFn = fetch) {
     !Array.isArray(manifest.stages) ||
     manifest.stages.length === 0 ||
     SCALAR_KEYS.concat('grid', 'pick').some((key) => manifest[key] === undefined) ||
-    manifest.scans.some((s) => !Array.isArray(s?.centers));
+    manifest.scans.some((s) => !Array.isArray(s?.centers)) ||
+    manifest.scans.some((s) => s.centers.some((c) => c?.intensity === undefined || c.match === undefined)) ||
+    manifest.stages.some((s) => s?.cleared === undefined || s.intensity_switch === undefined);
   if (isOld) {
     throw new LoadError(
       'manifest.json',
-      `古い形式です(stages、${SCALAR_KEYS.join('、')}、grid、pick、scans[].centers が必要です)。データを作り直してください`,
+      `古い形式です(stages[].cleared、stages[].intensity_switch、${SCALAR_KEYS.join('、')}、grid、pick、scans[].centers[].intensity、match が必要です)。データを作り直してください`,
     );
   }
   manifest.scans.forEach(checkEntry);
@@ -129,7 +140,11 @@ export async function loadScans(baseUrl, fetchFn = fetch) {
     if (!isPositive(value)) throw new LoadError('manifest.json', `pick.${field} が正の数ではありません`);
   }
   const scans = await Promise.all(manifest.scans.map((entry) => loadOne(base, entry, fetchFn)));
-  const stages = manifest.stages.map(({ threshold_mm, ...s }) => ({ ...s, thresholdMm: threshold_mm }));
+  const stages = manifest.stages.map(({ threshold_mm, intensity_switch, ...s }) => ({
+    ...s,
+    thresholdMm: threshold_mm,
+    intensitySwitch: intensity_switch,
+  }));
   return {
     scans,
     stages,
