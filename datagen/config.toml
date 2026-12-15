@@ -101,9 +101,12 @@ intensity = 255
 # 作業用の名前:Red = A、Green = S、Blue = T。名前の後ろの a、t、s は、その印が写るスキャン。
 # 色は、スキャナのベース色とも、ほかの印とも違う色にする(重なると止まる)。
 #   name: 正解ファイルとエラーで印を指す名前(重ならない)
-#   shape: circle、spade、heart、diamond、club、square、triangle、star のどれか
+#   shape: circle、spade、heart、diamond、club、square、triangle、star のどれか。
+#     "heart" ならどのスキャンでも同じ形、{ Red = "spade", Green = "heart" } ならスキャンごとの形(visible_in のスキャンには形が要る)。
+#     表にないスキャンの写り方を確かめるときは、visible_in の最初のスキャンの形で塗れる点を数える
 #   center: 共通の座標(m)。面の上の点にする
-#   radius_m: 丸(circle)の半径(m)。丸以外の形は、radius_m の代わりに size_m(形の枠の差し渡し(m))を書く
+#   radius_m: どの形も丸(circle)のときの半径(m)。丸以外の形が1つでもあるときは、radius_m の代わりに
+#     size_m(形の枠の差し渡し(m))を書く
 #   color: 塗る色(RGB)。[r, g, b] ならどのスキャンでも同じ色、{ Red = [r, g, b], Green = [r, g, b] } ならスキャンごとの色
 #     (visible_in のスキャンには色が要る)。印の色は、ほかの印の色とも、スキャナのベース色とも違う色にする
 #     (1つの印が複数のスキャンで同じ色なのはよい)
@@ -172,9 +175,11 @@ dummy = true
 visible_in = ["Green"]
 
 # 段2の本物:♠、♥(RGBで見える。スキャンごとに色が違う)と、♦(反射強度の表示のときだけ見える)。AとSに写る。
+# 印の名前は場所の名前で、Aでの形。Sでは、同じ場所の形を1つずつずらす(♠の場所はSで♥、♥の場所は♦、♦の場所は♠)。
+# 組は1枚謎のトランプの数字で決まるので、点群の中では色も形も手がかりにしない。
 [[marker]]
 name = "spade"
-shape = "spade"
+shape = { Red = "spade", Green = "heart" }
 center = [-0.157, 0.908, 0.394]
 size_m = 0.22
 direction_deg = 112.5
@@ -185,7 +190,7 @@ visible_in = ["Red", "Green"]
 
 [[marker]]
 name = "heart"
-shape = "heart"
+shape = { Red = "heart", Green = "diamond" }
 center = [-0.070, 1.283, 0.303]
 size_m = 0.22
 direction_deg = 112.5
@@ -197,7 +202,7 @@ visible_in = ["Red", "Green"]
 # 反射強度でだけ見える印は、色を塗らず(color を書かない)、塗る点の反射強度を intensity にする。鼻の値(255)とは違う値にする。
 [[marker]]
 name = "diamond"
-shape = "diamond"
+shape = { Red = "diamond", Green = "spade" }
 center = [0.130, 0.834, 0.404]
 size_m = 0.22
 direction_deg = 112.5

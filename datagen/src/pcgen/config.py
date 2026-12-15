@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 import re
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .markers import SHAPES
@@ -41,6 +41,7 @@ class MarkerSpec:
     """印1つの設定。決めた方向から、形に型抜きして塗る。"""
 
     name: str
+    # 既定の形。スキャンごとの形の表(shapes)があるときは、visible_in の最初のスキャンの形。
     shape: str
     center: tuple[float, float, float]  # 共通座標
     size_m: float  # 形の枠の差し渡し(丸は直径)
@@ -55,6 +56,12 @@ class MarkerSpec:
     intensity: int | None = None
     # 中心の点を出すか。
     center_point: bool = True
+    # スキャン名 → 形。設定で shape を表で書いたときだけ持つ(1つの形のときは空で、どのスキャンでも shape)。
+    shapes: dict[str, str] = field(default_factory=dict)
+
+    def shape_in(self, scan: str) -> str:
+        """そのスキャンで塗る形。表にないスキャンは、既定の形。"""
+        return self.shapes.get(scan, self.shape)
 
 
 @dataclass(frozen=True)
@@ -204,9 +211,6 @@ def _parse_marker(index: int, table: dict, known: set[str]) -> MarkerSpec:
     name = _required(table, "name", where)
     if not isinstance(name, str) or not name:
         raise ConfigError(f"{where}.name: 空でない文字列である必要があります(値: {name!r})")
-    shape = _required(table, "shape", where)
-    if shape not in SHAPES:
-        raise ConfigError(f"{where}.shape: {sorted(SHAPES)} のどれかである必要があります(値: {shape!r})")
     center = _parse_vector(table, "center", where)
     dummy = table.get("dummy", False)
     if not isinstance(dummy, bool):
@@ -219,12 +223,15 @@ def _parse_marker(index: int, table: dict, known: set[str]) -> MarkerSpec:
         raise ConfigError(f"{where}.visible_in: 写るスキャンが1つ以上要ります")
     if len(set(visible_in)) != len(visible_in):
         raise ConfigError(f"{where}.visible_in: 同じスキャンが2回あります(値: {list(visible_in)})")
+    shape, shapes = _parse_shapes(table, where, known, visible_in)
     intensity = _parse_intensity(table, where)
+    all_circles = {shape, *shapes.values()} == {"circle"}
     return MarkerSpec(
         name=name,
         shape=shape,
+        shapes=shapes,
         center=center,
-        size_m=2 * _positive(table, "radius_m", where) if shape == "circle" else _positive(table, "size_m", where),
+        size_m=2 * _positive(table, "radius_m", where) if all_circles else _positive(table, "size_m", where),
         direction_deg=_number(table, "direction_deg", where),
         depth_m=_positive(table, "depth_m", where),
         colors={} if intensity is not None else _parse_marker_colors(table, where, known, visible_in),
@@ -233,6 +240,32 @@ def _parse_marker(index: int, table: dict, known: set[str]) -> MarkerSpec:
         intensity=intensity,
         center_point=center_point,
     )
+
+
+def _parse_shapes(table: dict, where: str, known: set[str], visible_in: tuple[str, ...]):
+    """shape(1つの形なら、どのスキャンでもその形。表なら、スキャン名ごとの形)を、(既定の形, 表)にする。1つの形のときの表は空。"""
+    value = _required(table, "shape", where)
+    if not isinstance(value, dict):
+        return _shape(value, f"{where}.shape"), {}
+    _check_scan_table(value, f"{where}.shape", "形", known, visible_in)
+    shapes = {name: _shape(shape, f"{where}.shape.{name}") for name, shape in value.items()}
+    return shapes[visible_in[0]], shapes
+
+
+def _shape(value, where: str) -> str:
+    if not isinstance(value, str) or value not in SHAPES:
+        raise ConfigError(f"{where}: {sorted(SHAPES)} のどれかである必要があります(値: {value!r})")
+    return value
+
+
+def _check_scan_table(value: dict, field: str, what: str, known: set[str], visible_in: tuple[str, ...]) -> None:
+    """スキャン名ごとの表(形、色)の確かめ。設定にあるスキャン名だけで、visible_in のスキャンのぶんがそろっている。"""
+    unknown = sorted(set(value) - known)
+    if unknown:
+        raise ConfigError(f"{field}: 設定にないスキャン名です(値: {unknown}。あるのは {sorted(known)})")
+    missing = [name for name in visible_in if name not in value]
+    if missing:
+        raise ConfigError(f"{field}: visible_in のスキャン {missing} の{what}がありません")
 
 
 def _parse_intensity(table: dict, where: str) -> int | None:
@@ -252,12 +285,7 @@ def _parse_marker_colors(table: dict, where: str, known: set[str], visible_in: t
     value = _required(table, "color", where)
     if not isinstance(value, dict):
         return dict.fromkeys(sorted(known), _parse_color(table, where))
-    unknown = sorted(set(value) - known)
-    if unknown:
-        raise ConfigError(f"{where}.color: 設定にないスキャン名です(値: {unknown}。あるのは {sorted(known)})")
-    missing = [name for name in visible_in if name not in value]
-    if missing:
-        raise ConfigError(f"{where}.color: visible_in のスキャン {missing} の色がありません")
+    _check_scan_table(value, f"{where}.color", "色", known, visible_in)
     return {name: _parse_color(value, f"{where}.color", name) for name in value}
 
 
