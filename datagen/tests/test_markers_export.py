@@ -18,8 +18,9 @@ import pytest
 from helpers import box_target, grid_residuals, pose, two_boxes_target
 
 from pcgen.cli import generate, main
-from pcgen.config import MarkerSpec, load_config, parse_config
+from pcgen.config import FinaleSpec, MarkerSpec, load_config, parse_config
 from pcgen.export import ExportError, write_excluded, write_ground_truth, write_scans
+from pcgen.finale import answer_hash
 from pcgen.markers import (
     SHAPES,
     MarkerPlacementError,
@@ -28,7 +29,7 @@ from pcgen.markers import (
     check_visibility,
     paint_markers,
 )
-from pcgen.mesh import load_target
+from pcgen.mesh import load_target, read_texture, texture_colors
 from pcgen.pairing import PairingError, mean_error_mm, min_triangle_angle_deg, pairing_sides, worst_pairing
 from pcgen.scanner import build_scene, scan, split_by_objects, yaw_matrix
 
@@ -61,11 +62,11 @@ def marker_points(marker, scan):
     return np.all(scan["colors"] == marker.colors[scan["name"]], axis=1)
 
 
-def read_scans(directory: Path, manifest_name: str) -> dict[str, dict]:
-    """一覧(manifest)に従ってバイナリを読み、スキャンの名前ごとに位置・色・反射強度を返す。"""
+def read_scans(directory: Path, manifest_name: str, section: str | None = None) -> dict[str, dict]:
+    """一覧(manifest)に従ってバイナリを読み、スキャンの名前ごとに位置・色・反射強度を返す。section は、一覧の中の項目名(finale)。"""
     manifest = json.loads((directory / manifest_name).read_text(encoding="utf-8"))
     scans = {}
-    for entry in manifest["scans"]:
+    for entry in (manifest if section is None else manifest[section])["scans"]:
         n = entry["count"]
         data = (directory / entry["file"]).read_bytes()
         assert len(data) == 16 * n, entry["file"]
@@ -125,6 +126,11 @@ def scans(built):
 @pytest.fixture(scope="module")
 def reindeer(built):
     return read_scans(built[1], "reindeer_manifest.json")
+
+
+@pytest.fixture(scope="module")
+def finale(built):
+    return read_scans(built[0], "manifest.json", "finale")
 
 
 @pytest.fixture(scope="module")
@@ -481,7 +487,7 @@ def test_manifest_has_the_stage_and_point_scale_of_the_config(config, built):
 
 
 def test_reindeer_files_are_beside_the_ground_truth_and_not_in_the_viewer_output(built, reindeer):
-    # FR10、R-06
+    # FR10、R-06: 正解ファイルの場所には、いままでどおりベース色の reindeer_*。ビューアの出力先には、モデルの色の finale_*(FR1)。
     site, out = built
     assert sorted(p.name for p in out.iterdir()) == [
         "ground_truth.json",
@@ -491,6 +497,9 @@ def test_reindeer_files_are_beside_the_ground_truth_and_not_in_the_viewer_output
         "reindeer_manifest.json",
     ]
     assert sorted(p.name for p in site.iterdir()) == [
+        "finale_Blue.bin",
+        "finale_Green.bin",
+        "finale_Red.bin",
         "manifest.json",
         "scan_Blue.bin",
         "scan_Green.bin",
@@ -505,6 +514,105 @@ def test_reindeer_points_land_on_the_reindeer_under_the_ground_truth_transform(r
     for name in ("Red", "Green", "Blue"):
         points = to_world(reindeer[name]["points"], truth[1][name])
         assert distance_to(deer, target, points).max() < 0.01, name
+
+
+FINALE_COUNTS = {"Red": 8_692, "Green": 6_135, "Blue": 2_046}
+
+
+def test_viewer_output_has_the_model_colored_reindeer_points_and_the_hashes_of_the_answers(config, built, finale):
+    # FR1、FR1.4、FR2.2、FR3: スキャンごとに finale_<名前>.bin。点数は既定の設定で 8,692、6,135、2,046。
+    # manifest の finale は、scans、hashes(受け付ける表記ごとに1つ)、texts だけ。表記そのものは入らない。
+    manifest = json.loads((built[0] / "manifest.json").read_text(encoding="utf-8"))
+    assert set(manifest["finale"]) == {"scans", "hashes", "texts"}
+    assert {name: entry["count"] for name, entry in finale.items()} == FINALE_COUNTS
+    assert [entry["file"] for entry in finale.values()] == ["finale_Red.bin", "finale_Green.bin", "finale_Blue.bin"]
+    assert all(set(e) == {"name", "file", "count", "offsets"} for e in manifest["finale"]["scans"])
+    assert manifest["finale"]["hashes"] == [answer_hash(a) for a in config.finale.answers]
+    assert manifest["finale"]["texts"] == config.finale.texts
+
+
+def test_finale_points_keep_the_reindeer_coordinates_and_intensity_but_have_the_model_colors(
+    config, finale, reindeer, truth
+):
+    # FR1.1、FR1.2: 座標と反射強度は、正解ファイルの場所のトナカイの点(外した点)と同じ。色はスキャナのベース色ではなく、
+    # テクスチャにある色(トナカイの毛や角など、1色ではない)。
+    palette = {tuple(c) for c in read_texture(config.finale.texture_path).reshape(-1, 3)}
+    for spec in config.scanners:
+        written, dropped = finale[spec.name], reindeer[spec.name]
+        assert np.array_equal(written["points"], dropped["points"]), spec.name
+        assert np.array_equal(written["intensity"], dropped["intensity"]), spec.name
+        colors = {tuple(c) for c in written["colors"]}
+        assert colors <= palette and spec.color not in colors and len(colors) > 1, spec.name
+
+    # FR1.1: どの点にどの色が付くか。正解の変換で共通の座標に直した点の、最も近い面のテクスチャの色と、完全に一致する点が
+    # 6割以上(点にはノイズがあり、面の境目では隣の面の色になるので、全部は一致しない。いまの実装で約0.8)。
+    # モデルは、設定の値から読み直す(cli が読むモデルの倍率などが狂うと、色の付く場所がずれて割合が落ちる)。
+    model = load_target(config.mesh_path, config.finale.texture_path, config.length_m, config.anchor)
+    scene = build_scene(model)
+    uvs = np.asarray(model.mesh.triangle_uvs).reshape(-1, 3, 2)
+    for name, points in ((n, to_world(w["points"], truth[1][n])) for n, w in finale.items()):
+        hit = scene.compute_closest_points(o3d.core.Tensor(points.astype(np.float32)))
+        corner = uvs[hit["primitive_ids"].numpy()]
+        u, v = (hit["primitive_uvs"].numpy()[:, i : i + 1] for i in (0, 1))
+        expected = texture_colors(model.texture, (1 - u - v) * corner[:, 0] + u * corner[:, 1] + v * corner[:, 2])
+        assert np.all(expected == finale[name]["colors"], axis=1).mean() >= 0.6, name
+
+
+def test_viewer_output_never_has_the_answer_words_in_the_manifest_or_the_file_names(config, built):
+    # FR1.3、NFR2: manifest の値の中の文字列(全部)とファイル名に、「reindeer」と、受け付ける表記のどれも入らない(大文字小文字は区別しない)。
+    # manifest は json.loads で読んで調べる(ensure_ascii の書き方で、日本語がエスケープの並びになっても見逃さない)。
+    site = built[0]
+
+    def strings(node):
+        if isinstance(node, str):
+            yield node
+        elif isinstance(node, list):
+            for item in node:
+                yield from strings(item)
+        elif isinstance(node, dict):
+            for item in node.values():
+                yield from strings(item)
+
+    manifest = json.loads((site / "manifest.json").read_text(encoding="utf-8"))
+    haystacks = [s.lower() for s in strings(manifest)] + [p.name.lower() for p in site.iterdir()]
+    for word in ("reindeer", *config.finale.answers):
+        assert not any(word.lower() in h for h in haystacks), word
+
+
+def test_an_empty_finale_scan_gets_an_empty_file_and_no_finale_is_written_without_one(tmp_path, cube_scans):
+    # FR1.4: 点が0のスキャンも、空のファイルと点数0。finale を渡さない(設定に finale がない)ときは、項目もファイルも書かない。
+    texts = dict.fromkeys(("label", "button", "correct", "wrong", "unavailable"), "文")
+    spec = FinaleSpec(answers=("ヒミツ",), texture_path=tmp_path / "t.png", texts=texts)
+    plain = parse_config(CUBE_CONFIG, tmp_path)  # 印なし
+    nothing = cube_scans[2].select(np.zeros(len(cube_scans[2].points), dtype=bool))
+    write_scans(cube_scans, tmp_path / "with", dataclasses.replace(plain, finale=spec), {}, finale=[nothing])
+    written = read_scans(tmp_path / "with", "manifest.json", "finale")
+    assert written["C"]["count"] == 0 and (tmp_path / "with" / "finale_C.bin").read_bytes() == b""
+
+    write_scans(cube_scans, tmp_path / "without", plain, {})
+    assert "finale" not in json.loads((tmp_path / "without" / "manifest.json").read_text(encoding="utf-8"))
+    assert not list((tmp_path / "without").glob("finale_*"))
+
+
+def test_cli_stops_and_writes_nothing_when_the_finale_texture_cannot_be_read(tmp_path, capsys):
+    # FR1: finale のテクスチャが壊れた画像だと、エラーを出して 1 で終わり、ビューアの出力先にも正解ファイルの場所にも何も書かない。
+    # 設定をほかの場所に写すので、モデルとテクスチャのパスは絶対パスにする。
+    broken = tmp_path / "broken.png"
+    broken.write_bytes(b"not a png")
+    assets = f'"{DEFAULT_CONFIG.parent.as_posix()}/assets/'
+    text = DEFAULT_CONFIG.read_text(encoding="utf-8")
+    finale_texture = '"reindeer"]\ntexture = "assets/holiday/Textures/colormap.png"'  # [finale] の answers の行の次
+    assert finale_texture in text
+    text = text.replace(finale_texture, f'"reindeer"]\ntexture = "{broken.as_posix()}"')
+    text = text.replace('mesh = "assets/', f"mesh = {assets}").replace('texture = "assets/', f"texture = {assets}")
+    config_path = tmp_path / "broken_texture.toml"
+    config_path.write_text(text, encoding="utf-8")
+    site, out = tmp_path / "site", tmp_path / "out"
+    code = main(["--config", str(config_path), "--out", str(site), "--ground-truth", str(out / "ground_truth.json")])
+    assert code == 1
+    error = capsys.readouterr().err
+    assert "エラー" in error and "broken.png" in error
+    assert not site.exists() and not out.exists()  # 何も書かない
 
 
 def test_same_config_gives_identical_bytes_and_logs_the_counts(config, built, scans, reindeer, truth, tmp_path, capsys):
