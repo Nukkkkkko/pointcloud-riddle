@@ -234,7 +234,7 @@ def test_default_config_finale_has_the_three_answers_the_texture_and_the_screen_
         "close": "閉じる",
         "badge": "クリアカード",
     }
-    assert finale.article_url == "https://qiita.com/"  # 記事を書くまでは仮の URL。差し替えたら、ここも直す
+    assert finale.article_url == "https://qiita.com/Nukkkkkko/items/72723ed62814ec559d09"  # 解説の記事の、公開後の URL
     assert not any("段" in text for text in finale.texts.values())  # 画面に出す言葉は「ステージ」
 
 
