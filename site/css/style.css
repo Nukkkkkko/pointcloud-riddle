@@ -256,6 +256,32 @@ button:disabled {
   font-weight: 600;
 }
 
+/* 答えの欄:ラベルを1行目に、入力欄とボタンを2行目に並べる */
+.answer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin: 8px 0;
+}
+
+.answer label {
+  flex-basis: 100%;
+  font-size: 13px;
+}
+
+.answer input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--panel-fg);
+  font: inherit;
+  font-size: 16px; /* iOS は 16px 未満の入力欄を押すと画面を拡大する */
+}
+
 .message {
   min-height: 1.4em;
   margin: 6px 0;
