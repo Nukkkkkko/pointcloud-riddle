@@ -87,7 +87,8 @@ class FinaleSpec:
 
     answers: tuple[str, ...]  # 受け付ける表記(書いたまま。ハッシュにするときに正規化する)
     texture_path: Path  # トナカイの点の色を引くテクスチャ
-    texts: dict[str, str]  # 画面の文(label、button、correct、wrong、unavailable)
+    texts: dict[str, str]  # 画面の文(FINALE_TEXTS)
+    article_url: str  # クリアのカードの「解説を見る」の行き先(https の URL)
 
 
 @dataclass(frozen=True)
@@ -351,7 +352,7 @@ def _parse_nose(table: dict, base_dir: Path, known: set[str]) -> NoseSpec:
     )
 
 
-FINALE_TEXTS = ("label", "button", "correct", "wrong", "unavailable")
+FINALE_TEXTS = ("label", "button", "correct", "wrong", "unavailable", "article", "close", "badge")
 
 
 def _parse_finale(table: dict, base_dir: Path) -> FinaleSpec:
@@ -371,13 +372,13 @@ def _parse_finale(table: dict, base_dir: Path) -> FinaleSpec:
                 f"{where}.answers[{i}]: answers[{seen[normalized]}] と、正規化すると同じ表記です(値: {answer!r})"
             )
         seen[normalized] = i
-    for key in ("texture", *FINALE_TEXTS):
+    for key in ("texture", "article_url", *FINALE_TEXTS):
         value = _required(table, key, where)
         if not isinstance(value, str) or not value.strip():
             raise ConfigError(f"{where}.{key}: 空でない文字列である必要があります(値: {value!r})")
-    # 画面の文は、公開する manifest にそのまま入る。答えの分かる言葉があったら止める(NFR2)。
+    # 画面の文と解説の URL は、公開する manifest にそのまま入る。答えの分かる言葉があったら止める(NFR2)。
     secrets = {normalize_answer(a) for a in answers} | {"reindeer"}
-    for key in FINALE_TEXTS:
+    for key in (*FINALE_TEXTS, "article_url"):
         if any(secret in normalize_answer(table[key]) for secret in secrets):
             raise ConfigError(
                 f"{where}.{key}: 受け付ける表記か reindeer を含む文は、公開する manifest に入るため使えません"
@@ -385,7 +386,16 @@ def _parse_finale(table: dict, base_dir: Path) -> FinaleSpec:
     texture_path = base_dir / table["texture"]
     if not texture_path.is_file():
         raise ConfigError(f"{where}.texture: ファイルが見つかりません({texture_path})")
-    return FinaleSpec(answers=tuple(answers), texture_path=texture_path, texts={k: table[k] for k in FINALE_TEXTS})
+    if not table["article_url"].startswith("https://"):
+        raise ConfigError(
+            f"{where}.article_url: https:// で始まる URL である必要があります(値: {table['article_url']!r})"
+        )
+    return FinaleSpec(
+        answers=tuple(answers),
+        texture_path=texture_path,
+        texts={k: table[k] for k in FINALE_TEXTS},
+        article_url=table["article_url"],
+    )
 
 
 def _parse_stage(index: int, table: dict, known: set[str]) -> StageSpec:

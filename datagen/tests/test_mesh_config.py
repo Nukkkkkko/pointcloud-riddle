@@ -7,7 +7,7 @@ import open3d as o3d
 import pytest
 from helpers import solid_texture
 
-from pcgen.config import ConfigError, load_config, parse_config
+from pcgen.config import FINALE_TEXTS, ConfigError, load_config, parse_config
 from pcgen.mesh import MeshError, fit_to_scale, load_target
 
 GOOD = {
@@ -759,6 +759,10 @@ FINALE = {
     "correct": "正解です。",
     "wrong": "ちがうようです。",
     "unavailable": "このページでは答えを判定できません(https で開いてください)。",
+    "article": "解説を見る",
+    "close": "閉じる",
+    "badge": "クリア",
+    "article_url": "https://example.com/article",
 }
 
 
@@ -775,12 +779,20 @@ def test_finale_is_optional_and_its_items_are_parsed(tmp_path):
     finale = parse_config(with_finale(tmp_path), tmp_path).finale
     assert finale.answers == ("トナカイ", "となかい", "reindeer")
     assert finale.texture_path == tmp_path / "colormap.png"
-    assert finale.texts == {k: FINALE[k] for k in ("label", "button", "correct", "wrong", "unavailable")}
+    assert finale.texts == {k: FINALE[k] for k in FINALE_TEXTS}
+    assert finale.article_url == "https://example.com/article"
+
+
+@pytest.mark.parametrize("url", ["http://example.com/", "javascript:alert(1)", 3])
+def test_article_url_must_be_an_https_url(tmp_path, url):
+    # クリアのカードの「解説を見る」の行き先。公開するページから開くので、https の URL だけを受け付ける。
+    with pytest.raises(ConfigError, match=r"finale\.article_url"):
+        parse_config(with_finale(tmp_path, article_url=url), tmp_path)
 
 
 def test_a_single_answer_is_accepted(tmp_path):
     # FR2.3の境目:表記が1つだけでもよい。
-    assert parse_config(with_finale(tmp_path, answers=["x"]), tmp_path).finale.answers == ("x",)
+    assert parse_config(with_finale(tmp_path, answers=["ヒミツ"]), tmp_path).finale.answers == ("ヒミツ",)
 
 
 @pytest.mark.parametrize(
@@ -807,7 +819,7 @@ def test_duplicate_answer_names_both_positions(tmp_path):
 
 @pytest.mark.parametrize("value", ["", "  ", 3])
 def test_finale_text_that_is_empty_or_not_a_string_is_rejected(tmp_path, value):
-    # FR3、FR3.2: 画面の文が空(空白だけも含む)や文字列でないとエラー。5つの文は同じループで確かめるので、1つで代表する。
+    # FR3、FR3.2: 画面の文が空(空白だけも含む)や文字列でないとエラー。8つの文は同じループで確かめるので、1つで代表する。
     with pytest.raises(ConfigError, match=r"finale\.label"):
         parse_config(with_finale(tmp_path, label=value), tmp_path)
 
@@ -817,6 +829,8 @@ def test_finale_text_that_is_empty_or_not_a_string_is_rejected(tmp_path, value):
     [
         ("wrong", "これは Reindeer ではない"),  # 「reindeer」(大文字小文字は区別しない)
         ("correct", "答えは ﾄﾅｶｲ です"),  # 受け付ける表記(正規化すると「トナカイ」)
+        ("badge", "となかいカード"),  # 足した文も同じ
+        ("article_url", "https://example.com/reindeer-points"),  # 解説の URL も manifest に入る
     ],
 )
 def test_finale_text_that_contains_an_answer_is_rejected_because_it_goes_into_the_public_manifest(
@@ -827,7 +841,7 @@ def test_finale_text_that_contains_an_answer_is_rejected_because_it_goes_into_th
         parse_config(with_finale(tmp_path, **{field: text}), tmp_path)
 
 
-@pytest.mark.parametrize("field", ["answers", "texture", "label"])
+@pytest.mark.parametrize("field", ["answers", "texture", "label", "badge", "article_url"])
 def test_missing_finale_item_is_rejected_with_its_name(tmp_path, field):
     with pytest.raises(ConfigError, match=rf"finale\.{field}.*必須"):
         parse_config(with_finale(tmp_path, **{field: None}), tmp_path)

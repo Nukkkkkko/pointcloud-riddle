@@ -18,7 +18,7 @@ import pytest
 from helpers import box_target, grid_residuals, pose, two_boxes_target
 
 from pcgen.cli import generate, main
-from pcgen.config import FinaleSpec, MarkerSpec, load_config, parse_config
+from pcgen.config import FINALE_TEXTS, FinaleSpec, MarkerSpec, load_config, parse_config
 from pcgen.export import ExportError, write_excluded, write_ground_truth, write_scans
 from pcgen.finale import answer_hash
 from pcgen.markers import (
@@ -200,10 +200,14 @@ def test_default_config_finale_has_the_three_answers_the_texture_and_the_screen_
     assert finale.texts == {
         "label": "答え",
         "button": "答える",
-        "correct": "正解です。",
+        "correct": "正解！",
         "wrong": "ちがうようです。",
         "unavailable": "このページでは答えを判定できません(https で開いてください)。",
+        "article": "解説を見る",
+        "close": "閉じる",
+        "badge": "クリアカード",
     }
+    assert finale.article_url == "https://qiita.com/"  # 記事を書くまでは仮の URL。差し替えたら、ここも直す
     assert not any("段" in text for text in finale.texts.values())  # 画面に出す言葉は「ステージ」
 
 
@@ -523,12 +527,13 @@ def test_viewer_output_has_the_model_colored_reindeer_points_and_the_hashes_of_t
     # FR1、FR1.4、FR2.2、FR3: スキャンごとに finale_<名前>.bin。点数は既定の設定で 8,692、6,135、2,046。
     # manifest の finale は、scans、hashes(受け付ける表記ごとに1つ)、texts だけ。表記そのものは入らない。
     manifest = json.loads((built[0] / "manifest.json").read_text(encoding="utf-8"))
-    assert set(manifest["finale"]) == {"scans", "hashes", "texts"}
+    assert set(manifest["finale"]) == {"scans", "hashes", "texts", "article_url"}
     assert {name: entry["count"] for name, entry in finale.items()} == FINALE_COUNTS
     assert [entry["file"] for entry in finale.values()] == ["finale_Red.bin", "finale_Green.bin", "finale_Blue.bin"]
     assert all(set(e) == {"name", "file", "count", "offsets"} for e in manifest["finale"]["scans"])
     assert manifest["finale"]["hashes"] == [answer_hash(a) for a in config.finale.answers]
     assert manifest["finale"]["texts"] == config.finale.texts
+    assert manifest["finale"]["article_url"] == config.finale.article_url
 
 
 def test_finale_points_keep_the_reindeer_coordinates_and_intensity_but_have_the_model_colors(
@@ -581,8 +586,10 @@ def test_viewer_output_never_has_the_answer_words_in_the_manifest_or_the_file_na
 
 def test_an_empty_finale_scan_gets_an_empty_file_and_no_finale_is_written_without_one(tmp_path, cube_scans):
     # FR1.4: 点が0のスキャンも、空のファイルと点数0。finale を渡さない(設定に finale がない)ときは、項目もファイルも書かない。
-    texts = dict.fromkeys(("label", "button", "correct", "wrong", "unavailable"), "文")
-    spec = FinaleSpec(answers=("ヒミツ",), texture_path=tmp_path / "t.png", texts=texts)
+    texts = dict.fromkeys(FINALE_TEXTS, "文")
+    spec = FinaleSpec(
+        answers=("ヒミツ",), texture_path=tmp_path / "t.png", texts=texts, article_url="https://example.com/"
+    )
     plain = parse_config(CUBE_CONFIG, tmp_path)  # 印なし
     nothing = cube_scans[2].select(np.zeros(len(cube_scans[2].points), dtype=bool))
     write_scans(cube_scans, tmp_path / "with", dataclasses.replace(plain, finale=spec), {}, finale=[nothing])

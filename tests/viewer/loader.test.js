@@ -42,11 +42,12 @@ function finaleEntry(name, n) {
 }
 
 const HASH = '0123456789abcdef'.repeat(4);
-const TEXT_KEYS = ['label', 'button', 'correct', 'wrong', 'unavailable'];
+const TEXT_KEYS = ['label', 'button', 'correct', 'wrong', 'unavailable', 'article', 'close', 'badge'];
 const FINALE = {
   scans: [finaleEntry('A', 1), finaleEntry('B', 0)],
   hashes: [HASH, 'f'.repeat(64)],
   texts: Object.fromEntries(TEXT_KEYS.map((k) => [k, `${k}の文`])),
+  article_url: 'https://example.com/article',
 };
 
 // 段1つと中心の点の大きさのある、いまの形の manifest。over で項目を差し替える。
@@ -318,6 +319,7 @@ test('finale を読み、トナカイの点を、スキャンと同じ形(名前
   const { finale } = await loadScans('data', fakeFetch(goodFiles()));
   assert.deepEqual(finale.hashes, FINALE.hashes);
   assert.deepEqual(finale.texts, FINALE.texts);
+  assert.equal(finale.articleUrl, FINALE.article_url);
   assert.deepEqual(
     finale.scans.map(({ name, count }) => [name, count]),
     [
@@ -351,11 +353,13 @@ test('finale の項目の形が正しくないときは、項目名を含むエ�
     ]),
     [f({ texts: { ...FINALE.texts, wrong: '' } }), /finale\.texts\.wrong/],
     [f({ texts: null }), /finale\.texts/],
+    [f({ article_url: undefined }), /finale\.article_url/],
+    [f({ article_url: 'http://example.com/' }), /finale\.article_url/],
+    [f({ article_url: 'javascript:alert(1)' }), /finale\.article_url/],
     [f({ scans: 'A' }), /finale\.scans/],
     [f({ scans: [finaleEntry('Z', 1)] }), /finale\.scans\[0\]\.name.*scans にない/],
     [f({ scans: [finaleEntry('A', 1), finaleEntry('A', 1)] }), /finale\.scans\[1\]\.name.*重なって/],
     [f({ scans: [{ ...finaleEntry('A', 2), count: 1 }] }), /finale\.scans\[0\]\.offsets/],
   ];
-  assert.equal(Object.keys(FINALE.texts).length, 5);
   for (const [json, pattern] of bad) await rejectsManifest(json, pattern);
 });
