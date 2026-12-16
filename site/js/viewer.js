@@ -68,12 +68,19 @@ function makeLayer(position, rgb, intensity, pointSize, scale) {
   return { points: makePoints(position, new Uint8Array(rgb), pointSize * scale), rgb, intensity, scale };
 }
 
+// 点群(loader の scans、finale.scans の1つ)の層。反射強度の表示では、スキャンの点と同じ色の付け方にする。
+function pointLayer({ count, positions, colors, intensity }, pointSize) {
+  const shades = new Uint8Array(count * 3);
+  intensity.forEach((v, i) => shades.set(intensityColor(v), i * 3));
+  return makeLayer(positions, colors, shades, pointSize, 1);
+}
+
 export class PointViewer {
   constructor(container) {
     this.container = container;
     // name -> { group, points: スキャンの点、rgb: その元の色、values: その反射強度の値、
     //           layers: 色の切り替えに従う層(スキャンの点、中心の点、反射強度でだけ見える印の中心の点)、
-    //           intensityOnly: 反射強度の表示のときだけ見せる中心の点、centers: 当たりの判定用の中心の点(loader の centers)、placement: 置き場所 [x, y, z] }
+    //           intensityOnly: 反射強度の表示のときだけ見せる中心の点、finale: 答えのあとに出す点(setFinale。当たりの対象にしない)、centers: 当たりの判定用の中心の点(loader の centers)、placement: 置き場所 [x, y, z] }
     this.entries = new Map();
     this.pickMarkers = [];
     this.needsRender = true;
@@ -112,9 +119,7 @@ export class PointViewer {
   setScans(scans, centerPointScale, pick) {
     this.pick = pick;
     for (const scan of scans) {
-      const intensity = new Uint8Array(scan.count * 3);
-      scan.intensity.forEach((v, i) => intensity.set(intensityColor(v), i * 3));
-      const main = makeLayer(scan.positions, scan.colors, intensity, this.pointSize, 1);
+      const main = pointLayer(scan, this.pointSize);
       // 中心の点は、スキャンと同じグループに入れる(つないだときに一緒に動く)。色は表示の切り替えに従う(RGBでは印の色)。
       // 反射強度でだけ見える印の中心の点は、RGBの表示では描かない(ほかの点と同じで、場所が分からないように)。
       const centerLayer = (list) =>
@@ -143,6 +148,25 @@ export class PointViewer {
       });
     }
     this.setColorMode(this.colorMode);
+  }
+
+  // 最後の答えのあとに出す点を、スキャンごとに、そのスキャンのグループに足す(いまの変換と置き場所に従う)。最初は隠す。
+  // finaleScans: loader.js の戻り値の finale.scans。層には入れるが entry.points には入れないので、印の当たりの対象にならない。
+  setFinale(finaleScans) {
+    for (const scan of finaleScans) {
+      const entry = this.#entry(scan.name);
+      const layer = pointLayer(scan, this.pointSize);
+      layer.points.visible = false;
+      entry.group.add(layer.points);
+      entry.layers.push(layer);
+      entry.finale = layer.points;
+    }
+    this.setColorMode(this.colorMode);
+  }
+
+  showFinale(visible) {
+    for (const { finale } of this.entries.values()) if (finale) finale.visible = visible;
+    this.requestRender();
   }
 
   // 足元(床の高さ y = 0。スキャンの底がここにそろう)の格子。grid: loader.js の戻り値の grid({ sizeM, stepM, color })。
