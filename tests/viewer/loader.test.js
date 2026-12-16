@@ -36,6 +36,19 @@ const GRID = { size_m: 6, step_m: 0.5, color: [48, 54, 61] };
 const PICK = { band_m: 0.05, px: { mouse: 6, pen: 8, touch: 14 } };
 const CENTER = { position: [1, 2, 3], color: [230, 25, 75], intensity: 110, match: 'color' };
 
+// 答えのあとに出す点のスキャン(centers はない)。ファイル名は scan_ ではなく finale_。
+function finaleEntry(name, n) {
+  return { name, file: `finale_${name}.bin`, count: n, offsets: { position: 0, color: 12 * n, intensity: 15 * n } };
+}
+
+const HASH = '0123456789abcdef'.repeat(4);
+const TEXT_KEYS = ['label', 'button', 'correct', 'wrong', 'unavailable'];
+const FINALE = {
+  scans: [finaleEntry('A', 1), finaleEntry('B', 0)],
+  hashes: [HASH, 'f'.repeat(64)],
+  texts: Object.fromEntries(TEXT_KEYS.map((k) => [k, `${k}の文`])),
+};
+
 // 段1つと中心の点の大きさのある、いまの形の manifest。over で項目を差し替える。
 function manifest(over = {}) {
   return {
@@ -45,6 +58,7 @@ function manifest(over = {}) {
     scan_gap_m: 0.5,
     grid: GRID,
     pick: PICK,
+    finale: FINALE,
     ...over,
   };
 }
@@ -76,6 +90,8 @@ function goodFiles(extra = {}) {
     'data/scan_A.bin': { buffer: makeBinary(POSITIONS, COLORS, INTENSITY) },
     'data/scan_B.bin': { buffer: makeBinary(POSITIONS, COLORS, INTENSITY) },
     'data/scan_C.bin': { buffer: makeBinary(POSITIONS, COLORS, INTENSITY) },
+    'data/finale_A.bin': { buffer: makeBinary([4, 5, 6], [70, 80, 90], [33]) },
+    'data/finale_B.bin': { buffer: makeBinary([], [], []) },
     ...extra,
   };
 }
@@ -143,7 +159,13 @@ test('英数字・_・-だけの16文字までのスキャン名は読み込め�
   const name = 'Scan_1-a_2-b_3-cd'.slice(0, 16);
   const stages = [{ ...STAGE, base: name }];
   const files = goodFiles({
-    'data/manifest.json': { json: manifest({ scans: [entry(name, 2), entry('B', 2), entry('C', 2)], stages }) },
+    'data/manifest.json': {
+      json: manifest({
+        scans: [entry(name, 2), entry('B', 2), entry('C', 2)],
+        stages,
+        finale: { ...FINALE, scans: [finaleEntry('B', 0)] },
+      }),
+    },
     [`data/scan_${name}.bin`]: { buffer: makeBinary(POSITIONS, COLORS, INTENSITY) },
   });
   const { scans } = await loadScans('data', fakeFetch(files));
@@ -286,6 +308,54 @@ test('stages・center_point_scale・centers のどれかがない古い manifest
     manifest({ stages: [{ ...STAGE, cleared: undefined }] }),
     // イテレーション3の途中のデータ:段に intensity_switch がない
     manifest({ stages: [{ ...STAGE, intensity_switch: undefined }] }),
+    // イテレーション5の途中までのデータ:finale がない
+    manifest({ finale: undefined }),
   ];
-  for (const json of cases) await rejectsManifest(json, /古い形式/);
+  for (const json of cases) await rejectsManifest(json, /古い形式.*finale/);
+});
+
+test('finale を読み、トナカイの点を、スキャンと同じ形(名前、点数、位置、色、反射強度)で返す。点が0のスキャンも読める(FR8)', async () => {
+  const { finale } = await loadScans('data', fakeFetch(goodFiles()));
+  assert.deepEqual(finale.hashes, FINALE.hashes);
+  assert.deepEqual(finale.texts, FINALE.texts);
+  assert.deepEqual(
+    finale.scans.map(({ name, count }) => [name, count]),
+    [
+      ['A', 1],
+      ['B', 0],
+    ],
+  );
+  const [a, b] = finale.scans;
+  assert.deepEqual([...a.positions], [4, 5, 6]);
+  assert.deepEqual([...a.colors], [70, 80, 90]);
+  assert.deepEqual([...a.intensity], [33]);
+  assert.ok(a.positions instanceof Float32Array && a.colors instanceof Uint8Array);
+  assert.equal(b.positions.length, 0);
+  assert.equal(a.centers, undefined); // 印の中心はスキャンだけが持つ
+});
+
+test('finale の項目の形が正しくないときは、項目名を含むエラーになる(FR8、AC8)', async () => {
+  const f = (over) => manifest({ finale: { ...FINALE, ...over } });
+  // 点数や offsets の確かめはスキャンと共通(checkEntry)なので、finale の場所がエラーに入ることを1件で確かめる。
+  // 画面の文は、どのキーが抜けても断る。
+  const bad = [
+    [manifest({ finale: null }), /finale\.scans/],
+    [f({ hashes: [] }), /finale\.hashes/],
+    [f({ hashes: HASH }), /finale\.hashes/],
+    [f({ hashes: [HASH, 'F'.repeat(64)] }), /finale\.hashes\[1\]/],
+    [f({ hashes: [HASH.slice(1)] }), /finale\.hashes\[0\]/],
+    [f({ hashes: [7] }), /finale\.hashes\[0\]/],
+    ...Object.keys(FINALE.texts).map((key) => [
+      f({ texts: { ...FINALE.texts, [key]: undefined } }),
+      new RegExp(`finale\\.texts\\.${key}`),
+    ]),
+    [f({ texts: { ...FINALE.texts, wrong: '' } }), /finale\.texts\.wrong/],
+    [f({ texts: null }), /finale\.texts/],
+    [f({ scans: 'A' }), /finale\.scans/],
+    [f({ scans: [finaleEntry('Z', 1)] }), /finale\.scans\[0\]\.name.*scans にない/],
+    [f({ scans: [finaleEntry('A', 1), finaleEntry('A', 1)] }), /finale\.scans\[1\]\.name.*重なって/],
+    [f({ scans: [{ ...finaleEntry('A', 2), count: 1 }] }), /finale\.scans\[0\]\.offsets/],
+  ];
+  assert.equal(Object.keys(FINALE.texts).length, 5);
+  for (const [json, pattern] of bad) await rejectsManifest(json, pattern);
 });

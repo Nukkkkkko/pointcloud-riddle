@@ -24,8 +24,8 @@ async function fetchChecked(fetchFn, url, file) {
 // スキャン名は画面の部品名や data-testid に使うため、安全な文字だけに限る。
 const SCAN_NAME_PATTERN = /^[A-Za-z0-9_-]{1,16}$/;
 
-function checkEntry(entry, index) {
-  const where = `scans[${index}]`;
+// スキャンの項目(scans[i]、finale.scans[i])の形を確かめる。centers があるのはスキャンだけ。
+function checkEntry(entry, where) {
   if (!entry || typeof entry.name !== 'string' || typeof entry.file !== 'string') {
     throw new LoadError('manifest.json', `${where} に name と file が必要です`);
   }
@@ -43,7 +43,7 @@ function checkEntry(entry, index) {
   if (!o || o.position !== 0 || o.color !== 12 * n || o.intensity !== 15 * n) {
     throw new LoadError('manifest.json', `${where}.offsets が点数 ${n} と合いません`);
   }
-  entry.centers.forEach((c, j) => {
+  entry.centers?.forEach((c, j) => {
     const at = `${where}.centers[${j}]`;
     if (!isTriple(c?.position, Number.isFinite)) {
       throw new LoadError('manifest.json', `${at}.position が有限の数3つではありません`);
@@ -92,11 +92,39 @@ function checkStage(stage, index, names) {
   if (typeof stage.intensity_switch !== 'boolean') fail('intensity_switch が true か false ではありません');
 }
 
+const FINALE_TEXT_KEYS = ['label', 'button', 'correct', 'wrong', 'unavailable'];
+
+// finale の scans の名前が scans にあり重ならないこと、hashes が64桁の小文字16進、texts が空でない文字列を確かめる。
+function checkFinale(finale, names) {
+  const fail = (reason) => {
+    throw new LoadError('manifest.json', `finale${reason}`);
+  };
+  if (!Array.isArray(finale?.scans)) fail('.scans が配列ではありません');
+  finale.scans.forEach((entry, i) => {
+    checkEntry(entry, `finale.scans[${i}]`);
+    if (!names.includes(entry.name)) fail(`.scans[${i}].name が scans にない名前です(${JSON.stringify(entry.name)})`);
+    if (finale.scans.findIndex((e) => e.name === entry.name) !== i) {
+      fail(`.scans[${i}].name が重なっています(${JSON.stringify(entry.name)})`);
+    }
+  });
+  if (!Array.isArray(finale.hashes) || finale.hashes.length === 0) fail('.hashes が空でない配列ではありません');
+  finale.hashes.forEach((h, i) => {
+    if (typeof h !== 'string' || !/^[0-9a-f]{64}$/.test(h)) fail(`.hashes[${i}] が64桁の小文字16進ではありません`);
+  });
+  for (const key of FINALE_TEXT_KEYS) {
+    const text = finale.texts?.[key];
+    // 空白だけの文は、データ生成(Python)の設定の確かめで断っている。ここでは空の文字列だけを断る(JS と Python の空白の違いを持ち込まない)。
+    if (typeof text !== 'string' || text === '') fail(`.texts.${key} が空でない文字列ではありません`);
+  }
+}
+
 // manifest.json を読み、各バイナリを型付き配列にして返す。
 // 戻り値: { scans: [{ name, count, positions: Float32Array, colors: Uint8Array, intensity: Uint8Array, centers }],
 //           stages: [{ base, moving, reveal, thresholdMm, hint, cleared, intensitySwitch }], centerPointScale, scanGapM,
-//           grid: { sizeM, stepM, color: [r, g, b] }, pick: { bandM, px: { mouse, pen, touch } } }
+//           grid: { sizeM, stepM, color: [r, g, b] }, pick: { bandM, px: { mouse, pen, touch } },
+//           finale: { scans: [{ name, count, positions, colors, intensity }], hashes: [64桁の小文字16進], texts: { label, button, correct, wrong, unavailable } } }
 // centers はスキャナ座標の中心の点 [{ position: [x, y, z], color: [r, g, b], intensity, match }]。
+// finale は答えたあとに出す点(スキャンごと。centers はない)、答えの表記のハッシュ、答えの欄の画面の文。
 // intensity は反射強度の表示で描く値、match は当たりが色で見分けるか('color')、反射強度で見分けるか('intensity')。
 // baseUrl は manifest.json のあるフォルダ(末尾の / は付けても付けなくてもよい)。
 export async function loadScans(baseUrl, fetchFn = fetch) {
@@ -117,16 +145,18 @@ export async function loadScans(baseUrl, fetchFn = fetch) {
     SCALAR_KEYS.concat('grid', 'pick').some((key) => manifest[key] === undefined) ||
     manifest.scans.some((s) => !Array.isArray(s?.centers)) ||
     manifest.scans.some((s) => s.centers.some((c) => c?.intensity === undefined || c.match === undefined)) ||
-    manifest.stages.some((s) => s?.cleared === undefined || s.intensity_switch === undefined);
+    manifest.stages.some((s) => s?.cleared === undefined || s.intensity_switch === undefined) ||
+    manifest.finale === undefined;
   if (isOld) {
     throw new LoadError(
       'manifest.json',
-      `古い形式です(stages[].cleared、stages[].intensity_switch、${SCALAR_KEYS.join('、')}、grid、pick、scans[].centers[].intensity、match が必要です)。データを作り直してください`,
+      `古い形式です(stages[].cleared、stages[].intensity_switch、${SCALAR_KEYS.join('、')}、grid、pick、finale、scans[].centers[].intensity、match が必要です)。データを作り直してください`,
     );
   }
-  manifest.scans.forEach(checkEntry);
+  manifest.scans.forEach((entry, i) => checkEntry(entry, `scans[${i}]`));
   const names = manifest.scans.map((s) => s.name);
   manifest.stages.forEach((stage, i) => checkStage(stage, i, names));
+  checkFinale(manifest.finale, names);
   for (const key of SCALAR_KEYS) {
     if (!isPositive(manifest[key])) throw new LoadError('manifest.json', `${key} が正の数ではありません`);
   }
@@ -139,7 +169,8 @@ export async function loadScans(baseUrl, fetchFn = fetch) {
   for (const [field, value] of [['band_m', band_m], ...['mouse', 'pen', 'touch'].map((k) => [`px.${k}`, px?.[k]])]) {
     if (!isPositive(value)) throw new LoadError('manifest.json', `pick.${field} が正の数ではありません`);
   }
-  const scans = await Promise.all(manifest.scans.map((entry) => loadOne(base, entry, fetchFn)));
+  const loadAll = (entries) => Promise.all(entries.map((entry) => loadOne(base, entry, fetchFn)));
+  const [scans, finaleScans] = await Promise.all([loadAll(manifest.scans), loadAll(manifest.finale.scans)]);
   const stages = manifest.stages.map(({ threshold_mm, intensity_switch, ...s }) => ({
     ...s,
     thresholdMm: threshold_mm,
@@ -152,6 +183,7 @@ export async function loadScans(baseUrl, fetchFn = fetch) {
     scanGapM: manifest.scan_gap_m,
     grid: { sizeM: size_m, stepM: step_m, color },
     pick: { bandM: band_m, px },
+    finale: { scans: finaleScans, hashes: manifest.finale.hashes, texts: manifest.finale.texts },
   };
 }
 
