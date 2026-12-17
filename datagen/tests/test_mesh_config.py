@@ -425,23 +425,33 @@ def with_base_colors(data):
     return data
 
 
-@pytest.mark.parametrize("value", [204, 250, 255])
+@pytest.mark.parametrize("value", [1, 100, 203, 204, 250, 255])
 def test_intensity_only_marker_has_an_intensity_and_no_color(tmp_path, value):
-    # FR3、FR3.3: 反射強度だけの印は intensity(最も明るい色になる値 204 以上、255 以下。境の値も含む)を持ち、色は持たない。
+    # FR3、FR3.3: 反射強度だけの印は intensity(1〜255)を持ち、色は持たない。最も明るい色になる値(204)以上は光る印、
+    # それ未満は、ほかの部分より弱い印(依頼者の希望、2026-12-14)。
     marker = parse_config(with_base_colors(with_item("marker", color=None, intensity=value)), tmp_path).markers[0]
     assert marker.intensity == value and marker.colors == {}
 
 
-def test_intensity_below_bright_intensity_min_is_rejected_for_a_marker_and_for_the_nose(tmp_path):
-    # FR3.3: 反射強度でだけ見える印と鼻の値は、境の値(省くと204)以上。境目:203は止まり、204は通る。
-    marker = with_base_colors(with_item("marker", color=None, intensity=203))
-    with pytest.raises(ConfigError, match=r"marker\[0\]\.intensity.*204"):
-        parse_config(marker, tmp_path)
+def test_nose_intensity_below_bright_intensity_min_is_rejected(tmp_path):
+    # FR3.3: 鼻の値は、境の値(省くと204)以上。境目:203は止まり、204は通る。境の値を変えると、それに従う。
     with pytest.raises(ConfigError, match=r"nose\.intensity.*204"):
         parse_config(with_nose(intensity=203), tmp_path)
     assert parse_config(with_nose(intensity=204), tmp_path).nose.intensity == 204
-    # 境の値を変えると、それに従う(203 の印が、境の値 180 では通る)。
-    assert parse_config(marker | {"bright_intensity_min": 180}, tmp_path).markers[0].intensity == 203
+    assert parse_config(with_nose(intensity=203) | {"bright_intensity_min": 180}, tmp_path).nose.intensity == 203
+
+
+def test_two_intensity_only_markers_with_the_same_value_are_rejected(tmp_path):
+    # ビューアは、押した点と同じ値の印を選ぶ。反射強度だけの印どうしが同じ値だと、どちらを選んだか決まらない。
+    # 隣り合っていない印どうしでも止める(あいだに色の印がある)。
+    data = with_base_colors(with_item("marker", color=None, intensity=120))
+    first = data["marker"][0]
+    colored = {k: v for k, v in first.items() if k != "intensity"} | {"name": "colored", "color": [10, 20, 30]}
+    data["marker"] += [colored, first | {"name": "third"}]
+    with pytest.raises(ConfigError, match=r"marker\[2\]\.intensity.*marker\[0\].*120"):
+        parse_config(data, tmp_path)
+    data["marker"][2]["intensity"] = 121
+    assert [m.intensity for m in parse_config(data, tmp_path).markers] == [120, None, 121]
 
 
 @pytest.mark.parametrize("value", [0, 256, 1.5, "200", True])

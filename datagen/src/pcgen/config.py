@@ -535,12 +535,18 @@ def parse_config(data: dict, base_dir: Path) -> Config:
     if isinstance(bright, bool) or not isinstance(bright, int) or not 1 <= bright <= 255:
         raise ConfigError(f"bright_intensity_min: 1〜255の整数である必要があります(値: {bright!r})")
     nose = _parse_nose(data["nose"], base_dir, scanner_names) if "nose" in data else None
-    # 反射強度でだけ見える印と鼻の値は、最も明るい色になる値以上(それ未満の点は、ふつうの点)。
+    # 反射強度でだけ見える印の値は、印ごとに違う値にする(ビューアは、押した点と同じ値の印を選ぶ)。
+    # 最も明るい色になる値以上なら光る印、それ未満なら、ふつうの点と同じくらいの弱い印(ふつうの点は、その値からずらす)。
+    first_with = {}
     for i, m in enumerate(parsed_markers):
-        if m.intensity is not None and m.intensity < bright:
+        if m.intensity is None:
+            continue
+        if m.intensity in first_with:
+            j = first_with[m.intensity]
             raise ConfigError(
-                f"marker[{i}].intensity: bright_intensity_min({bright})以上である必要があります(値: {m.intensity})"
+                f"marker[{i}].intensity: marker[{j}]({parsed_markers[j].name})と同じ値です(値: {m.intensity})"
             )
+        first_with[m.intensity] = i
     if nose is not None:
         if nose.intensity < bright:
             raise ConfigError(
@@ -551,9 +557,11 @@ def parse_config(data: dict, base_dir: Path) -> Config:
                 f"nose.object: 外す物(object.exclude)にある物である必要があります(値: {nose.object!r}。外す物: {list(exclude)})"
             )
         # 鼻の値の点は、印として見分けない。反射強度でだけ見える印と同じ値だと、見分けられなくなる。
-        for i, m in enumerate(parsed_markers):
-            if m.intensity == nose.intensity:
-                raise ConfigError(f"nose.intensity: marker[{i}]({m.name})の反射強度と同じ値です(値: {nose.intensity})")
+        if nose.intensity in first_with:
+            i = first_with[nose.intensity]
+            raise ConfigError(
+                f"nose.intensity: marker[{i}]({parsed_markers[i].name})の反射強度と同じ値です(値: {nose.intensity})"
+            )
 
     return Config(
         seed=seed,

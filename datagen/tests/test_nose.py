@@ -20,7 +20,7 @@ from PIL import Image
 
 from pcgen.cli import generate, main
 from pcgen.config import parse_config
-from pcgen.markers import MarkerPlacementError, check_nose
+from pcgen.markers import MarkerPlacementError, check_nose, free_marker_intensities
 from pcgen.mesh import MeshError, load_target
 
 BASE_COLOR = [200, 200, 200]
@@ -235,6 +235,39 @@ def test_generate_stops_when_an_ordinary_point_is_as_bright_as_the_limit(tmp_pat
     write_model(tmp_path)
     with pytest.raises(MarkerPlacementError, match=r"スキャン .*反射強度が 40 以上"):
         generate(nose_config(tmp_path, bright_intensity_min=40))
+
+
+def test_a_marker_weaker_than_the_bright_limit_owns_its_value_and_ordinary_points_move_below_it(tmp_path):
+    # 依頼者の希望(2026-12-14):ステージ2の反射強度の表示に、ほかの部分より少し弱いマークを置く。値がふつうの点と重なりうるが、
+    # ビューアは押した点と同じ値の印を選ぶので、その値の点は、その印の点だけにする。印を塗る前に、ふつうの点のうち印の値の点を
+    # 下の値(下も印の値なら、さらに下)にずらす。43 と 44 は、この小さなモデルのふつうの点に多い値。
+    write_model(tmp_path)
+    before, *_ = generate(nose_config(tmp_path))
+    assert all(np.isin(s.intensity, [43, 44]).sum() > 100 for s in before)
+    weak = {
+        "name": "weak",
+        "shape": "square",
+        "center": [-1.0, 0.1, 1.0],
+        "size_m": 0.6,
+        "direction_deg": 0,
+        "depth_m": 0.2,
+        "intensity": 43,
+        "visible_in": ["A", "B", "C"],
+    }
+    weaker = weak | {"name": "weaker", "center": [1.0, 0.1, 1.0], "intensity": 44}
+    kept, _, counts, *_ = generate(nose_config(tmp_path, marker=[weak, weaker]))
+    for old, new in zip(before, kept, strict=True):
+        assert [(new.intensity == v).sum() for v in (43, 44)] == [counts[n][new.name] for n in ("weak", "weaker")]
+        expected = np.where(np.isin(old.intensity, [43, 44]), 42, old.intensity)
+        ordinary = ~np.isin(new.intensity, [43, 44]) & ~above_floor(new)  # 鼻の点(床の上)は、あとで値を決める
+        assert np.array_equal(new.intensity[ordinary], expected[ordinary])
+
+
+def test_free_marker_intensities_moves_each_value_to_the_nearest_lower_value_that_no_marker_uses():
+    # 43 は 42 へ。44 は、43 も印の値なので 42 へ。46 は 45 へ(いちばん下の印の値の下まで下げない)。ほかの値はそのまま。
+    scan = SimpleNamespace(intensity=np.array([40, 43, 44, 46, 47], dtype=np.uint8))
+    free_marker_intensities([scan], {43, 44, 46})
+    assert scan.intensity.tolist() == [40, 42, 42, 45, 47]
 
 
 def test_without_a_nose_setting_every_point_of_the_excluded_object_is_dropped(tmp_path):
