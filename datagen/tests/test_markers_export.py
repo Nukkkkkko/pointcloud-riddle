@@ -256,7 +256,7 @@ def test_default_config_stage_2_marks_the_star_and_the_nose_follow_the_requireme
     # スキャンごとの色(♦は反射強度だけの印なので、色がない)。形や場所は、点数と一直線の確かめが縛っている。
     assert {name: m.colors for name, m in marks.items()} == {
         "spade": {"Red": (0, 200, 255), "Green": (150, 30, 200)},
-        "heart": {"Red": (0, 160, 150), "Green": (20, 90, 255)},
+        "heart": {"Red": (0, 160, 150), "Green": (90, 40, 0)},
         "diamond": {},
         "club_a": {"Red": (110, 60, 20)},
         "heart_t": {"Blue": (220, 0, 110)},

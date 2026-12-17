@@ -13,7 +13,8 @@ export class LoadError extends Error {
 async function fetchChecked(fetchFn, url, file) {
   let response;
   try {
-    response = await fetchFn(url);
+    // データを作り直すとファイルが変わるので、取っておいた古いファイルを使わず、毎回サーバーに確かめる。
+    response = await fetchFn(url, { cache: 'no-cache' });
   } catch (e) {
     throw new LoadError(file, `取得に失敗しました:${e.message}`);
   }
