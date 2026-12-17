@@ -15,7 +15,8 @@ from pathlib import Path
 import numpy as np
 import open3d as o3d
 import pytest
-from helpers import box_target, grid_residuals, pose, two_boxes_target
+from helpers import box_target, finale_toml, grid_residuals, pose, solid_texture, two_boxes_target
+from PIL import Image
 
 from pcgen.cli import finale_scans, generate, main
 from pcgen.config import FINALE_TEXTS, FinaleSpec, MarkerSpec, load_config, parse_config
@@ -814,6 +815,17 @@ def test_cli_reports_a_model_error_with_the_offending_item(tmp_path, capsys):
     assert "object.anchor" in capsys.readouterr().err
 
 
+def test_cli_stops_and_writes_nothing_without_finale(tmp_path, capsys):
+    # R-01: [finale] がないと、ビューアが読めない manifest(答えの欄の項目がない)になるので、項目名を示して止める。
+    config_path = write_cube_config(tmp_path, ["A", "B"])  # [finale] は末尾にあるので、その手前で切る
+    config_path.write_text(config_path.read_text(encoding="utf-8").split("[finale]")[0], encoding="utf-8")
+    site, out = tmp_path / "site", tmp_path / "out"
+    code = main(["--config", str(config_path), "--out", str(site), "--ground-truth", str(out / "ground_truth.json")])
+    assert code == 1
+    assert re.search(r"エラー.*\[finale\]", capsys.readouterr().err)
+    assert not site.exists() and not out.exists()  # 何も書かない
+
+
 # ---- 書き出し(合成した箱) ----
 
 
@@ -1085,7 +1097,15 @@ def test_generate_stops_when_excluding_leaves_no_points(tmp_path):
 
 def write_cube_config(tmp_path, visible_in):
     """立方体の +x の面に印1つを置く設定ファイル。印はスキャナ A(0°)と B(45°)に写り、C(90°。面の裏側)には写らない。"""
-    (tmp_path / "cube.obj").write_text(box_obj("cube", (1.0, 1.0, 1.0), (-0.5, 0.0, -0.5), 1), encoding="utf-8")
+    # [finale] のテクスチャを引けるように、どの頂点にも同じUVを付ける(答えのあとに出す点は、外す物がないので0点)。
+    obj = re.sub(
+        r"^f (\d+) (\d+) (\d+)$",
+        r"f \1/1 \2/1 \3/1",
+        box_obj("cube", (1.0, 1.0, 1.0), (-0.5, 0.0, -0.5), 1),
+        flags=re.MULTILINE,
+    )
+    (tmp_path / "cube.obj").write_text("vt 0.5 0.5\n" + obj, encoding="utf-8")
+    Image.fromarray(solid_texture()).save(tmp_path / "cube.png")
     scanners = "".join(
         f'[[scanner]]\nname="{name}"\nazimuth_deg={azimuth}\ndistance_m=3\nheight_m=0.5\ncolor=[200,200,200]\n'
         for name, azimuth in (("A", 0), ("B", 45), ("C", 90))
@@ -1097,7 +1117,8 @@ def write_cube_config(tmp_path, visible_in):
         "[scan]\nangular_step_deg = 0.5\njitter_deg = 0.0\n"
         '[[stage]]\nbase = "B"\nmoving = "C"\nreveal = []\nthreshold_mm = 20.0\nhint = ""\ncleared = ""\n'
         '[[marker]]\nname = "red"\nshape = "circle"\ncenter = [0.5, 0.5, 0.0]\nradius_m = 0.1\n'
-        f"direction_deg = 0.0\ndepth_m = 0.05\ncolor = [230, 25, 75]\nvisible_in = {json.dumps(visible_in)}\n{scanners}",
+        f"direction_deg = 0.0\ndepth_m = 0.05\ncolor = [230, 25, 75]\nvisible_in = {json.dumps(visible_in)}\n{scanners}"
+        + finale_toml("cube.png"),
         encoding="utf-8",
     )
     return path

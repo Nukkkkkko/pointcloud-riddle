@@ -158,9 +158,11 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     try:
         config = load_config(args.config)
+        if config.finale is None:
+            # ビューアは finale のない manifest を読めない(答えの欄の項目がない)ので、作る前に止める。
+            raise ConfigError("[finale] がありません。答えの表記、テクスチャ、画面の文を設定に書いてください")
         scans, excluded, counts, centers, nose_counts, minimums = generate(config)
-        finale = finale_scans(config, scans, excluded) if config.finale else None
-        write_scans(scans, args.out, config, centers, finale)
+        write_scans(scans, args.out, config, centers, finale_scans(config, scans, excluded))
         write_excluded(excluded, truth_path.parent)
         write_ground_truth(scans, config, counts, centers, truth_path, nose_counts)
     except (ConfigError, MeshError, MarkerPlacementError, ExportError, RuntimeError) as e:
