@@ -13,7 +13,8 @@ export class LoadError extends Error {
 async function fetchChecked(fetchFn, url, file) {
   let response;
   try {
-    response = await fetchFn(url);
+    // データを作り直すとファイルが変わるので、取っておいた古いファイルを使わず、毎回サーバーに確かめる。
+    response = await fetchFn(url, { cache: 'no-cache' });
   } catch (e) {
     throw new LoadError(file, `取得に失敗しました:${e.message}`);
   }
@@ -90,9 +91,10 @@ function checkStage(stage, index, names) {
   if (typeof stage.hint !== 'string') fail('hint が文字列ではありません');
   if (typeof stage.cleared !== 'string') fail('cleared が文字列ではありません');
   if (typeof stage.intensity_switch !== 'boolean') fail('intensity_switch が true か false ではありません');
+  for (const key of ['title', 'notice']) if (typeof stage[key] !== 'string') fail(`${key} が文字列ではありません`);
 }
 
-const FINALE_TEXT_KEYS = ['label', 'button', 'correct', 'wrong', 'unavailable'];
+const FINALE_TEXT_KEYS = ['title', 'label', 'button', 'correct', 'wrong', 'unavailable', 'article', 'close', 'badge'];
 
 // finale の scans の名前が scans にあり重ならないこと、hashes が64桁の小文字16進、texts が空でない文字列を確かめる。
 function checkFinale(finale, names) {
@@ -116,13 +118,16 @@ function checkFinale(finale, names) {
     // 空白だけの文は、データ生成(Python)の設定の確かめで断っている。ここでは空の文字列だけを断る(JS と Python の空白の違いを持ち込まない)。
     if (typeof text !== 'string' || text === '') fail(`.texts.${key} が空でない文字列ではありません`);
   }
+  if (typeof finale.article_url !== 'string' || !finale.article_url.startsWith('https://')) {
+    fail('.article_url が https:// で始まる URL ではありません');
+  }
 }
 
 // manifest.json を読み、各バイナリを型付き配列にして返す。
 // 戻り値: { scans: [{ name, count, positions: Float32Array, colors: Uint8Array, intensity: Uint8Array, centers }],
-//           stages: [{ base, moving, reveal, thresholdMm, hint, cleared, intensitySwitch }], centerPointScale, scanGapM,
+//           stages: [{ base, moving, reveal, thresholdMm, hint, cleared, intensitySwitch, title, notice }], centerPointScale, scanGapM,
 //           grid: { sizeM, stepM, color: [r, g, b] }, pick: { bandM, px: { mouse, pen, touch } },
-//           finale: { scans: [{ name, count, positions, colors, intensity }], hashes: [64桁の小文字16進], texts: { label, button, correct, wrong, unavailable } } }
+//           finale: { scans: [{ name, count, positions, colors, intensity }], hashes: [64桁の小文字16進], texts: { title, label, button, correct, wrong, unavailable, article, close, badge }, articleUrl } }
 // centers はスキャナ座標の中心の点 [{ position: [x, y, z], color: [r, g, b], intensity, match }]。
 // finale は答えたあとに出す点(スキャンごと。centers はない)、答えの表記のハッシュ、答えの欄の画面の文。
 // intensity は反射強度の表示で描く値、match は当たりが色で見分けるか('color')、反射強度で見分けるか('intensity')。
@@ -145,12 +150,14 @@ export async function loadScans(baseUrl, fetchFn = fetch) {
     SCALAR_KEYS.concat('grid', 'pick').some((key) => manifest[key] === undefined) ||
     manifest.scans.some((s) => !Array.isArray(s?.centers)) ||
     manifest.scans.some((s) => s.centers.some((c) => c?.intensity === undefined || c.match === undefined)) ||
-    manifest.stages.some((s) => s?.cleared === undefined || s.intensity_switch === undefined) ||
+    manifest.stages.some((s) =>
+      ['cleared', 'intensity_switch', 'title', 'notice'].some((key) => s?.[key] === undefined),
+    ) ||
     manifest.finale === undefined;
   if (isOld) {
     throw new LoadError(
       'manifest.json',
-      `古い形式です(stages[].cleared、stages[].intensity_switch、${SCALAR_KEYS.join('、')}、grid、pick、finale、scans[].centers[].intensity、match が必要です)。データを作り直してください`,
+      `古い形式です(stages[].cleared、intensity_switch、title、notice、${SCALAR_KEYS.join('、')}、grid、pick、finale、scans[].centers[].intensity、match が必要です)。データを作り直してください`,
     );
   }
   manifest.scans.forEach((entry, i) => checkEntry(entry, `scans[${i}]`));
@@ -183,7 +190,12 @@ export async function loadScans(baseUrl, fetchFn = fetch) {
     scanGapM: manifest.scan_gap_m,
     grid: { sizeM: size_m, stepM: step_m, color },
     pick: { bandM: band_m, px },
-    finale: { scans: finaleScans, hashes: manifest.finale.hashes, texts: manifest.finale.texts },
+    finale: {
+      scans: finaleScans,
+      hashes: manifest.finale.hashes,
+      texts: manifest.finale.texts,
+      articleUrl: manifest.finale.article_url,
+    },
   };
 }
 

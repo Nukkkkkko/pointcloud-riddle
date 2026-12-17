@@ -8,6 +8,7 @@
   --ok: #3fb950;
   --warn: #d29922;
   --error: #f85149;
+  --gold: #f0b93c;
   --gutter: 16px;
 }
 
@@ -67,7 +68,7 @@ body {
   top: var(--gutter);
   right: var(--gutter);
   z-index: 10;
-  width: 340px;
+  width: 360px; /* 見出しの行に、題と「？」と「パネルを畳む」が1行で収まる幅 */
   max-height: calc(100% - 2 * var(--gutter));
   overflow-y: auto;
   padding: 12px var(--gutter) var(--gutter);
@@ -79,7 +80,6 @@ body {
 .panel-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
 }
 
@@ -112,8 +112,14 @@ body {
 }
 
 h1 {
+  flex: 1; /* 右に「？」と「パネルを畳む」を寄せる。狭い画面では、題の中で「PC推奨」を折り返して、ボタンを1行に保つ */
+  min-width: 0;
   margin: 0;
   font-size: 17px;
+}
+
+#help-button {
+  font-weight: 700;
 }
 
 .pc-note {
@@ -256,30 +262,236 @@ button:disabled {
   font-weight: 600;
 }
 
-/* 答えの欄:ラベルを1行目に、入力欄とボタンを2行目に並べる */
+/* 答えの欄とクリアのカードの枠:パネルとは別に、画面の下の真ん中に出す(狭い画面では上。下の @media) */
+.answer,
+.clear-card,
+.stage-intro {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--gutter) * 2);
+  z-index: 20;
+  transform: translateX(-50%);
+  background: rgba(22, 27, 34, 0.92);
+  border: 2px solid var(--gold);
+  border-radius: 12px;
+}
+
+/* 答えの欄:最後の問いなので、光る枠で目立たせる */
 .answer {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 8px;
-  margin: 8px 0;
+  width: min(520px, calc(100% - 2 * var(--gutter)));
+  padding: 14px 18px 8px;
+  animation:
+    answer-in 0.6s ease-out,
+    answer-glow 2.4s ease-in-out 0.6s infinite;
+}
+
+.answer-title {
+  margin: 0 0 4px;
+  color: var(--gold);
+  font-size: 24px;
+  letter-spacing: 0.1em;
+  text-align: center;
 }
 
 .answer label {
-  flex-basis: 100%;
-  font-size: 13px;
+  display: block;
+  margin-bottom: 8px;
+  text-align: center;
+}
+
+.answer-row {
+  display: flex;
+  gap: 8px;
 }
 
 .answer input {
   flex: 1;
   min-width: 0;
-  min-height: 40px;
-  padding: 6px 10px;
+  min-height: 48px;
+  padding: 6px 12px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--bg);
   color: var(--panel-fg);
   font: inherit;
-  font-size: 16px; /* iOS は 16px 未満の入力欄を押すと画面を拡大する */
+  font-size: 20px; /* iOS は 16px 未満の入力欄を押すと画面を拡大する */
+}
+
+.answer button {
+  min-height: 48px;
+  padding: 6px 20px;
+  border-color: var(--gold);
+}
+
+/* 金色のボタン(答える、解説を見る) */
+.answer button,
+.button-link {
+  background: var(--gold);
+  color: #1b1300;
+  font-weight: 700;
+}
+
+.answer .message {
+  text-align: center;
+}
+
+@keyframes answer-in {
+  from {
+    opacity: 0;
+    translate: 0 24px;
+  }
+}
+
+@keyframes answer-glow {
+  50% {
+    box-shadow: 0 0 22px 2px rgba(240, 185, 60, 0.55);
+  }
+}
+
+/* 正解の文:画面の上の方に大きく出し、少したつと消える(main.js の BANNER_MS)。3D の操作は邪魔しない(押しても下に届く) */
+.big-banner {
+  position: fixed;
+  top: 18%;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  margin: 0;
+  color: var(--gold);
+  font-size: clamp(30px, 9vw, 104px);
+  letter-spacing: 0.08em;
+  text-align: center;
+  text-shadow:
+    0 0 18px rgba(240, 185, 60, 0.8),
+    0 4px 12px rgba(0, 0, 0, 0.9);
+  pointer-events: none;
+  animation:
+    banner-in 0.9s cubic-bezier(0.2, 1.4, 0.4, 1),
+    banner-out 0.5s ease-in 1.7s forwards;
+}
+
+@keyframes banner-in {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+}
+
+@keyframes banner-out {
+  to {
+    opacity: 0;
+    transform: translateY(-20px);
+  }
+}
+
+/* クリアのカード:答えの欄と同じ場所(画面の下。狭い画面では上)に出す */
+.clear-card {
+  width: min(420px, calc(100% - 2 * var(--gutter)));
+  padding: 14px 18px 16px;
+  text-align: center;
+  animation: answer-in 0.5s ease-out;
+}
+
+.clear-title {
+  margin: 0 0 12px;
+  color: var(--gold);
+  font-size: 28px;
+  letter-spacing: 0.08em;
+}
+
+.clear-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
+.button-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 20px;
+  border-radius: 6px;
+  text-decoration: none;
+}
+
+.clear-actions button {
+  min-height: 44px;
+}
+
+/* ステージの始まりに出す見出しと説明:答えの欄と同じ場所(画面の下。狭い画面では上)に出し、少したつと消える(約5秒)。
+   押しても下の 3D に届く */
+.stage-intro {
+  width: min(420px, calc(100% - 2 * var(--gutter)));
+  padding: 12px 18px;
+  text-align: center;
+  pointer-events: none;
+  animation:
+    answer-in 0.5s ease-out,
+    fade-out 0.6s ease-in 4.4s forwards;
+}
+
+.stage-intro p {
+  margin: 4px 0;
+}
+
+.stage-intro p:empty {
+  display: none; /* 見出しや知らせの文を設定に書かなかったとき */
+}
+
+.stage-intro-title {
+  color: var(--gold);
+  font-size: 24px;
+  letter-spacing: 0.1em;
+}
+
+.stage-intro-notice {
+  color: var(--gold);
+  font-weight: 700;
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* 表示切替が初めて出たとき:触るまで光らせ、「NEW」を付ける(狭い画面でパネルが畳まれていれば、開くボタンも光らせる) */
+.new-badge {
+  display: none;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--gold);
+  color: #1b1300;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+#color-mode.is-new .new-badge {
+  display: inline-block;
+}
+
+#color-mode.is-new .row,
+#panel-toggle.is-new {
+  border-radius: 6px;
+  animation: new-glow 1.2s ease-in-out infinite;
+}
+
+@keyframes new-glow {
+  50% {
+    box-shadow:
+      0 0 0 2px var(--gold),
+      0 0 14px 2px rgba(240, 185, 60, 0.6);
+  }
+}
+
+/* カードを閉じたあとに残す、カードをまた開くボタン(左下。狭い画面では左上) */
+.clear-badge {
+  position: fixed;
+  left: var(--gutter);
+  bottom: var(--gutter);
+  z-index: 20;
+  border-color: var(--gold);
+  color: var(--gold);
+  font-weight: 700;
 }
 
 .message {
@@ -300,6 +512,24 @@ button:disabled {
   color: var(--warn);
 }
 
+/* 中くらいの幅:真ん中に置くと右上のパネルに重なるので、左に寄せ、パネルにかからない幅にする
+   (幅520pxの答えの欄が、幅360pxのパネルにかからない境は約1272px) */
+@media (min-width: 701px) and (max-width: 1280px) {
+  .answer,
+  .clear-card,
+  .stage-intro {
+    left: var(--gutter);
+    transform: none;
+  }
+  .answer {
+    width: min(520px, calc(100% - 360px - 3 * var(--gutter)));
+  }
+  .clear-card,
+  .stage-intro {
+    width: min(420px, calc(100% - 360px - 3 * var(--gutter)));
+  }
+}
+
 /* 狭い画面(スマホ):パネルを下に置き、畳めるようにして3D表示を広く取る */
 @media (max-width: 700px) {
   #panel {
@@ -316,8 +546,77 @@ button:disabled {
   #panel.collapsed {
     overflow: hidden;
   }
+
+  /* パネルが下にあるので、答えの欄とクリアのカード、隅のボタンは上に出す */
+  .answer,
+  .clear-card,
+  .clear-badge,
+  .stage-intro {
+    top: calc(var(--gutter) + env(safe-area-inset-top));
+    bottom: auto;
+  }
+
+  .big-banner {
+    top: 30%;
+  }
 }
 
 #panel.collapsed #panel-body {
   display: none;
+}
+
+/* 見出し(大きな文、ステージの見出し、クリアのカード、答えの欄)のフォント。読み込めないときは、ブラウザの既定のゴシックで出す */
+.big-banner,
+.stage-intro-title,
+.clear-title,
+.answer-title {
+  font-family: 'Dela Gothic One', sans-serif;
+  font-weight: 400; /* このフォントは太さが1つだけ(太字にすると、ブラウザが無理に太らせる) */
+}
+
+/* 操作方法の窓:画面の真ん中に出し、後ろを暗くする。窓の外を押すと閉じる(main.js) */
+.help {
+  width: 480px; /* 狭い画面では、ブラウザの既定の max-width で縮む */
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  color: var(--panel-fg);
+}
+
+.help::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.help-body {
+  padding: 16px 20px;
+}
+
+.help h2 {
+  margin: 0 0 4px;
+  padding: 0;
+  border: 0;
+  color: var(--panel-fg);
+  font-size: 18px;
+}
+
+.help h3 {
+  margin: 14px 0 4px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.help ul {
+  margin: 0;
+  padding-left: 1.2em;
+  line-height: 1.6;
+}
+
+.help-actions {
+  margin-top: 16px;
+  text-align: center;
+}
+
+.help-actions button {
+  min-width: 120px;
 }

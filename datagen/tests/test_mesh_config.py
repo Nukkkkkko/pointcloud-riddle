@@ -7,7 +7,7 @@ import open3d as o3d
 import pytest
 from helpers import solid_texture
 
-from pcgen.config import ConfigError, load_config, parse_config
+from pcgen.config import FINALE_TEXTS, ConfigError, load_config, parse_config
 from pcgen.mesh import MeshError, fit_to_scale, load_target
 
 GOOD = {
@@ -266,6 +266,7 @@ def test_markers_stages_and_viewer_values_are_parsed_with_defaults(tmp_path):
     assert (stage.base, stage.moving, stage.reveal, stage.threshold_mm) == ("Red", "Green", (), 20.0)
     assert (stage.hint, stage.cleared) == ("同じ色の印を選ぶ", "ステージ1クリア。")
     assert stage.intensity_switch is False  # 書かなければ、反射強度の切り替えは出さない
+    assert (stage.title, stage.notice) == ("", "")  # 書かなければ、始まりに見出しも知らせの文も出さない
     assert config.center_point_scale == 2.0 and config.marker_min_points == 12
     assert config.scan_gap_m == 0.5
     assert (config.grid_size_m, config.grid_step_m, config.grid_color) == (6.0, 0.5, (48, 54, 61))
@@ -424,23 +425,33 @@ def with_base_colors(data):
     return data
 
 
-@pytest.mark.parametrize("value", [204, 250, 255])
+@pytest.mark.parametrize("value", [1, 100, 203, 204, 250, 255])
 def test_intensity_only_marker_has_an_intensity_and_no_color(tmp_path, value):
-    # FR3、FR3.3: 反射強度だけの印は intensity(最も明るい色になる値 204 以上、255 以下。境の値も含む)を持ち、色は持たない。
+    # FR3、FR3.3: 反射強度だけの印は intensity(1〜255)を持ち、色は持たない。最も明るい色になる値(204)以上は光る印、
+    # それ未満は、ほかの部分より弱い印(依頼者の希望、2026-12-14)。
     marker = parse_config(with_base_colors(with_item("marker", color=None, intensity=value)), tmp_path).markers[0]
     assert marker.intensity == value and marker.colors == {}
 
 
-def test_intensity_below_bright_intensity_min_is_rejected_for_a_marker_and_for_the_nose(tmp_path):
-    # FR3.3: 反射強度でだけ見える印と鼻の値は、境の値(省くと204)以上。境目:203は止まり、204は通る。
-    marker = with_base_colors(with_item("marker", color=None, intensity=203))
-    with pytest.raises(ConfigError, match=r"marker\[0\]\.intensity.*204"):
-        parse_config(marker, tmp_path)
+def test_nose_intensity_below_bright_intensity_min_is_rejected(tmp_path):
+    # FR3.3: 鼻の値は、境の値(省くと204)以上。境目:203は止まり、204は通る。境の値を変えると、それに従う。
     with pytest.raises(ConfigError, match=r"nose\.intensity.*204"):
         parse_config(with_nose(intensity=203), tmp_path)
     assert parse_config(with_nose(intensity=204), tmp_path).nose.intensity == 204
-    # 境の値を変えると、それに従う(203 の印が、境の値 180 では通る)。
-    assert parse_config(marker | {"bright_intensity_min": 180}, tmp_path).markers[0].intensity == 203
+    assert parse_config(with_nose(intensity=203) | {"bright_intensity_min": 180}, tmp_path).nose.intensity == 203
+
+
+def test_two_intensity_only_markers_with_the_same_value_are_rejected(tmp_path):
+    # ビューアは、押した点と同じ値の印を選ぶ。反射強度だけの印どうしが同じ値だと、どちらを選んだか決まらない。
+    # 隣り合っていない印どうしでも止める(あいだに色の印がある)。
+    data = with_base_colors(with_item("marker", color=None, intensity=120))
+    first = data["marker"][0]
+    colored = {k: v for k, v in first.items() if k != "intensity"} | {"name": "colored", "color": [10, 20, 30]}
+    data["marker"] += [colored, first | {"name": "third"}]
+    with pytest.raises(ConfigError, match=r"marker\[2\]\.intensity.*marker\[0\].*120"):
+        parse_config(data, tmp_path)
+    data["marker"][2]["intensity"] = 121
+    assert [m.intensity for m in parse_config(data, tmp_path).markers] == [120, None, 121]
 
 
 @pytest.mark.parametrize("value", [0, 256, 1.5, "200", True])
@@ -498,6 +509,8 @@ def test_duplicate_marker_names_and_old_marker_table_are_rejected(tmp_path):
         ("cleared", None),
         ("intensity_switch", "yes"),  # 反射強度の切り替えを出すかは、真偽値
         ("intensity_switch", 1),
+        ("title", 3),  # 始まりに画面に出す見出しと知らせの文も、文字列
+        ("notice", ["知らせ"]),
         ("hint", 3),
         ("hint", None),
         ("hint", "{Blue}と{moving}を選ぶ"),  # 置き換えの名前は base と moving だけ。スキャン名を直接書くとここで止まる
@@ -519,6 +532,12 @@ def test_stage_intensity_switch_true_is_kept(tmp_path):
     # 依頼者の直し(2026-12-11):反射強度の切り替えは、設定で true にしたステージから出す。
     (stage,) = parse_config(with_item("stage", intensity_switch=True), tmp_path).stages
     assert stage.intensity_switch is True
+
+
+def test_stage_title_and_notice_are_kept(tmp_path):
+    # 依頼者の希望(2026-12-12):ステージの始まりに、見出しと説明(と知らせの文)を画面に出す。
+    (stage,) = parse_config(with_item("stage", title="ステージ1", notice="知らせ"), tmp_path).stages
+    assert (stage.title, stage.notice) == ("ステージ1", "知らせ")
 
 
 def test_stage_hint_may_use_base_and_moving_and_is_kept_as_written(tmp_path):
@@ -754,11 +773,16 @@ def test_bright_intensity_min_must_be_an_integer_from_1_to_255(tmp_path, value):
 FINALE = {
     "answers": ["トナカイ", "となかい", "reindeer"],
     "texture": "colormap.png",
+    "title": "最後のステージ",
     "label": "答え",
     "button": "答える",
     "correct": "正解です。",
     "wrong": "ちがうようです。",
     "unavailable": "このページでは答えを判定できません(https で開いてください)。",
+    "article": "解説を見る",
+    "close": "閉じる",
+    "badge": "クリア",
+    "article_url": "https://example.com/article",
 }
 
 
@@ -770,17 +794,25 @@ def with_finale(tmp_path, **fields):
 
 
 def test_finale_is_optional_and_its_items_are_parsed(tmp_path):
-    # FR2、FR3、FR3.2: [finale] がなければ None。あれば、受け付ける表記(書いたまま)、テクスチャ(設定からの相対パス)、画面の文を持つ。
+    # FR2、FR3、FR3.2: [finale] がなければ None(省けるのは設定を読む段階だけで、pcgen のコマンドは止める。R-01)。あれば、受け付ける表記(書いたまま)、テクスチャ(設定からの相対パス)、画面の文を持つ。
     assert parse_config(GOOD, tmp_path).finale is None
     finale = parse_config(with_finale(tmp_path), tmp_path).finale
     assert finale.answers == ("トナカイ", "となかい", "reindeer")
     assert finale.texture_path == tmp_path / "colormap.png"
-    assert finale.texts == {k: FINALE[k] for k in ("label", "button", "correct", "wrong", "unavailable")}
+    assert finale.texts == {k: FINALE[k] for k in FINALE_TEXTS}
+    assert finale.article_url == "https://example.com/article"
+
+
+@pytest.mark.parametrize("url", ["http://example.com/", "javascript:alert(1)", 3])
+def test_article_url_must_be_an_https_url(tmp_path, url):
+    # クリアのカードの「解説を見る」の行き先。公開するページから開くので、https の URL だけを受け付ける。
+    with pytest.raises(ConfigError, match=r"finale\.article_url"):
+        parse_config(with_finale(tmp_path, article_url=url), tmp_path)
 
 
 def test_a_single_answer_is_accepted(tmp_path):
     # FR2.3の境目:表記が1つだけでもよい。
-    assert parse_config(with_finale(tmp_path, answers=["x"]), tmp_path).finale.answers == ("x",)
+    assert parse_config(with_finale(tmp_path, answers=["ヒミツ"]), tmp_path).finale.answers == ("ヒミツ",)
 
 
 @pytest.mark.parametrize(
@@ -807,7 +839,7 @@ def test_duplicate_answer_names_both_positions(tmp_path):
 
 @pytest.mark.parametrize("value", ["", "  ", 3])
 def test_finale_text_that_is_empty_or_not_a_string_is_rejected(tmp_path, value):
-    # FR3、FR3.2: 画面の文が空(空白だけも含む)や文字列でないとエラー。5つの文は同じループで確かめるので、1つで代表する。
+    # FR3、FR3.2: 画面の文が空(空白だけも含む)や文字列でないとエラー。どの文も同じループで確かめるので、1つで代表する。
     with pytest.raises(ConfigError, match=r"finale\.label"):
         parse_config(with_finale(tmp_path, label=value), tmp_path)
 
@@ -817,6 +849,9 @@ def test_finale_text_that_is_empty_or_not_a_string_is_rejected(tmp_path, value):
     [
         ("wrong", "これは Reindeer ではない"),  # 「reindeer」(大文字小文字は区別しない)
         ("correct", "答えは ﾄﾅｶｲ です"),  # 受け付ける表記(正規化すると「トナカイ」)
+        ("badge", "となかいカード"),  # 足した文も同じ
+        ("title", "となかいのステージ"),
+        ("article_url", "https://example.com/reindeer-points"),  # 解説の URL も manifest に入る
     ],
 )
 def test_finale_text_that_contains_an_answer_is_rejected_because_it_goes_into_the_public_manifest(
@@ -827,7 +862,7 @@ def test_finale_text_that_contains_an_answer_is_rejected_because_it_goes_into_th
         parse_config(with_finale(tmp_path, **{field: text}), tmp_path)
 
 
-@pytest.mark.parametrize("field", ["answers", "texture", "label"])
+@pytest.mark.parametrize("field", ["answers", "texture", "title", "label", "badge", "article_url"])
 def test_missing_finale_item_is_rejected_with_its_name(tmp_path, field):
     with pytest.raises(ConfigError, match=rf"finale\.{field}.*必須"):
         parse_config(with_finale(tmp_path, **{field: None}), tmp_path)

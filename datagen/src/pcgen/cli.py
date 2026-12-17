@@ -18,11 +18,12 @@ from .markers import (
     check_bright_intensity,
     check_nose,
     check_visibility,
+    free_marker_intensities,
     paint_markers,
 )
 from .mesh import NOSE_OBJECT, MeshError, load_target
 from .pairing import check_pairings
-from .scanner import ScannerPose, ScanResult, build_scene, model_colored, scan, split_by_objects
+from .scanner import ScannerPose, ScanResult, build_scene, concat, model_colored, scan, split_by_objects
 
 
 def scanner_pose(spec: ScannerSpec, yaw_deg: float) -> ScannerPose:
@@ -86,6 +87,7 @@ def generate(
         kept.append(kept_points)
         excluded.append(excluded_points)
     check_bright_intensity(kept, config.bright_intensity_min, nose_id)
+    free_marker_intensities(kept, {m.intensity for m in config.markers if m.intensity is not None})
     counts = paint_markers(config.markers, kept, nose_id)
     check_visibility(config.markers, counts, config.marker_min_points)
     nose_counts = {}
@@ -99,11 +101,18 @@ def generate(
     return kept, excluded, counts, centers, nose_counts, check_pairings(config, centers)
 
 
-def finale_scans(config: Config, excluded: list[ScanResult]) -> list[ScanResult]:
-    """外した点を、モデルの元の色(config.finale のテクスチャ)にしたスキャンを返す。座標と反射強度はそのまま。"""
-    target = load_target(config.mesh_path, config.finale.texture_path, config.length_m, config.anchor)
+def finale_scans(config: Config, scans: list[ScanResult], excluded: list[ScanResult]) -> list[ScanResult]:
+    """外した点を、モデルの元の色(config.finale のテクスチャ)にしたスキャンを返す。座標と反射強度はそのまま。
+
+    鼻を残したスキャンでは、残した鼻の点も足す(答えのあとは、鼻もモデルの色で、スキャンの鼻の点に重ねて出す)。
+    """
+    target = load_target(config.mesh_path, config.finale.texture_path, config.length_m, config.anchor, nose=config.nose)
+    nose_id = target.object_ids([NOSE_OBJECT])[0] if config.nose else -1
     scene = build_scene(target)
-    return [model_colored(e, scene, target) for e in excluded]
+    return [
+        model_colored(concat(e, s.select(s.object_ids == nose_id)), scene, target)
+        for s, e in zip(scans, excluded, strict=True)
+    ]
 
 
 def report(
@@ -149,9 +158,11 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     try:
         config = load_config(args.config)
+        if config.finale is None:
+            # ビューアは finale のない manifest を読めない(答えの欄の項目がない)ので、作る前に止める。
+            raise ConfigError("[finale] がありません。答えの表記、テクスチャ、画面の文を設定に書いてください")
         scans, excluded, counts, centers, nose_counts, minimums = generate(config)
-        finale = finale_scans(config, excluded) if config.finale else None
-        write_scans(scans, args.out, config, centers, finale)
+        write_scans(scans, args.out, config, centers, finale_scans(config, scans, excluded))
         write_excluded(excluded, truth_path.parent)
         write_ground_truth(scans, config, counts, centers, truth_path, nose_counts)
     except (ConfigError, MeshError, MarkerPlacementError, ExportError, RuntimeError) as e:

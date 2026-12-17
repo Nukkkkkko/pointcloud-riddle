@@ -4,6 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>点群ビューア</title>
+    <!-- 見出しのフォント Dela Gothic One(SIL Open Font License 1.1)。使う文字の分だけ読み込まれる -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&display=swap" />
     <link rel="stylesheet" href="css/style.css" />
     <script type="importmap">
       {
@@ -21,6 +25,17 @@
     <aside id="panel" data-testid="panel">
       <header class="panel-header">
         <h1>点群ビューア <small class="pc-note">PC推奨</small></h1>
+        <button
+          id="help-button"
+          type="button"
+          aria-label="操作方法"
+          title="操作方法"
+          aria-haspopup="dialog"
+          aria-controls="help-dialog"
+          data-testid="help-button"
+        >
+          ？
+        </button>
         <button
           id="panel-toggle"
           type="button"
@@ -42,12 +57,12 @@
           <div class="row">
             <button id="focus-all-button" type="button" data-testid="focus-all-button">全体を見る</button>
           </div>
-          <p class="hint">ホイールで、マウスの位置に向かって寄ります。</p>
 
           <!-- 表示切替は、設定で intensity_switch のステージから出す(ステージ1は RGB のまま) -->
           <div id="color-mode" hidden data-testid="color-mode">
             <label class="row">
               表示切替
+              <span class="new-badge" data-testid="new-badge">NEW</span>
               <input
                 id="intensity-switch"
                 type="checkbox"
@@ -82,12 +97,6 @@
           <h2 id="align-heading">位置合わせ</h2>
           <p id="stage-hint" class="hint" data-testid="stage-hint"></p>
           <p id="next-pick" class="next-pick" data-testid="next-pick"></p>
-          <!-- 答えの欄は、全部のステージが済んだら出す。文言は manifest の finale.texts から入れる -->
-          <div id="answer-form" class="answer" hidden data-testid="answer-form">
-            <label id="answer-label" for="answer-input" data-testid="answer-label"></label>
-            <input id="answer-input" type="text" autocomplete="off" data-testid="answer-input" />
-            <button id="answer-button" type="button" data-testid="answer-button"></button>
-          </div>
           <div class="row">
             <button id="undo-button" type="button" data-testid="undo-button">1つ取り消す</button>
             <button id="reset-all-button" type="button" data-testid="reset-all-button">全部戻す</button>
@@ -96,6 +105,69 @@
         </section>
       </div>
     </aside>
+
+    <!-- 操作方法の窓。開いたときに出し、パネルの「？」でまた開く。謎の中身(何組選ぶとつながるか)は書かない -->
+    <dialog id="help-dialog" class="help" aria-labelledby="help-title" data-testid="help-dialog">
+      <div class="help-body">
+        <h2 id="help-title">操作方法</h2>
+        <h3>視点を動かす</h3>
+        <ul>
+          <li>
+            PC:左ドラッグで回す。右ドラッグ(または
+            Shift+左ドラッグ)で平行移動。ホイールでマウスの位置に向かって寄る・離れる。
+          </li>
+          <li>スマホ:1本指で回す。2本指で広げる・縮める・動かす。</li>
+        </ul>
+        <h3>マークを選ぶ</h3>
+        <ul>
+          <li>マークをクリック(タップ)して選びます。ドラッグしたときは選ばれません。</li>
+          <li>どのスキャンのマークを選ぶかはパネルに出ます。</li>
+          <li>間違えたら「1つ取り消す」、いまのステージを最初からやり直すなら「全部戻す」。</li>
+        </ul>
+        <h3>パネル</h3>
+        <ul>
+          <li>チェックでスキャンを出したり隠したりします。</li>
+          <li>「見る」でそのスキャンが、「全体を見る」で出ているスキャン全部が収まる位置に視点を戻します。</li>
+          <li>「点サイズ」で点の大きさを変えます。</li>
+          <li>「？」でこの説明をもう一度開けます。</li>
+        </ul>
+        <form method="dialog" class="help-actions">
+          <button type="submit" data-testid="help-close">閉じる</button>
+        </form>
+      </div>
+    </dialog>
+
+    <!-- 答えの欄は、全部のステージが済んだら、パネルとは別に画面の下(狭い画面では上)に出す。文言は manifest の finale.texts から入れる -->
+    <section id="answer-form" class="answer" hidden data-testid="answer-form">
+      <p id="answer-title" class="answer-title" data-testid="answer-title"></p>
+      <label id="answer-label" for="answer-input" data-testid="answer-label"></label>
+      <div class="answer-row">
+        <input id="answer-input" type="text" autocomplete="off" data-testid="answer-input" />
+        <button id="answer-button" type="button" data-testid="answer-button"></button>
+      </div>
+      <p id="answer-message" class="message" role="status" data-testid="answer-message"></p>
+    </section>
+
+    <!-- 正解したときに、画面に大きく出す文。少したつと消え、クリアのカードに替わる -->
+    <p id="finale-banner" class="big-banner" hidden data-testid="finale-banner"></p>
+
+    <!-- ステージが済んだときに大きく出す文(設定の cleared)。少したつと消え、次のステージの見出しと説明(stage-intro)に替わる -->
+    <p id="stage-banner" class="big-banner" hidden data-testid="stage-banner"></p>
+    <section id="stage-intro" class="stage-intro" hidden data-testid="stage-intro">
+      <p id="stage-intro-title" class="stage-intro-title"></p>
+      <p id="stage-intro-hint"></p>
+      <p id="stage-intro-notice" class="stage-intro-notice"></p>
+    </section>
+
+    <!-- クリアのカード。閉じると、画面の隅のボタン(clear-badge)だけが残り、押すとまた開く -->
+    <section id="clear-card" class="clear-card" hidden data-testid="clear-card">
+      <p id="clear-title" class="clear-title"></p>
+      <div class="clear-actions">
+        <a id="article-link" class="button-link" target="_blank" rel="noopener" data-testid="article-link"></a>
+        <button id="clear-close" type="button" data-testid="clear-close"></button>
+      </div>
+    </section>
+    <button id="clear-badge" class="clear-badge" type="button" hidden data-testid="clear-badge"></button>
 
     <!-- 通常のスクリプト:起動の失敗を受け取り、赤い帯で知らせる。
          script 要素の読み込み失敗(target が SCRIPT)と、起動直後に window へ届く例外

@@ -15,10 +15,11 @@ from pathlib import Path
 import numpy as np
 import open3d as o3d
 import pytest
-from helpers import box_target, grid_residuals, pose, two_boxes_target
+from helpers import box_target, finale_toml, grid_residuals, pose, solid_texture, two_boxes_target
+from PIL import Image
 
-from pcgen.cli import generate, main
-from pcgen.config import FinaleSpec, MarkerSpec, load_config, parse_config
+from pcgen.cli import finale_scans, generate, main
+from pcgen.config import FINALE_TEXTS, FinaleSpec, MarkerSpec, load_config, parse_config
 from pcgen.export import ExportError, write_excluded, write_ground_truth, write_scans
 from pcgen.finale import answer_hash
 from pcgen.markers import (
@@ -38,18 +39,33 @@ DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config.toml"
 POINT_RANGES = {"Red": (10_016, 15_022), "Green": (13_335, 20_001), "Blue": (13_157, 19_735)}
 # 段1の色の丸(本物は赤・黄・白、ダミーは桃と黒)。そのあとの印が、段2の印と、段3の星。
 DISCS = ("red", "yellow", "white", "pink", "black")
-# FR5.4、FR6: 段2の印と星の、塗った点数(印の名前 → スキャンの名前 → 点数)。Aの値は datagen/trials/it3_layout.py で確かめた値。
+# 段2の反射強度のダミー(光る3つ、弱い3つ)。datagen/trials/intensity_marks.py で置いた。
+INTENSITY_DUMMIES = (
+    "club_a_glow",
+    "triangle_st_glow",
+    "square_t_glow",
+    "circle_a_dim",
+    "diamond_st_dim",
+    "spade_t_dim",
+)
+# FR5.4、FR6: 段2の印と星の、塗った点数(印の名前 → スキャンの名前 → 点数)。場所は datagen/trials/polish_marks.py で選んだ。
 # 本物の3つは、Sで形をずらしたので(♠の場所はSで♥、♥の場所は♦、♦の場所は♠)、Sの値は、ずらしたあとの形で数えた値。
 STAGE_2_COUNTS = {
-    "spade": {"Red": 345, "Green": 449, "Blue": 0},
-    "heart": {"Red": 442, "Green": 247, "Blue": 0},
-    "diamond": {"Red": 255, "Green": 215, "Blue": 0},
-    "club_a": {"Red": 108, "Green": 0, "Blue": 0},
-    "heart_t": {"Red": 0, "Green": 0, "Blue": 476},
-    "circle_t": {"Red": 0, "Green": 0, "Blue": 135},
-    "square_a": {"Red": 102, "Green": 0, "Blue": 0},
-    "triangle_t": {"Red": 0, "Green": 0, "Blue": 147},
-    "star": {"Red": 0, "Green": 215, "Blue": 0},
+    "spade": {"Red": 231, "Green": 187, "Blue": 0},
+    "heart": {"Red": 278, "Green": 100, "Blue": 0},
+    "diamond": {"Red": 144, "Green": 176, "Blue": 0},
+    "club_a": {"Red": 172, "Green": 0, "Blue": 0},
+    "heart_t": {"Red": 0, "Green": 0, "Blue": 290},
+    "circle_t": {"Red": 0, "Green": 0, "Blue": 174},
+    "square_a": {"Red": 193, "Green": 0, "Blue": 0},
+    "triangle_t": {"Red": 0, "Green": 0, "Blue": 133},
+    "club_a_glow": {"Red": 206, "Green": 0, "Blue": 0},
+    "triangle_st_glow": {"Red": 0, "Green": 102, "Blue": 139},
+    "square_t_glow": {"Red": 0, "Green": 0, "Blue": 155},
+    "circle_a_dim": {"Red": 178, "Green": 0, "Blue": 0},
+    "diamond_st_dim": {"Red": 0, "Green": 101, "Blue": 138},
+    "spade_t_dim": {"Red": 0, "Green": 0, "Blue": 235},
+    "star": {"Red": 0, "Green": 100, "Blue": 0},
 }
 
 
@@ -165,7 +181,10 @@ def test_default_config_values_match_the_requirements(config):
         ("pink", "circle", True, ("Blue",)),
         ("black", "circle", True, ("Green",)),
     ]
-    assert {m.size_m for m in config.markers[:5]} == {0.1}  # 依頼者がビューアで確かめて決めた半径(5 cm)の直径
+    # 依頼者の希望(2026-12-13):印の大きさをそろえる。形の枠は22cmから18cmに小さくし、丸の直径はその0.8倍の14.4cm
+    assert {m.name: m.size_m for m in config.markers} == {
+        m.name: 0.144 if m.shape == "circle" else 0.18 for m in config.markers
+    }
     assert (config.marker_min_points, config.center_point_scale) == (12, 2.0)
     assert config.scan_gap_m == 0.5
     assert (config.grid_size_m, config.grid_step_m, config.grid_color) == (6.0, 0.5, (48, 54, 61))
@@ -175,19 +194,26 @@ def test_default_config_values_match_the_requirements(config):
         ("Green", "Red", (), 2.0),
     ]
     assert [s.cleared for s in config.stages] == [
-        "ステージ1クリア。",
-        "ステージ2クリア。",  # FR3.1: 「続きのステージは、まだありません。」は消す
+        "ステージ1クリア！",  # 依頼者の希望(2026-12-12):クリアの文を画面に大きく出すので「！」
+        "ステージ2クリア！",  # FR3.1: 「続きのステージは、まだありません。」は消す
     ]
+    # 依頼者の希望(2026-12-12):始まりの見出しと、表示切替が出たことの知らせ
+    assert [s.title for s in config.stages] == ["ステージ1", "ステージ2"]
+    assert [s.notice for s in config.stages] == ["", "表示切替が使えるようになりました。"]
     # 依頼者の直し(2026-12-11):説明の文はどちらのステージも同じ形。反射強度の切り替えは、ステージ2から出す。
-    assert [s.hint for s in config.stages] == ["つなげたい印を{base}、{moving}の順に選んでください。"] * 2
+    assert [s.hint for s in config.stages] == ["つなげたいマークを{base}、{moving}の順に選んでください。"] * 2
     assert [s.intensity_switch for s in config.stages] == [False, True]
-    assert not any("段" in s.hint + s.cleared for s in config.stages)  # 画面に出す言葉は「ステージ」
+    assert not any(
+        "段" in s.hint + s.cleared + s.title + s.notice for s in config.stages
+    )  # 画面に出す言葉は「ステージ」
     assert config.bright_intensity_min == 204
     scanners = {s.name: s for s in config.scanners}
     assert list(scanners) == ["Red", "Green", "Blue"]
     assert [scanners[n].color for n in scanners] == [(235, 110, 110), (110, 215, 120), (90, 150, 235)]
-    assert [scanners[n].yaw_deg for n in scanners] == [25, 140, 290]
-    assert [scanners[n].azimuth_deg for n in scanners] == [90, 135, 225]
+    # 依頼者の了承(2026-12-13):Green を 157.5°に回す(ツリーの面が、ステージ1の2台にもステージ2の2台にも正面寄りになる)。
+    # 向き(yaw)は、方位を回した分だけ戻して、スキャナ座標での見え方を前と同じにする。
+    assert [scanners[n].yaw_deg for n in scanners] == [25, 117.5, 290]
+    assert [scanners[n].azimuth_deg for n in scanners] == [90, 157.5, 225]
     assert all(s.distance_m == 3.5 and s.height_m == 1.0 for s in scanners.values())
 
 
@@ -198,17 +224,22 @@ def test_default_config_finale_has_the_three_answers_the_texture_and_the_screen_
     assert finale.texture_path == DEFAULT_CONFIG.parent / "assets" / "holiday" / "Textures" / "colormap.png"
     assert finale.texture_path.is_file()
     assert finale.texts == {
-        "label": "答え",
+        "title": "ステージ3",
+        "label": "隠れているものの正体を当てよう。",
         "button": "答える",
-        "correct": "正解です。",
+        "correct": "正解！",
         "wrong": "ちがうようです。",
         "unavailable": "このページでは答えを判定できません(https で開いてください)。",
+        "article": "解説を見る",
+        "close": "閉じる",
+        "badge": "クリアカード",
     }
+    assert finale.article_url == "https://qiita.com/Nukkkkkko/items/72723ed62814ec559d09"  # 解説の記事の、公開後の URL
     assert not any("段" in text for text in finale.texts.values())  # 画面に出す言葉は「ステージ」
 
 
 def test_default_config_stage_2_marks_the_star_and_the_nose_follow_the_requirements(config):
-    # FR5、FR5.2、FR6、FR7、FR3.3: 段2の印8つ(差し渡し22cm、奥行き10cm)、スキャンごとの色、星、鼻。
+    # FR5、FR5.2、FR6、FR7、FR3.3: 段2の印8つと反射強度のダミー6つ、スキャンごとの色、星、鼻。
     marks = {m.name: m for m in config.markers[5:]}
     assert list(marks) == [
         "spade",
@@ -219,23 +250,41 @@ def test_default_config_stage_2_marks_the_star_and_the_nose_follow_the_requireme
         "circle_t",
         "square_a",
         "triangle_t",
+        *INTENSITY_DUMMIES,
         "star",
     ]
     # スキャンごとの色(♦は反射強度だけの印なので、色がない)。形や場所は、点数と一直線の確かめが縛っている。
     assert {name: m.colors for name, m in marks.items()} == {
         "spade": {"Red": (0, 200, 255), "Green": (150, 30, 200)},
-        "heart": {"Red": (0, 160, 150), "Green": (20, 90, 255)},
+        "heart": {"Red": (0, 160, 150), "Green": (90, 40, 0)},
         "diamond": {},
         "club_a": {"Red": (110, 60, 20)},
         "heart_t": {"Blue": (220, 0, 110)},
         "circle_t": {"Blue": (170, 110, 40)},
         "square_a": {"Red": (200, 240, 60)},
         "triangle_t": {"Blue": (120, 10, 20)},
+        **{name: {} for name in INTENSITY_DUMMIES},
         "star": {"Green": (255, 150, 30)},
     }
-    assert [m.name for m in config.markers if m.intensity is not None] == ["diamond"]
+    assert [m.name for m in config.markers if m.intensity is not None] == ["diamond", *INTENSITY_DUMMIES]
     assert marks["diamond"].intensity == 250 and marks["star"].center_point is False
+    # 依頼者の希望(2026-12-14):反射強度に切り替えたとき、光るのが本物の♦と鼻だけだと分かりやすすぎるので、ダミーを足す。
+    # 光るダミーは、最も明るい色になる値以上(♦と同じ明るさに見える)。弱いマークは、ふつうの点(最大139)より下の値。
+    # どれも、ステージ2の片方の側(Red だけ、または Green と Blue)にだけ写るので、本物の組にならない。
+    dummies = [marks[n] for n in INTENSITY_DUMMIES]
+    assert all(m.dummy for m in dummies)
+    assert [m.intensity >= config.bright_intensity_min for m in dummies] == [True] * 3 + [False] * 3
+    assert all(set(m.visible_in) in ({"Red"}, {"Green", "Blue"}, {"Blue"}) for m in dummies)
     assert all(m.center_point for m in config.markers if m.name != "star")
+    # 依頼者の確かめ(2026-12-13)のあと:どの印も、ツリーの1枚の面の正面から型抜きする。奥行きは、段の奥まで届かない6cm。
+    assert {m.depth_m for m in config.markers} == {0.06}
+    # 向きは、中心が乗る面の向き(22.5°+45°×k。中心の方角との差が22.5°以内)。黒だけは、Sだけに写る所が幹の前にしかない。
+    for m in config.markers:
+        if m.name == "black":
+            assert m.direction_deg == 105.0
+            continue
+        azimuth = np.degrees(np.arctan2(m.center[2], m.center[0]))
+        assert m.direction_deg % 45 == 22.5 and abs((m.direction_deg - azimuth + 180) % 360 - 180) < 22.5, m.name
     nose = config.nose
     assert (nose.object, nose.scans, nose.intensity) == ("reindeer", ("Green", "Blue"), 255)
     assert nose.texture_path == DEFAULT_CONFIG.parent / "assets" / "holiday" / "Textures" / "colormap.png"
@@ -316,12 +365,33 @@ def test_every_point_has_the_scanner_base_color_except_the_painted_markers(confi
 
 
 def test_only_the_intensity_marker_and_the_nose_reach_the_brightest_intensity(config, scans, truth):
-    # FR3.3、AC2: 反射強度が最も明るい色になる値(204)以上の点は、♦の点(A、S)と、鼻の点(S、T)だけ。ほかの点は204未満。
-    diamond = {m["name"]: m for m in truth[0]["markers"]}["diamond"]["painted"]
+    # FR3.3、AC2: 反射強度が最も明るい色になる値(204)以上の点は、♦と光るダミーの点と、鼻の点(S、T)だけ。ほかの点は204未満。
+    glowing = [m for m in truth[0]["markers"] if (m["intensity"] or 0) >= config.bright_intensity_min]
+    assert [m["name"] for m in glowing] == ["diamond", "club_a_glow", "triangle_st_glow", "square_t_glow"]
     for name, scan_ in scans.items():
         bright = int((scan_["intensity"] >= config.bright_intensity_min).sum())
-        assert bright == diamond[name] + truth[0]["nose"][name], name
+        assert bright == sum(m["painted"][name] for m in glowing) + truth[0]["nose"][name], name
     assert (scans["Green"]["intensity"] == 255).sum() == truth[0]["nose"]["Green"]  # 鼻は255、♦は250
+    # ビューアは押した点と同じ値の印を選ぶので、反射強度だけの印の値の点は、どのスキャンでも、その印が塗った点だけ。
+    for m in truth[0]["markers"]:
+        if m["intensity"] is not None:
+            for name, scan_ in scans.items():
+                assert (scan_["intensity"] == m["intensity"]).sum() == m["painted"][name], (m["name"], name)
+
+
+def test_dim_marks_are_well_below_the_ordinary_points_around_them(config, scans, truth):
+    # 依頼者の希望(2026-12-14):ほかの部分より弱いマーク。写るスキャンごとに、中心から30cm以内の塗っていない点の
+    # 反射強度の中央値と比べて、半分以下(いまは0.3倍前後。0.6倍では明暗の幅に紛れて見えなかった)。
+    dim = [
+        m for m in truth[0]["markers"] if m["intensity"] is not None and m["intensity"] < config.bright_intensity_min
+    ]
+    assert [m["name"] for m in dim] == ["circle_a_dim", "diamond_st_dim", "spade_t_dim"]
+    for m in dim:
+        for name, center in m["centers"].items():
+            scan_ = scans[name]
+            near = np.linalg.norm(scan_["points"] - center, axis=1) < 0.3
+            around = scan_["intensity"][near & (scan_["intensity"] != m["intensity"])]
+            assert m["intensity"] <= 0.5 * np.median(around), (m["name"], name)
 
 
 def test_ground_truth_scanner_positions_follow_azimuth_distance_and_height(config, truth):
@@ -354,7 +424,7 @@ def test_every_marker_shows_in_its_scans_only_and_the_stage_2_counts_are_the_agr
 
 
 def test_discs_are_at_least_34_cm_apart_and_22_cm_from_the_stage_2_and_3_marks(config):
-    # FR3.5: 色の丸どうしの間は34cm以上(ダミーも含めた5つ)。段2・段3の印(差し渡し22cm)からは、丸も、印どうしも22cm以上
+    # FR3.5: 色の丸どうしの間は34cm以上(ダミーも含めた5つ)。段2・段3の印(差し渡し18cm)からは、丸も、印どうしも22cm以上
     # (印の型抜きが重なると、塗る点が重なって止まる)。
     centers = {m.name: np.array(m.center) for m in config.markers}
     discs = [centers[n] for n in DISCS]
@@ -373,7 +443,7 @@ def test_the_real_triples_make_a_triangle_with_no_small_angle(config):
 
 
 def test_every_wrong_way_of_pairing_is_over_twice_the_threshold_and_the_real_pairing_is_exact(config, truth):
-    # FR10、FR10.3: 偽の組み方のずれの最小は、どのステージも境の値(2mm)の2倍以上(いまの配置で約7.7mmと約11.9mm。
+    # FR10、FR10.3: 偽の組み方のずれの最小は、どのステージも境の値(2mm)の2倍以上(いまの配置で約13.3mmと約4.8mm。
     # その値は、画面に出す記録のテストで確かめる)。本物の3組(正解ファイルのステージの real_markers)は1mm以下。
     # 本物の3組は、正解ファイルの中心の点を、基準・動かすそれぞれのスキャナ座標のまま、3点ずつ重ねて測る
     # (ステージ2の基準は S)。偽の組み方の側(pairing_sides)の位置は、印の中心(共通の座標)。
@@ -398,10 +468,12 @@ def test_ground_truth_has_the_real_pairs_of_both_stages(truth):
 
 
 def test_generate_stops_when_a_wrong_pairing_is_too_close(config):
-    # FR10: 境の値を、最小のずれ(ステージ1は約7.7mm)の2倍より大きい 10mm にすると、ステージと組み方を含むエラーで止まる。
-    stages = tuple(dataclasses.replace(s, threshold_mm=10.0) for s in config.stages)
-    with pytest.raises(PairingError, match=r"ステージ1.*境の値 10 mm"):
-        generate(dataclasses.replace(config, stages=stages))
+    # FR10: 境の値の2倍が最小のずれ(ステージ1は約13.3mm、ステージ2は約4.8mm)より大きいと、ステージと組み方を含むエラーで止まる。
+    # 10mm(2倍は20mm)では先に調べるステージ1で、4mm(2倍は8mm)ではステージ1を通ってステージ2で止まる。
+    for threshold, stage in ((10.0, "ステージ1"), (4.0, "ステージ2")):
+        stages = tuple(dataclasses.replace(s, threshold_mm=threshold) for s in config.stages)
+        with pytest.raises(PairingError, match=rf"{stage}.*境の値 {threshold:g} mm"):
+            generate(dataclasses.replace(config, stages=stages))
 
 
 def test_cli_prints_the_error_and_exits_1_when_a_wrong_pairing_is_too_close(tmp_path, capsys, monkeypatch):
@@ -439,18 +511,19 @@ def test_center_points_are_the_marker_centers_in_scanner_coordinates_and_within_
             points = scans[name]["points"][marker_points(specs[marker["name"]], scans[name])]
             assert np.linalg.norm(points - center, axis=1).min() <= 0.05, (marker["name"], name)
             checked += 1
-    # 色の丸:本物3つ × 2つのスキャン、ダミー2つ × 1つ。段2の印:♠♥♦ × 2つ、ダミー5つ × 1つ。星は中心の点がない。
-    assert checked == 8 + 6 + 5
+    # 色の丸:本物3つ × 2つのスキャン、ダミー2つ × 1つ。段2の印:♠♥♦ × 2つ、ダミー5つ × 1つ。
+    # 反射強度のダミー:Green と Blue の2つ × 2つ、ほかの4つ × 1つ。星は中心の点がない。
+    assert checked == 8 + 6 + 5 + 8
 
 
 def test_manifest_gives_every_painted_mark_a_center_point_and_never_says_which_is_real(built, config, truth):
     # NFR2、FR3.2、FR4: 中心の点は、ダミーにも本物と同じ形で付く(スキャンごとに、写った印すべて。星は付かない)。
-    # 本物かダミーかは、星と鼻がどこにあるかも、manifest に出ない。♦の中心の点だけが、match が "intensity"
-    # (色はスキャナのベース色、反射強度は♦の値)。
+    # 本物かダミーかは、星と鼻がどこにあるかも、manifest に出ない。反射強度だけの印の中心の点は、match が "intensity"
+    # (色はスキャナのベース色、反射強度はその印の値)。
     manifest_path = built[0] / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     centers = {s["name"]: s["centers"] for s in manifest["scans"]}
-    assert {name: len(c) for name, c in centers.items()} == {"Red": 5, "Green": 7, "Blue": 7}
+    assert {name: len(c) for name, c in centers.items()} == {"Red": 7, "Green": 9, "Blue": 11}
     assert all(set(c) == {"position", "color", "intensity", "match"} for s in centers.values() for c in s)
     assert not re.search(r"dummy|real|本物|ダミー|star|星|nose|鼻", manifest_path.read_text(encoding="utf-8"))
     base_colors = {s.name: list(s.color) for s in config.scanners}
@@ -460,12 +533,15 @@ def test_manifest_gives_every_painted_mark_a_center_point_and_never_says_which_i
                 m["centers"][name],
                 base_colors[name] if m["intensity"] is not None else list(m["colors"][name]),
                 "intensity" if m["intensity"] is not None else "color",
+                m["intensity"],
             )
             for m in truth[0]["markers"]
             if name in m["centers"]
         )
-        assert [(c["position"], c["color"], c["match"]) for c in found] == expected
-    assert {c["intensity"] for s in centers.values() for c in s if c["match"] == "intensity"} == {250}
+        assert [
+            (c["position"], c["color"], c["match"], c["intensity"] if c["match"] == "intensity" else None)
+            for c in found
+        ] == expected
 
 
 def test_manifest_has_the_stage_and_point_scale_of_the_config(config, built):
@@ -480,6 +556,8 @@ def test_manifest_has_the_stage_and_point_scale_of_the_config(config, built):
             "hint": s.hint,
             "cleared": s.cleared,
             "intensity_switch": s.intensity_switch,
+            "title": s.title,
+            "notice": s.notice,
         }
         for s in config.stages
     ]
@@ -516,33 +594,40 @@ def test_reindeer_points_land_on_the_reindeer_under_the_ground_truth_transform(r
         assert distance_to(deer, target, points).max() < 0.01, name
 
 
-FINALE_COUNTS = {"Red": 8_692, "Green": 6_135, "Blue": 2_046}
+FINALE_COUNTS = {"Red": 8_692, "Green": 4_713 + 48, "Blue": 2_046 + 36}  # 外した点 + 残した鼻の点
 
 
 def test_viewer_output_has_the_model_colored_reindeer_points_and_the_hashes_of_the_answers(config, built, finale):
-    # FR1、FR1.4、FR2.2、FR3: スキャンごとに finale_<名前>.bin。点数は既定の設定で 8,692、6,135、2,046。
+    # FR1、FR1.4、FR2.2、FR3: スキャンごとに finale_<名前>.bin。点数は既定の設定で、外した点と残した鼻の点を足した数。
     # manifest の finale は、scans、hashes(受け付ける表記ごとに1つ)、texts だけ。表記そのものは入らない。
     manifest = json.loads((built[0] / "manifest.json").read_text(encoding="utf-8"))
-    assert set(manifest["finale"]) == {"scans", "hashes", "texts"}
+    assert set(manifest["finale"]) == {"scans", "hashes", "texts", "article_url"}
     assert {name: entry["count"] for name, entry in finale.items()} == FINALE_COUNTS
     assert [entry["file"] for entry in finale.values()] == ["finale_Red.bin", "finale_Green.bin", "finale_Blue.bin"]
     assert all(set(e) == {"name", "file", "count", "offsets"} for e in manifest["finale"]["scans"])
     assert manifest["finale"]["hashes"] == [answer_hash(a) for a in config.finale.answers]
     assert manifest["finale"]["texts"] == config.finale.texts
+    assert manifest["finale"]["article_url"] == config.finale.article_url
 
 
 def test_finale_points_keep_the_reindeer_coordinates_and_intensity_but_have_the_model_colors(
-    config, finale, reindeer, truth
+    config, finale, reindeer, scans, truth
 ):
-    # FR1.1、FR1.2: 座標と反射強度は、正解ファイルの場所のトナカイの点(外した点)と同じ。色はスキャナのベース色ではなく、
-    # テクスチャにある色(トナカイの毛や角など、1色ではない)。
+    # FR1.1、FR1.2: 座標と反射強度は、正解ファイルの場所のトナカイの点(外した点)と同じ。そのあとに、スキャンに残した鼻の点
+    # (反射強度が鼻の値の点)を、同じ座標と反射強度で足す(答えのあとは、鼻もモデルの色で重ねて出す)。
+    # 色はスキャナのベース色ではなく、テクスチャにある色(トナカイの毛や角など、1色ではない)。
     palette = {tuple(c) for c in read_texture(config.finale.texture_path).reshape(-1, 3)}
     for spec in config.scanners:
-        written, dropped = finale[spec.name], reindeer[spec.name]
-        assert np.array_equal(written["points"], dropped["points"]), spec.name
-        assert np.array_equal(written["intensity"], dropped["intensity"]), spec.name
+        written, dropped, kept = finale[spec.name], reindeer[spec.name], scans[spec.name]
+        nose = kept["intensity"] == config.nose.intensity
+        for key in ("points", "intensity"):
+            assert np.array_equal(written[key], np.concatenate([dropped[key], kept[key][nose]])), spec.name
         colors = {tuple(c) for c in written["colors"]}
         assert colors <= palette and spec.color not in colors and len(colors) > 1, spec.name
+        # 足した鼻の点は、正解ファイルの鼻の点数だけあり(Red は0)、どれも鼻の赤(設定の nose の色の範囲。鼻の三角形はこの範囲で決める)
+        added = written["colors"][len(dropped["points"]) :]
+        assert len(added) == truth[0]["nose"][spec.name], spec.name
+        assert np.all((added >= config.nose.color_min) & (added <= config.nose.color_max)), spec.name
 
     # FR1.1: どの点にどの色が付くか。正解の変換で共通の座標に直した点の、最も近い面のテクスチャの色と、完全に一致する点が
     # 6割以上(点にはノイズがあり、面の境目では隣の面の色になるので、全部は一致しない。いまの実装で約0.8)。
@@ -556,6 +641,12 @@ def test_finale_points_keep_the_reindeer_coordinates_and_intensity_but_have_the_
         u, v = (hit["primitive_uvs"].numpy()[:, i : i + 1] for i in (0, 1))
         expected = texture_colors(model.texture, (1 - u - v) * corner[:, 0] + u * corner[:, 1] + v * corner[:, 2])
         assert np.all(expected == finale[name]["colors"], axis=1).mean() >= 0.6, name
+
+
+def test_finale_scans_add_no_points_without_a_nose(config, cube_scans):
+    # [nose] のない設定では、finale は外した点だけ(スキャンの点から何も足さない)。
+    result = finale_scans(dataclasses.replace(config, nose=None), cube_scans, cube_scans)
+    assert [len(r.points) for r in result] == [len(s.points) for s in cube_scans]
 
 
 def test_viewer_output_never_has_the_answer_words_in_the_manifest_or_the_file_names(config, built):
@@ -581,8 +672,10 @@ def test_viewer_output_never_has_the_answer_words_in_the_manifest_or_the_file_na
 
 def test_an_empty_finale_scan_gets_an_empty_file_and_no_finale_is_written_without_one(tmp_path, cube_scans):
     # FR1.4: 点が0のスキャンも、空のファイルと点数0。finale を渡さない(設定に finale がない)ときは、項目もファイルも書かない。
-    texts = dict.fromkeys(("label", "button", "correct", "wrong", "unavailable"), "文")
-    spec = FinaleSpec(answers=("ヒミツ",), texture_path=tmp_path / "t.png", texts=texts)
+    texts = dict.fromkeys(FINALE_TEXTS, "文")
+    spec = FinaleSpec(
+        answers=("ヒミツ",), texture_path=tmp_path / "t.png", texts=texts, article_url="https://example.com/"
+    )
     plain = parse_config(CUBE_CONFIG, tmp_path)  # 印なし
     nothing = cube_scans[2].select(np.zeros(len(cube_scans[2].points), dtype=bool))
     write_scans(cube_scans, tmp_path / "with", dataclasses.replace(plain, finale=spec), {}, finale=[nothing])
@@ -644,10 +737,10 @@ def test_same_config_gives_identical_bytes_and_logs_the_counts(config, built, sc
         expected.append(f"印 {m['name']}{'(ダミー)' if m['dummy'] else ''}: 塗った点 {painted}")
     # そのあとに、スキャンごとの鼻の点の数が出る。
     expected.append("鼻の点: " + " ".join(f"{n}={c}" for n, c in truth[0]["nose"].items()))
-    # 最後に、ステージごとに、偽の組み方のずれの最小(mm。FR10.3 の約7.7mmと約11.9mm)が出る。前に Open3D の警告が出ることがある。
+    # 最後に、ステージごとに、偽の組み方のずれの最小(mm。FR10.3 の約13.3mmと約4.8mm)が出る。前に Open3D の警告が出ることがある。
     lines = capsys.readouterr().out.splitlines()
     stage_lines = lines[len(lines) - len(config.stages) :]
-    assert stage_lines == ["ステージ1:偽の組み方のずれの最小 7.7 mm", "ステージ2:偽の組み方のずれの最小 11.9 mm"]
+    assert stage_lines == ["ステージ1:偽の組み方のずれの最小 13.3 mm", "ステージ2:偽の組み方のずれの最小 4.8 mm"]
     assert lines[len(lines) - len(config.stages) - len(expected) : len(lines) - len(config.stages)] == expected
 
 
@@ -720,6 +813,17 @@ def test_cli_reports_a_model_error_with_the_offending_item(tmp_path, capsys):
     code = main(["--config", str(config_path), "--out", str(tmp_path / "data")])
     assert code == 1
     assert "object.anchor" in capsys.readouterr().err
+
+
+def test_cli_stops_and_writes_nothing_without_finale(tmp_path, capsys):
+    # R-01: [finale] がないと、ビューアが読めない manifest(答えの欄の項目がない)になるので、項目名を示して止める。
+    config_path = write_cube_config(tmp_path, ["A", "B"])  # [finale] は末尾にあるので、その手前で切る
+    config_path.write_text(config_path.read_text(encoding="utf-8").split("[finale]")[0], encoding="utf-8")
+    site, out = tmp_path / "site", tmp_path / "out"
+    code = main(["--config", str(config_path), "--out", str(site), "--ground-truth", str(out / "ground_truth.json")])
+    assert code == 1
+    assert re.search(r"エラー.*\[finale\]", capsys.readouterr().err)
+    assert not site.exists() and not out.exists()  # 何も書かない
 
 
 # ---- 書き出し(合成した箱) ----
@@ -821,6 +925,8 @@ def test_manifest_has_stages_point_scale_and_centers_in_coordinate_order_without
             "hint": "選ぶ",
             "cleared": "済み",
             "intensity_switch": False,
+            "title": "",
+            "notice": "",
         }
     ]
     assert (manifest["center_point_scale"], manifest["scan_gap_m"]) == (2.5, 0.8)
@@ -991,7 +1097,15 @@ def test_generate_stops_when_excluding_leaves_no_points(tmp_path):
 
 def write_cube_config(tmp_path, visible_in):
     """立方体の +x の面に印1つを置く設定ファイル。印はスキャナ A(0°)と B(45°)に写り、C(90°。面の裏側)には写らない。"""
-    (tmp_path / "cube.obj").write_text(box_obj("cube", (1.0, 1.0, 1.0), (-0.5, 0.0, -0.5), 1), encoding="utf-8")
+    # [finale] のテクスチャを引けるように、どの頂点にも同じUVを付ける(答えのあとに出す点は、外す物がないので0点)。
+    obj = re.sub(
+        r"^f (\d+) (\d+) (\d+)$",
+        r"f \1/1 \2/1 \3/1",
+        box_obj("cube", (1.0, 1.0, 1.0), (-0.5, 0.0, -0.5), 1),
+        flags=re.MULTILINE,
+    )
+    (tmp_path / "cube.obj").write_text("vt 0.5 0.5\n" + obj, encoding="utf-8")
+    Image.fromarray(solid_texture()).save(tmp_path / "cube.png")
     scanners = "".join(
         f'[[scanner]]\nname="{name}"\nazimuth_deg={azimuth}\ndistance_m=3\nheight_m=0.5\ncolor=[200,200,200]\n'
         for name, azimuth in (("A", 0), ("B", 45), ("C", 90))
@@ -1003,7 +1117,8 @@ def write_cube_config(tmp_path, visible_in):
         "[scan]\nangular_step_deg = 0.5\njitter_deg = 0.0\n"
         '[[stage]]\nbase = "B"\nmoving = "C"\nreveal = []\nthreshold_mm = 20.0\nhint = ""\ncleared = ""\n'
         '[[marker]]\nname = "red"\nshape = "circle"\ncenter = [0.5, 0.5, 0.0]\nradius_m = 0.1\n'
-        f"direction_deg = 0.0\ndepth_m = 0.05\ncolor = [230, 25, 75]\nvisible_in = {json.dumps(visible_in)}\n{scanners}",
+        f"direction_deg = 0.0\ndepth_m = 0.05\ncolor = [230, 25, 75]\nvisible_in = {json.dumps(visible_in)}\n{scanners}"
+        + finale_toml("cube.png"),
         encoding="utf-8",
     )
     return path

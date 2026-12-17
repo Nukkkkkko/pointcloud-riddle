@@ -87,7 +87,7 @@ test('最後に選んだ点から1つずつ取り消せる(FR3.5)', () => {
   assert.equal(session.undo().ok, true);
   assert.equal(session.undo().ok, true);
   assert.equal(session.picks.length, 0);
-  assert.equal(session.undo().ok, false); // もう取り消せる点がない
+  assert.deepEqual(session.undo(), { ok: false, reason: '取り消せるマークがありません。' }); // 画面の言葉は「マーク」(点は見せない)
 });
 
 test('1 cm以内の点は拒否され、理由が返り、記録されない(FR3.5)', () => {
@@ -98,7 +98,7 @@ test('1 cm以内の点は拒否され、理由が返り、記録されない(FR3
 
   const tooClose = session.pickPoint('A', [0.005, 0, 0]);
   assert.equal(tooClose.ok, false);
-  assert.match(tooClose.reason, /ほぼ同じ場所/);
+  assert.match(tooClose.reason, /すでに選んだマークとほぼ同じ場所/);
   assert.equal(session.picks.length, 2);
   assert.equal(session.pickPoint('A', [0.02, 0, 0]).ok, true); // 2 cm なら受け付ける
 });
@@ -122,7 +122,7 @@ test('一直線に近い3点は拒否され、理由が返り、スキャンは�
   session.pickPoint('B', moving[1]);
   const collinear = session.pickPoint('A', base[2]);
   assert.equal(collinear.ok, false);
-  assert.match(collinear.reason, /一直線/);
+  assert.match(collinear.reason, /3つのマークがほぼ一直線/);
   assert.equal(session.picks.length, 4);
 
   // 動かす側の3点が一直線のときも拒否される。
@@ -190,7 +190,7 @@ test('基準の側の重複(1 cm以内)と一直線の確かめは、スキャ�
 
   const collinear = session.pickPoint('B', [2, 0.01, 0]); // BとAの点をまたいで一直線
   assert.equal(collinear.ok, false);
-  assert.match(collinear.reason, /一直線/);
+  assert.match(collinear.reason, /3つのマークがほぼ一直線/);
   assert.equal(session.picks.length, 4);
 });
 
