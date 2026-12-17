@@ -55,16 +55,16 @@ class ScanResult:
 
     def select(self, mask: np.ndarray) -> ScanResult:
         """mask が真の点だけを集めた ScanResult(元の並びのまま)。"""
-        return ScanResult(
-            name=self.name,
-            pose=self.pose,
-            points=self.points[mask],
-            colors=self.colors[mask],
-            intensity=self.intensity[mask],
-            exact_world=self.exact_world[mask],
-            normals_world=self.normals_world[mask],
-            object_ids=self.object_ids[mask],
-        )
+        return replace(self, **{f: getattr(self, f)[mask] for f in POINT_FIELDS})
+
+
+# 点ごとの配列の項目(ScanResult に足したら、ここにも足す)
+POINT_FIELDS = ("points", "colors", "intensity", "exact_world", "normals_world", "object_ids")
+
+
+def concat(first: ScanResult, second: ScanResult) -> ScanResult:
+    """first のあとに second の点を並べた ScanResult(名前と姿勢は first のもの)。"""
+    return replace(first, **{f: np.concatenate([getattr(first, f), getattr(second, f)]) for f in POINT_FIELDS})
 
 
 def split_by_objects(result: ScanResult, excluded_ids: Iterable[int]) -> tuple[ScanResult, ScanResult]:

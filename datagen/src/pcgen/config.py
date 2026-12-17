@@ -87,7 +87,8 @@ class FinaleSpec:
 
     answers: tuple[str, ...]  # 受け付ける表記(書いたまま。ハッシュにするときに正規化する)
     texture_path: Path  # トナカイの点の色を引くテクスチャ
-    texts: dict[str, str]  # 画面の文(label、button、correct、wrong、unavailable)
+    texts: dict[str, str]  # 画面の文(FINALE_TEXTS)
+    article_url: str  # クリアのカードの「解説を見る」の行き先(https の URL)
 
 
 @dataclass(frozen=True)
@@ -101,6 +102,8 @@ class StageSpec:
     hint: str
     cleared: str  # 段が済んだときの文(画面に出す)
     intensity_switch: bool  # この段から、RGB と反射強度の切り替えを画面に出す(済んだあとも出したまま)
+    title: str = ""  # 段の始まりに画面に出す見出し(空なら出さない)
+    notice: str = ""  # 段の始まりに、説明と一緒に出す知らせの文(空なら出さない)
 
 
 @dataclass(frozen=True)
@@ -351,7 +354,7 @@ def _parse_nose(table: dict, base_dir: Path, known: set[str]) -> NoseSpec:
     )
 
 
-FINALE_TEXTS = ("label", "button", "correct", "wrong", "unavailable")
+FINALE_TEXTS = ("title", "label", "button", "correct", "wrong", "unavailable", "article", "close", "badge")
 
 
 def _parse_finale(table: dict, base_dir: Path) -> FinaleSpec:
@@ -371,13 +374,13 @@ def _parse_finale(table: dict, base_dir: Path) -> FinaleSpec:
                 f"{where}.answers[{i}]: answers[{seen[normalized]}] と、正規化すると同じ表記です(値: {answer!r})"
             )
         seen[normalized] = i
-    for key in ("texture", *FINALE_TEXTS):
+    for key in ("texture", "article_url", *FINALE_TEXTS):
         value = _required(table, key, where)
         if not isinstance(value, str) or not value.strip():
             raise ConfigError(f"{where}.{key}: 空でない文字列である必要があります(値: {value!r})")
-    # 画面の文は、公開する manifest にそのまま入る。答えの分かる言葉があったら止める(NFR2)。
+    # 画面の文と解説の URL は、公開する manifest にそのまま入る。答えの分かる言葉があったら止める(NFR2)。
     secrets = {normalize_answer(a) for a in answers} | {"reindeer"}
-    for key in FINALE_TEXTS:
+    for key in (*FINALE_TEXTS, "article_url"):
         if any(secret in normalize_answer(table[key]) for secret in secrets):
             raise ConfigError(
                 f"{where}.{key}: 受け付ける表記か reindeer を含む文は、公開する manifest に入るため使えません"
@@ -385,7 +388,16 @@ def _parse_finale(table: dict, base_dir: Path) -> FinaleSpec:
     texture_path = base_dir / table["texture"]
     if not texture_path.is_file():
         raise ConfigError(f"{where}.texture: ファイルが見つかりません({texture_path})")
-    return FinaleSpec(answers=tuple(answers), texture_path=texture_path, texts={k: table[k] for k in FINALE_TEXTS})
+    if not table["article_url"].startswith("https://"):
+        raise ConfigError(
+            f"{where}.article_url: https:// で始まる URL である必要があります(値: {table['article_url']!r})"
+        )
+    return FinaleSpec(
+        answers=tuple(answers),
+        texture_path=texture_path,
+        texts={k: table[k] for k in FINALE_TEXTS},
+        article_url=table["article_url"],
+    )
 
 
 def _parse_stage(index: int, table: dict, known: set[str]) -> StageSpec:
@@ -415,7 +427,12 @@ def _parse_stage(index: int, table: dict, known: set[str]) -> StageSpec:
     intensity_switch = table.get("intensity_switch", False)
     if not isinstance(intensity_switch, bool):
         raise ConfigError(f"{where}.intensity_switch: true か false である必要があります(値: {intensity_switch!r})")
-    return StageSpec(base, moving, reveal, _positive(table, "threshold_mm", where), hint, cleared, intensity_switch)
+    title, notice = table.get("title", ""), table.get("notice", "")
+    for key, value in [("title", title), ("notice", notice)]:
+        if not isinstance(value, str):
+            raise ConfigError(f"{where}.{key}: 文字列である必要があります(値: {value!r})")
+    threshold = _positive(table, "threshold_mm", where)
+    return StageSpec(base, moving, reveal, threshold, hint, cleared, intensity_switch, title, notice)
 
 
 def _parse_object_names(obj: dict, key: str) -> tuple[str, ...]:
@@ -518,12 +535,18 @@ def parse_config(data: dict, base_dir: Path) -> Config:
     if isinstance(bright, bool) or not isinstance(bright, int) or not 1 <= bright <= 255:
         raise ConfigError(f"bright_intensity_min: 1〜255の整数である必要があります(値: {bright!r})")
     nose = _parse_nose(data["nose"], base_dir, scanner_names) if "nose" in data else None
-    # 反射強度でだけ見える印と鼻の値は、最も明るい色になる値以上(それ未満の点は、ふつうの点)。
+    # 反射強度でだけ見える印の値は、印ごとに違う値にする(ビューアは、押した点と同じ値の印を選ぶ)。
+    # 最も明るい色になる値以上なら光る印、それ未満なら、ふつうの点と同じくらいの弱い印(ふつうの点は、その値からずらす)。
+    first_with = {}
     for i, m in enumerate(parsed_markers):
-        if m.intensity is not None and m.intensity < bright:
+        if m.intensity is None:
+            continue
+        if m.intensity in first_with:
+            j = first_with[m.intensity]
             raise ConfigError(
-                f"marker[{i}].intensity: bright_intensity_min({bright})以上である必要があります(値: {m.intensity})"
+                f"marker[{i}].intensity: marker[{j}]({parsed_markers[j].name})と同じ値です(値: {m.intensity})"
             )
+        first_with[m.intensity] = i
     if nose is not None:
         if nose.intensity < bright:
             raise ConfigError(
@@ -534,9 +557,11 @@ def parse_config(data: dict, base_dir: Path) -> Config:
                 f"nose.object: 外す物(object.exclude)にある物である必要があります(値: {nose.object!r}。外す物: {list(exclude)})"
             )
         # 鼻の値の点は、印として見分けない。反射強度でだけ見える印と同じ値だと、見分けられなくなる。
-        for i, m in enumerate(parsed_markers):
-            if m.intensity == nose.intensity:
-                raise ConfigError(f"nose.intensity: marker[{i}]({m.name})の反射強度と同じ値です(値: {nose.intensity})")
+        if nose.intensity in first_with:
+            i = first_with[nose.intensity]
+            raise ConfigError(
+                f"nose.intensity: marker[{i}]({parsed_markers[i].name})の反射強度と同じ値です(値: {nose.intensity})"
+            )
 
     return Config(
         seed=seed,

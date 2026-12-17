@@ -141,6 +141,20 @@ def check_bright_intensity(scans: list[ScanResult], limit: int, nose_id: int) ->
             )
 
 
+def free_marker_intensities(scans: list[ScanResult], values: set[int]) -> None:
+    """ふつうの点のうち、反射強度が印の値(values)の点を、下の値(下も印の値なら、さらに下)にずらす。印を塗る前に呼ぶ。
+
+    最も明るい色になる値より弱い印は、ふつうの点と同じ値になりうる。ビューアは押した点と同じ値の印を選ぶので、
+    その値の点は、その印の点だけにする。1つ下の値にずらすだけなので、見た目は変わらない。
+    """
+    for value in sorted(values):
+        below = value - 1
+        while below in values:
+            below -= 1
+        for scan in scans:
+            scan.intensity[scan.intensity == value] = below
+
+
 def check_nose(nose: NoseSpec, counts: dict[str, int], min_points: int) -> None:
     """鼻を残すスキャンで、鼻の点が min_points 以上なければ止まる。counts はスキャンの名前 → 鼻の点の数。"""
     for name in nose.scans:

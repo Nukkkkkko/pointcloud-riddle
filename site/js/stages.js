@@ -8,14 +8,16 @@ import { AlignSession } from './session.js';
 // 判定の結果(applied か rejected)の文言。
 function resultMessage({ applied, errorMm }) {
   const mm = errorMm.toFixed(1);
-  return applied ? `つながりました(ずれ ${mm} mm)。` : `つながりませんでした(ずれ ${mm} mm)。点を選び直してください。`;
+  return applied
+    ? `つながりました(ずれ ${mm} mm)。`
+    : `つながりませんでした(ずれ ${mm} mm)。マークを選び直してください。`;
 }
 
 // 状態の行(FR6.1)。scans のうち visibleNames の分だけを数える。
 export function statusText(scans, visibleNames) {
   const shown = scans.filter((s) => visibleNames.includes(s.name));
   const points = shown.reduce((sum, s) => sum + s.count, 0);
-  return `${shown.length} つのスキャン、合計 ${points.toLocaleString('ja-JP')} 点`;
+  return `${shown.length} つのスキャン 合計 ${points.toLocaleString('ja-JP')} 点`;
 }
 
 export class StageFlow {
@@ -69,7 +71,9 @@ export class StageFlow {
 
   guide() {
     const next = this.nextPick();
-    return next ? `次に選ぶ点:スキャン ${next.scans.join('と')} の点 ${next.pair}/${next.total}` : this.stage.cleared;
+    return next
+      ? `次に選ぶマーク:スキャン ${next.scans.join('と')} のマーク ${next.pair}/${next.total}`
+      : this.stage.cleared;
   }
 
   // 点(位置合わせの座標。いまの変換をかけた、置き場所を除くスキャナ座標)を1つ選ぶ。全部済んだあとは何も選ばず { ok: false }(理由はなし)。

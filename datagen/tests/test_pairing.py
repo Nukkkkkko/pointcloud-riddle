@@ -84,11 +84,20 @@ def test_a_triangle_is_left_out_just_under_10_degrees_and_kept_just_over(side, a
     assert (worst_pairing(points(base), points(moving)) is None) is left_out
 
 
-def stub_config(stages, markers):
-    """設定の代わり。stages は (基準, 動かす, 境の値)、markers は印の名前 → (中心, 中心の点があるスキャン)。"""
+def stub_config(stages, markers, switch_from=None, intensity_only=()):
+    """設定の代わり。stages は (基準, 動かす, 境の値)、markers は印の名前 → (中心, 中心の点があるスキャン)。
+
+    switch_from は、表示切替を出す最初のステージの番号(0から。None は出さない)。intensity_only は、反射強度だけの印の名前。
+    """
     return SimpleNamespace(
-        stages=[SimpleNamespace(base=b, moving=m, threshold_mm=t) for b, m, t in stages],
-        markers=[SimpleNamespace(name=name, center=center) for name, (center, _) in markers.items()],
+        stages=[
+            SimpleNamespace(base=b, moving=m, threshold_mm=t, intensity_switch=i == switch_from)
+            for i, (b, m, t) in enumerate(stages)
+        ],
+        markers=[
+            SimpleNamespace(name=name, center=center, intensity=250 if name in intensity_only else None)
+            for name, (center, _) in markers.items()
+        ],
     ), {name: {scan: np.zeros(3) for scan in scans} for name, (_, scans) in markers.items()}
 
 
@@ -140,6 +149,21 @@ def test_stage_2_takes_the_linked_scans_as_the_base_and_counts_a_marker_once():
     assert (sorted(b1), sorted(m1)) == (["m1", "m3"], ["m1", "m2", "m4"])
     assert (sorted(b2), sorted(m2)) == (["m1", "m2", "m3", "m4"], ["m4"])
     assert np.allclose(b2["m3"], (2.0, 0.0, 0.0))
+
+
+def test_an_intensity_only_marker_counts_from_the_stage_that_shows_the_intensity_switch():
+    # 依頼者の希望(2026-12-14)で、反射強度だけのダミーを、ステージ1でつなぐ2つのスキャン(B と C)の両方に写る所にも置く。
+    # 反射強度だけの印は、表示切替が出るステージ(ここではステージ2)からしか選べないので、それより前のステージの組み方には入れない
+    # (入れると、同じ印どうしの、ずれのない組み方ができて止まる)。表示切替は、済んだあとも出したままなので、ステージ3にも入る。
+    markers = {"m1": ((0.0, 0.0, 0.0), "BC"), "m2": ((1.0, 0.0, 0.0), "BC"), "m3": ((2.0, 0.0, 0.0), "A")}
+    stages = [("B", "C", 1.0), ("C", "A", 1.0), ("B", "D", 1.0)]
+    config, centers = stub_config(stages, markers, switch_from=1, intensity_only={"m1", "m3"})
+    sides = pairing_sides(config, centers)
+    assert [(sorted(base), sorted(moving)) for base, moving in sides] == [
+        (["m2"], ["m2"]),
+        (["m1", "m2"], ["m3"]),
+        (["m1", "m2", "m3"], []),
+    ]
 
 
 @pytest.mark.parametrize(

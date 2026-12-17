@@ -71,7 +71,7 @@ test('3点がほぼ一直線だと、向きが決まらないのでエラーに�
     [1, 0, 0],
     [2, 0, 0],
   ];
-  assert.throws(() => fitRigidTransform(line, line), /一直線/);
+  assert.throws(() => fitRigidTransform(line, line), { message: '選んだマークがほぼ一直線で、向きが決まりません' });
 });
 
 test('点の個数が合わない・3組に満たないときはエラーになる', () => {

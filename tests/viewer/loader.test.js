@@ -31,6 +31,8 @@ const STAGE = {
   hint: '説明文',
   cleared: 'クリア文',
   intensity_switch: true,
+  title: '見出し',
+  notice: '知らせ',
 };
 const GRID = { size_m: 6, step_m: 0.5, color: [48, 54, 61] };
 const PICK = { band_m: 0.05, px: { mouse: 6, pen: 8, touch: 14 } };
@@ -42,11 +44,12 @@ function finaleEntry(name, n) {
 }
 
 const HASH = '0123456789abcdef'.repeat(4);
-const TEXT_KEYS = ['label', 'button', 'correct', 'wrong', 'unavailable'];
+const TEXT_KEYS = ['title', 'label', 'button', 'correct', 'wrong', 'unavailable', 'article', 'close', 'badge'];
 const FINALE = {
   scans: [finaleEntry('A', 1), finaleEntry('B', 0)],
   hashes: [HASH, 'f'.repeat(64)],
   texts: Object.fromEntries(TEXT_KEYS.map((k) => [k, `${k}の文`])),
+  article_url: 'https://example.com/article',
 };
 
 // 段1つと中心の点の大きさのある、いまの形の manifest。over で項目を差し替える。
@@ -123,6 +126,20 @@ test('manifestとバイナリを読み、位置・色・反射強度の型付き
   assert.ok(scan.positions instanceof Float32Array && scan.colors instanceof Uint8Array);
 });
 
+test('データを作り直したあとも古いファイルを使わないよう、どのファイルもサーバーに確かめてから読む', async () => {
+  const seen = [];
+  const files = fakeFetch(goodFiles());
+  await loadScans('data', (url, init) => {
+    seen.push([url, init?.cache]);
+    return files(url);
+  });
+  assert.ok(seen.length > 1);
+  assert.deepEqual(
+    seen.filter(([, cache]) => cache !== 'no-cache'),
+    [],
+  );
+});
+
 test('manifestと大きさが合わないバイナリはエラーになり、ファイル名が入る(R-05)', async () => {
   const files = goodFiles({ 'data/scan_A.bin': { buffer: new ArrayBuffer(31) } });
   await assert.rejects(loadScans('data', fakeFetch(files)), (e) => {
@@ -196,12 +213,18 @@ test('段・中心の点の大きさ・スキャンごとの中心の点を読�
       hint: '説明文',
       cleared: 'クリア文',
       intensitySwitch: true,
+      title: '見出し',
+      notice: '知らせ',
     },
   ]);
   // false もそのまま渡す(段ごとに値を読んでいる)
   const offManifest = { json: manifest({ stages: [{ ...STAGE, intensity_switch: false }] }) };
   const off = await loadScans('data', fakeFetch(goodFiles({ 'data/manifest.json': offManifest })));
   assert.equal(off.stages[0].intensitySwitch, false);
+  // 見出しと知らせの文は空でもよい(既定の設定のステージ1は知らせの文がない)
+  const emptyManifest = { json: manifest({ stages: [{ ...STAGE, title: '', notice: '' }] }) };
+  const empty = await loadScans('data', fakeFetch(goodFiles({ 'data/manifest.json': emptyManifest })));
+  assert.deepEqual([empty.stages[0].title, empty.stages[0].notice], ['', '']);
   assert.equal(centerPointScale, 2);
   assert.equal(scanGapM, 0.5);
   assert.deepEqual(grid, { sizeM: 6, stepM: 0.5, color: [48, 54, 61] });
@@ -226,6 +249,8 @@ test('manifestの段が、知らないスキャン名・名前の重なり・形
     [{ ...STAGE, intensity_switch: 'yes' }, /intensity_switch/],
     [{ ...STAGE, intensity_switch: 1 }, /intensity_switch/],
     [{ ...STAGE, intensity_switch: null }, /intensity_switch/], // undefined ではないので古い形式でなく、形の誤りで止まる
+    [{ ...STAGE, title: 3 }, /stages\[0\]\.title/],
+    [{ ...STAGE, notice: 3 }, /stages\[0\]\.notice/],
   ];
   for (const [stage, pattern] of bad) await rejectsManifest(manifest({ stages: [stage] }), pattern);
 });
@@ -308,7 +333,9 @@ test('stages・center_point_scale・centers のどれかがない古い manifest
     manifest({ stages: [{ ...STAGE, cleared: undefined }] }),
     // イテレーション3の途中のデータ:段に intensity_switch がない
     manifest({ stages: [{ ...STAGE, intensity_switch: undefined }] }),
-    // イテレーション5の途中までのデータ:finale がない
+    // イテレーション5の途中までのデータ:finale がない、段に title と notice がない
+    manifest({ stages: [{ ...STAGE, title: undefined }] }),
+    manifest({ stages: [{ ...STAGE, notice: undefined }] }),
     manifest({ finale: undefined }),
   ];
   for (const json of cases) await rejectsManifest(json, /古い形式.*finale/);
@@ -318,6 +345,7 @@ test('finale を読み、トナカイの点を、スキャンと同じ形(名前
   const { finale } = await loadScans('data', fakeFetch(goodFiles()));
   assert.deepEqual(finale.hashes, FINALE.hashes);
   assert.deepEqual(finale.texts, FINALE.texts);
+  assert.equal(finale.articleUrl, FINALE.article_url);
   assert.deepEqual(
     finale.scans.map(({ name, count }) => [name, count]),
     [
@@ -351,11 +379,13 @@ test('finale の項目の形が正しくないときは、項目名を含むエ�
     ]),
     [f({ texts: { ...FINALE.texts, wrong: '' } }), /finale\.texts\.wrong/],
     [f({ texts: null }), /finale\.texts/],
+    [f({ article_url: undefined }), /finale\.article_url/],
+    [f({ article_url: 'http://example.com/' }), /finale\.article_url/],
+    [f({ article_url: 'javascript:alert(1)' }), /finale\.article_url/],
     [f({ scans: 'A' }), /finale\.scans/],
     [f({ scans: [finaleEntry('Z', 1)] }), /finale\.scans\[0\]\.name.*scans にない/],
     [f({ scans: [finaleEntry('A', 1), finaleEntry('A', 1)] }), /finale\.scans\[1\]\.name.*重なって/],
     [f({ scans: [{ ...finaleEntry('A', 2), count: 1 }] }), /finale\.scans\[0\]\.offsets/],
   ];
-  assert.equal(Object.keys(FINALE.texts).length, 5);
   for (const [json, pattern] of bad) await rejectsManifest(json, pattern);
 });

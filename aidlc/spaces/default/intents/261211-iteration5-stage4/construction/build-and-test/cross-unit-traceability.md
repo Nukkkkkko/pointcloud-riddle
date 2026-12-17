@@ -15,7 +15,7 @@
 | FR2.3 | あり | code-generation | `datagen/src/pcgen/config.py` |
 | FR3.1 | あり | code-generation | `datagen/config.toml` |
 | FR3.2 | あり | code-generation | `datagen/config.toml` |
-| FR4 | あり | code-generation | `site/js/stages.js` |
+| FR4 | あり(依頼者の確かめのあと、欄をパネルの外に出し、クリアのカードと視点の1周を足した) | code-generation、build-and-test | `site/js/stages.js`、`site/js/main.js`、`site/js/viewer.js`、`site/css/style.css` |
 | FR5.1 | あり | code-generation | `site/js/finale.js` |
 | FR5.2 | あり | code-generation | `site/js/main.js` |
 | FR5.3 | あり | code-generation | `tests/viewer/stages.test.js` |
