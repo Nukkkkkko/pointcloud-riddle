@@ -81,10 +81,10 @@ export class AlignSession {
     const turn = this.picks.length % 2;
     const sameSide = this.picks.filter((_, i) => i % 2 === turn).map((p) => p.point);
     if (sameSide.some((p) => distance(p, point) < MIN_POINT_SEPARATION_M)) {
-      return reject('すでに選んだ点とほぼ同じ場所です(1 cm以内)。別の場所を選んでください。');
+      return reject('すでに選んだマークとほぼ同じ場所です(1 cm以内)。別の場所を選んでください。');
     }
     if (sameSide.length === 2 && minTriangleAngleDeg(sameSide[0], sameSide[1], point) < MIN_TRIANGLE_ANGLE_DEG) {
-      return reject('3点がほぼ一直線に並んでいて、向きが決まりません。別の場所を選んでください。');
+      return reject('3つのマークがほぼ一直線に並んでいて、向きが決まりません。別の場所を選んでください。');
     }
     this.picks.push({ scan, point: [...point] });
     if (this.picks.length < PAIRS_REQUIRED * 2) return { ok: true, applied: false, picked: this.picks.length };
@@ -93,7 +93,7 @@ export class AlignSession {
 
   // 最後に選んだ点を1つ取り消す。取り消す点がなければ ok: false。
   undo() {
-    if (this.picks.length === 0) return reject('取り消せる点がありません。');
+    if (this.picks.length === 0) return reject('取り消せるマークがありません。');
     this.picks.pop();
     return { ok: true };
   }
@@ -115,7 +115,7 @@ export class AlignSession {
       fit = fitRigidTransform(movingPoints, basePoints);
     } catch (e) {
       this.picks.pop();
-      return reject(`${e.message}。最後の点を選び直してください。`);
+      return reject(`${e.message}。最後のマークを選び直してください。`);
     }
     const errorMm = meanErrorMm(fit, movingPoints, basePoints);
     if (errorMm > this.thresholdMm) {

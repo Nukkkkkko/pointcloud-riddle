@@ -53,8 +53,22 @@ function setupPanelToggle() {
   if (window.matchMedia('(max-width: 700px)').matches) button.click();
 }
 
+// 操作方法の窓:開いたときに出し、パネルの「？」でまた開く。窓の外(暗い所)を押しても閉じる
+// (押したときも窓の外のときだけ。窓の中から外へドラッグしたときは閉じない)。
+function setupHelp() {
+  const help = $('help-dialog');
+  $('help-button').addEventListener('click', () => help.showModal());
+  let downOutside = false;
+  help.addEventListener('pointerdown', (e) => (downOutside = e.target === help));
+  help.addEventListener('click', (e) => {
+    if (downOutside && e.target === help) help.close();
+  });
+  help.showModal();
+}
+
 function main() {
   setupPanelToggle();
+  setupHelp();
   let viewer;
   try {
     viewer = new PointViewer($('viewport'));
@@ -164,7 +178,7 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick, 
   });
   $('undo-button').addEventListener('click', () => {
     const result = session.undo();
-    setMessage(result.ok ? '最後に選んだ点を取り消しました。' : result.reason, result.ok ? '' : 'error');
+    setMessage(result.ok ? '最後に選んだマークを取り消しました。' : result.reason, result.ok ? '' : 'error');
     refresh();
   });
   $('reset-all-button').addEventListener('click', () => {
@@ -265,7 +279,10 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick, 
     }
     const hit = viewer.pickPoint(expected.scans, clientX, clientY, pointerType);
     if (!hit) {
-      setMessage(`スキャン ${names} の色のついた印に当たりませんでした。印の上をもう一度選んでください。`, 'warn');
+      setMessage(
+        `スキャン ${names} の色のついたマークに当たりませんでした。マークの上をもう一度選んでください。`,
+        'warn',
+      );
       return;
     }
     const { index, stage } = flow;
@@ -281,7 +298,10 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick, 
 
   refresh();
   viewer.focus(flow.visibleScans());
-  showStage('intro');
+  // 最初の操作方法の窓を閉じてから、ステージ1の見出しと説明を出す(窓の裏で消えてしまわないように)
+  const help = $('help-dialog');
+  if (help.open) help.addEventListener('close', () => showStage('intro'), { once: true });
+  else showStage('intro');
 }
 
 main();

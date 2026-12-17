@@ -158,7 +158,7 @@ export function fitRigidTransform(moving, base) {
     for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) h[r][c] += p[r] * q[c];
   });
   const svd = svd3(h);
-  if (!svd) throw new Error('対応点がほぼ一直線で、向きが決まりません');
+  if (!svd) throw new Error('選んだマークがほぼ一直線で、向きが決まりません');
   const d = Math.sign(det3(svd.v) * det3(svd.u)) || 1;
   const vd = svd.v.map((row) => [row[0], row[1], row[2] * d]);
   const rotation = mulMat(vd, transpose(svd.u));

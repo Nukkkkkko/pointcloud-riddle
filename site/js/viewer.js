@@ -375,7 +375,9 @@ export class PointViewer {
     const el = this.renderer.domElement;
     let down = null;
     el.addEventListener('pointerdown', (e) => {
-      down = e.isPrimary ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
+      // 右ボタン(平行移動)や中ボタンで押したときは、選ばない
+      const primary = e.isPrimary && (e.pointerType !== 'mouse' || e.button === 0);
+      down = primary ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
     });
     el.addEventListener('pointercancel', () => (down = null));
     el.addEventListener('pointerup', (e) => {

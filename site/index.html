@@ -26,6 +26,17 @@
       <header class="panel-header">
         <h1>点群ビューア <small class="pc-note">PC推奨</small></h1>
         <button
+          id="help-button"
+          type="button"
+          aria-label="操作方法"
+          title="操作方法"
+          aria-haspopup="dialog"
+          aria-controls="help-dialog"
+          data-testid="help-button"
+        >
+          ？
+        </button>
+        <button
           id="panel-toggle"
           type="button"
           aria-expanded="true"
@@ -46,7 +57,6 @@
           <div class="row">
             <button id="focus-all-button" type="button" data-testid="focus-all-button">全体を見る</button>
           </div>
-          <p class="hint">ホイールで、マウスの位置に向かって寄ります。</p>
 
           <!-- 表示切替は、設定で intensity_switch のステージから出す(ステージ1は RGB のまま) -->
           <div id="color-mode" hidden data-testid="color-mode">
@@ -95,6 +105,37 @@
         </section>
       </div>
     </aside>
+
+    <!-- 操作方法の窓。開いたときに出し、パネルの「？」でまた開く。謎の中身(何組選ぶとつながるか)は書かない -->
+    <dialog id="help-dialog" class="help" aria-labelledby="help-title" data-testid="help-dialog">
+      <div class="help-body">
+        <h2 id="help-title">操作方法</h2>
+        <h3>視点を動かす</h3>
+        <ul>
+          <li>
+            PC:左ドラッグで回す。右ドラッグ(または
+            Shift+左ドラッグ)で平行移動。ホイールでマウスの位置に向かって寄る・離れる。
+          </li>
+          <li>スマホ:1本指で回す。2本指で広げる・縮める・動かす。</li>
+        </ul>
+        <h3>マークを選ぶ</h3>
+        <ul>
+          <li>マークをクリック(タップ)して選びます。ドラッグしたときは選ばれません。</li>
+          <li>どのスキャンのマークを選ぶかはパネルに出ます。</li>
+          <li>間違えたら「1つ取り消す」、いまのステージを最初からやり直すなら「全部戻す」。</li>
+        </ul>
+        <h3>パネル</h3>
+        <ul>
+          <li>チェックでスキャンを出したり隠したりします。</li>
+          <li>「見る」でそのスキャンが、「全体を見る」で出ているスキャン全部が収まる位置に視点を戻します。</li>
+          <li>「点サイズ」で点の大きさを変えます。</li>
+          <li>「？」でこの説明をもう一度開けます。</li>
+        </ul>
+        <form method="dialog" class="help-actions">
+          <button type="submit" data-testid="help-close">閉じる</button>
+        </form>
+      </div>
+    </dialog>
 
     <!-- 答えの欄は、全部のステージが済んだら、パネルとは別に画面の下(狭い画面では上)に出す。文言は manifest の finale.texts から入れる -->
     <section id="answer-form" class="answer" hidden data-testid="answer-form">

@@ -185,7 +185,7 @@ def test_default_config_values_match_the_requirements(config):
     assert [s.title for s in config.stages] == ["ステージ1", "ステージ2"]
     assert [s.notice for s in config.stages] == ["", "表示切替が使えるようになりました。"]
     # 依頼者の直し(2026-12-11):説明の文はどちらのステージも同じ形。反射強度の切り替えは、ステージ2から出す。
-    assert [s.hint for s in config.stages] == ["つなげたい印を{base}、{moving}の順に選んでください。"] * 2
+    assert [s.hint for s in config.stages] == ["つなげたいマークを{base}、{moving}の順に選んでください。"] * 2
     assert [s.intensity_switch for s in config.stages] == [False, True]
     assert not any(
         "段" in s.hint + s.cleared + s.title + s.notice for s in config.stages
