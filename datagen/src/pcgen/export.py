@@ -108,7 +108,7 @@ def write_scans(
 ) -> None:
     """スキャンごとのバイナリと manifest.json(段、中心の点の大きさ、スキャンごとの中心の点を含む)を out_dir に書く。
 
-    finale(モデルの色を付けた、外したトナカイの点)があれば、スキャンごとに finale_<名前>.bin と、
+    finale(モデルの色を付けた、外したトナカイの点と、スキャンに残した鼻の点)があれば、スキャンごとに finale_<名前>.bin と、
     manifest の finale(scans、受け付ける表記のハッシュ、画面の文)も書く。表記そのものは書かない。
     """
     for scan in scans:

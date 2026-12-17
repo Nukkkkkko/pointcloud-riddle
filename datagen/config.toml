@@ -62,13 +62,16 @@ pick_px_touch = 14
 # hint: 位置合わせの欄の上に出す説明(仮の文)。cleared: 段が済んだときに出す文(仮の文)。画面に出す言葉は「ステージ」を使う。
 # hint の {base}、{moving} は、ビューアが base、moving のスキャン名に入れ替える(ほかの {名前} は書けない)。
 # intensity_switch: この段から、RGB と反射強度の切り替えを画面に出す(書かなければ出さない。済んだあとも出したまま)。
+# title: 段の始まりに画面に出す見出し。notice: そのとき説明と一緒に出す知らせの文。どちらも書かなければ出さない(仮の文)。
+#   cleared は、パネルの文と、画面に大きく出す文の両方に使う。
 [[stage]]
 base = "Blue"
 moving = "Green"
 reveal = ["Red"]
 threshold_mm = 2.0
 hint = "つなげたい印を{base}、{moving}の順に選んでください。"
-cleared = "ステージ1クリア。"
+cleared = "ステージ1クリア！"
+title = "ステージ1"
 
 [[stage]]
 base = "Green"
@@ -76,22 +79,26 @@ moving = "Red"
 reveal = []
 threshold_mm = 2.0
 hint = "つなげたい印を{base}、{moving}の順に選んでください。"
-cleared = "ステージ2クリア。"
+cleared = "ステージ2クリア！"
 intensity_switch = true
+title = "ステージ2"
+notice = "表示切替が使えるようになりました。"
 
 # ステージ4(ステージ2が済んだあとの、答える最後のステージ)。どれも仮の値で、あとから差し替えられる。
 #   answers: 受け付ける答えの表記。ビューアは、入力を「NFKC → 半角の空白・タブ・CR・LF だけを前後から除く → 英字を小文字」にそろえて照らす。
 #     そろえたあとに空になる表記や、同じになる表記が2つあると止まる(ひらがなとカタカナは別の表記)。
 #     公開するデータ(manifest)には、そろえた表記の SHA-256 だけを書き、表記そのものは書かない。
 #   texture: 答えたあとに出すトナカイの点の色を引くテクスチャ。このファイルからの相対パス
-#   label、button: 答えの入力欄のラベルと、判定するボタン
+#   title、label、button: 答えの欄の見出し、入力欄のラベル(このステージの説明を兼ねる)、判定するボタン。
+#     答えの欄は、ステージ2の大きな文のあとに出す
 #   correct、wrong: 正解と間違いのときに出す文
 #   unavailable: ブラウザが答えを判定できない(https でない所で開いた)ときに出す文
 # 画面に出す言葉は「ステージ」を使う。
 [finale]
 answers = ["トナカイ", "となかい", "reindeer"]
 texture = "assets/holiday/Textures/colormap.png"
-label = "答え"
+title = "ステージ3"
+label = "隠れているものの正体を当てよう。"
 button = "答える"
 correct = "正解！"
 wrong = "ちがうようです。"
@@ -105,6 +112,7 @@ article_url = "https://qiita.com/"
 
 # トナカイの鼻。トナカイ(exclude の物)のうち、箱に入り、テクスチャの色が範囲に入る三角形を鼻とし、scans のスキャンだけに残す
 # (ほかのスキャンでは、外すトナカイの点と一緒に外す)。残した鼻の点は、ベース色のまま、反射強度を intensity にする。
+# 答えのあとに出すトナカイの点(finale)には、残した鼻の点もモデルの色で足し、スキャンの鼻の点に重ねて出す。
 #   texture: 鼻を見分けるためにだけ読むテクスチャ(点の色はベース色のまま)
 #   box_min、box_max: 鼻の箱(共通の座標。m)。キットの座標の箱(x -0.06〜0.06、y 0.64〜0.75、z 0.35〜0.46)を、
 #     assets/holiday/SOURCE.md の倍率0.8、y軸まわり-163.3°の回転、移動(0.002, 0, 1.175)で移し、軸に沿う箱で包んだ値(小数第3位まで外へ丸めた)
@@ -119,11 +127,15 @@ color_max = [255, 100, 100]
 scans = ["Green", "Blue"]
 intensity = 255
 
-# 印は、1つずつ書く。最初は段1の色の丸(本物は赤・黄・白、ダミーは桃と黒)。場所は仮の値で、
-# datagen/trials/it2_discs.py で選んだ(段2・段3の印の場所を空け、互いに離し、偽の組のずれが境の値の2倍以上になり、
-# TやSのどの3つの中心の点を選んでも一直線(ビューアは三角形の最小の角が10°未満)にならないように)。
-# そのあとが、段2の印(スート。本物は♠、♥、♦、ダミーは♣、♥、四角、丸、三角)と、段3の星。場所と大きさは仮の値で、
-# datagen/trials/it3_layout.py で確かめた(どの印も、差し渡し22cm、型抜きの奥行き10cm)。
+# 印は、1つずつ書く。最初は段1の色の丸(本物は赤・黄・白、ダミーは桃と黒)。そのあとが、段2の印(スート。本物は♠、♥、♦、
+# ダミーは♣、♥、四角、丸、三角)と、段3の星。場所は仮の値で、datagen/trials/polish_marks.py で選んだ。
+#   印はどれもツリーの1枚の面の正面(その面の向きの方角)から型抜きし(理由は docs/concept.md)、
+#   面の境の角や段差にまたがらず、上の段のふちに隠れて欠けない場所に置く(黒だけは、Sだけに写る所が幹の前にしかない)。
+#   段1の丸は202.5°の面(TとSから正面寄り)、段2の本物は112.5°の面(AとSから正面寄り)に置く。
+#   段2・段3の印の場所を空け、互いに離し、偽の組のずれが境の値の2倍以上になり、本物3つの三角形の最小の角が30°以上で、
+#   段1の丸5つのうち、TやSに写るどの3つの中心の点を選んでも一直線(ビューアは三角形の最小の角が10°未満)にならないようにした。
+# 大きさは、形の枠の差し渡し18cm、丸の直径はその0.8倍の14.4cm(依頼者の希望で、全体をそろえて小さくした。2026-12-13)。
+# 型抜きの奥行きは、段の奥まで届かない6cm。
 # 作業用の名前:Red = A、Green = S、Blue = T。名前の後ろの a、t、s は、その印が写るスキャン。
 # 色は、スキャナのベース色とも、ほかの印とも違う色にする(重なると止まる)。
 #   name: 正解ファイルとエラーで印を指す名前(重ならない)
@@ -146,10 +158,10 @@ intensity = 255
 [[marker]]
 name = "red"
 shape = "circle"
-center = [-0.292, 1.122, -0.205]
-radius_m = 0.05
-direction_deg = 180.0
-depth_m = 0.12
+center = [-0.399, 0.674, -0.066]
+radius_m = 0.072
+direction_deg = 202.5
+depth_m = 0.06
 color = [230, 25, 75]
 dummy = false
 visible_in = ["Blue", "Green"]
@@ -157,10 +169,10 @@ visible_in = ["Blue", "Green"]
 [[marker]]
 name = "yellow"
 shape = "circle"
-center = [-0.401, 0.719, 0.143]
-radius_m = 0.05
-direction_deg = 180.0
-depth_m = 0.12
+center = [-0.301, 1.103, -0.211]
+radius_m = 0.072
+direction_deg = 202.5
+depth_m = 0.06
 color = [255, 225, 25]
 dummy = false
 visible_in = ["Blue", "Green"]
@@ -168,10 +180,10 @@ visible_in = ["Blue", "Green"]
 [[marker]]
 name = "white"
 shape = "circle"
-center = [-0.551, 0.446, -0.122]
-radius_m = 0.05
-direction_deg = 180.0
-depth_m = 0.12
+center = [-0.466, 0.489, -0.365]
+radius_m = 0.072
+direction_deg = 202.5
+depth_m = 0.06
 color = [255, 255, 255]
 dummy = false
 visible_in = ["Blue", "Green"]
@@ -181,10 +193,10 @@ visible_in = ["Blue", "Green"]
 [[marker]]
 name = "pink"
 shape = "circle"
-center = [0.166, 0.439, -0.530]
-radius_m = 0.05
-direction_deg = 157.5
-depth_m = 0.12
+center = [-0.049, 0.882, -0.429]
+radius_m = 0.072
+direction_deg = 247.5
+depth_m = 0.06
 color = [255, 150, 210]
 dummy = true
 visible_in = ["Blue"]
@@ -192,10 +204,10 @@ visible_in = ["Blue"]
 [[marker]]
 name = "black"
 shape = "circle"
-center = [-0.048, 0.255, 0.113]
-radius_m = 0.05
-direction_deg = 157.5
-depth_m = 0.12
+center = [-0.069, 0.059, 0.165]
+radius_m = 0.072
+direction_deg = 105.0
+depth_m = 0.06
 color = [80, 80, 80]
 dummy = true
 visible_in = ["Green"]
@@ -206,10 +218,10 @@ visible_in = ["Green"]
 [[marker]]
 name = "spade"
 shape = { Red = "spade", Green = "heart" }
-center = [-0.157, 0.908, 0.394]
-size_m = 0.22
+center = [-0.075, 0.790, 0.366]
+size_m = 0.18
 direction_deg = 112.5
-depth_m = 0.10
+depth_m = 0.06
 color = { Red = [0, 200, 255], Green = [150, 30, 200] }
 dummy = false
 visible_in = ["Red", "Green"]
@@ -217,10 +229,10 @@ visible_in = ["Red", "Green"]
 [[marker]]
 name = "heart"
 shape = { Red = "heart", Green = "diamond" }
-center = [-0.070, 1.283, 0.303]
-size_m = 0.22
+center = [-0.057, 1.212, 0.265]
+size_m = 0.18
 direction_deg = 112.5
-depth_m = 0.10
+depth_m = 0.06
 color = { Red = [0, 160, 150], Green = [20, 90, 255] }
 dummy = false
 visible_in = ["Red", "Green"]
@@ -229,10 +241,10 @@ visible_in = ["Red", "Green"]
 [[marker]]
 name = "diamond"
 shape = { Red = "diamond", Green = "spade" }
-center = [0.130, 0.834, 0.404]
-size_m = 0.22
+center = [-0.270, 0.909, 0.348]
+size_m = 0.18
 direction_deg = 112.5
-depth_m = 0.10
+depth_m = 0.06
 intensity = 250
 dummy = false
 visible_in = ["Red", "Green"]
@@ -241,10 +253,10 @@ visible_in = ["Red", "Green"]
 [[marker]]
 name = "club_a"
 shape = "club"
-center = [0.46, 0.55, 0.24]
-size_m = 0.22
-direction_deg = 45.0
-depth_m = 0.10
+center = [0.082, 1.700, 0.176]
+size_m = 0.18
+direction_deg = 67.5
+depth_m = 0.06
 color = { Red = [110, 60, 20] }
 dummy = true
 visible_in = ["Red"]
@@ -252,22 +264,22 @@ visible_in = ["Red"]
 [[marker]]
 name = "heart_t"
 shape = "heart"
-center = [-0.14, 0.79, -0.34]
-size_m = 0.22
-direction_deg = 225.0
-depth_m = 0.10
+center = [-0.212, 0.678, -0.338]
+size_m = 0.18
+direction_deg = 247.5
+depth_m = 0.06
 color = { Blue = [220, 0, 110] }
 dummy = true
 visible_in = ["Blue"]
 
-# 丸は、差し渡しではなく半径で書く(8.8 cm。ほかの形の枠の差し渡し22cmの、0.8倍の半分)。
+# 丸は、差し渡しではなく半径で書く。
 [[marker]]
 name = "circle_t"
 shape = "circle"
-center = [0.17, 0.74, -0.34]
-radius_m = 0.088
-direction_deg = 225.0
-depth_m = 0.10
+center = [-0.052, 1.698, -0.187]
+radius_m = 0.072
+direction_deg = 247.5
+depth_m = 0.06
 color = { Blue = [170, 110, 40] }
 dummy = true
 visible_in = ["Blue"]
@@ -275,10 +287,10 @@ visible_in = ["Blue"]
 [[marker]]
 name = "square_a"
 shape = "square"
-center = [0.25, 1.22, 0.08]
-size_m = 0.22
-direction_deg = 45.0
-depth_m = 0.10
+center = [0.151, 1.041, 0.313]
+size_m = 0.18
+direction_deg = 67.5
+depth_m = 0.06
 color = { Red = [200, 240, 60] }
 dummy = true
 visible_in = ["Red"]
@@ -286,22 +298,23 @@ visible_in = ["Red"]
 [[marker]]
 name = "triangle_t"
 shape = "triangle"
-center = [0.0, 1.34, -0.36]
-size_m = 0.22
-direction_deg = 225.0
-depth_m = 0.10
+center = [-0.173, 1.385, -0.281]
+size_m = 0.18
+direction_deg = 247.5
+depth_m = 0.06
 color = { Blue = [120, 10, 20] }
 dummy = true
 visible_in = ["Blue"]
 
-# 段3の星:Aの方角(90°)から型抜きする。Aには写らず(Aの影の奥)、Sにだけ写る。中心の点は付けない(選べない)。
+# 段3の星:トナカイの目線の先(鼻から目線の向きに進んでツリーに当たる所)に置く。Aには写らず(Aの影の奥)、Sにだけ写る。
+# 中心の点は付けない(選べない)。
 [[marker]]
 name = "star"
 shape = "star"
-center = [-0.102, 0.461, 0.565]
-size_m = 0.22
-direction_deg = 90.0
-depth_m = 0.10
+center = [-0.106, 0.591, 0.471]
+size_m = 0.18
+direction_deg = 112.5
+depth_m = 0.06
 color = { Green = [255, 150, 30] }
 center_point = false
 dummy = false
@@ -312,6 +325,9 @@ visible_in = ["Green"]
 # azimuth_deg: 原点の周りの方位、distance_m: 水平距離、height_m: 高さ。
 # yaw_deg: スキャナの水平方向の向き。省くと seed から決める。
 # color: ベース色(RGB)。省くとテクスチャの色になる。
+# Red(A)は、トナカイの角の影がツリーに残る正面の位置から動かさない。Green(S)は、Aから67.5°の157.5°に置く
+# (段1の印を、TとSの真ん中の面の正面に置ける。段2は少し正面からずれる。Aの影の奥を撮る割合は71%)。
+# Green の yaw_deg は、方位を135°から回した分(22.5°)だけ戻して、スキャナ座標での見え方を前と同じにした。
 [[scanner]]
 name = "Red"
 azimuth_deg = 90
@@ -322,10 +338,10 @@ color = [235, 110, 110]
 
 [[scanner]]
 name = "Green"
-azimuth_deg = 135
+azimuth_deg = 157.5
 distance_m = 3.5
 height_m = 1.0
-yaw_deg = 140
+yaw_deg = 117.5
 color = [110, 215, 120]
 
 [[scanner]]

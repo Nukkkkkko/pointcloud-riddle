@@ -1127,3 +1127,19 @@
 **Tokens By Agent**: main=368/127.1k/38.7M/989.1k; general-purpose=76/30.4k/2.7M/254k
 
 ---
+
+## Session Start
+**Timestamp**: 2026-12-13T03:05:59Z
+**Event**: SESSION_STARTED
+**Source**: startup
+**Session**: 72b77b30-7fde-4b7f-8e26-2132defadccf
+
+---
+
+## Session Resume
+**Timestamp**: 2026-12-13T03:06:05Z
+**Event**: SESSION_RESUMED
+**Source**: resume
+**Session**: 1d74bd10-8834-4fde-9774-2354f81b80a8
+
+---

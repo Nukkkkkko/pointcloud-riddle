@@ -7,7 +7,8 @@ import { StageFlow, statusText } from './stages.js';
 import { PointViewer } from './viewer.js';
 
 const DATA_URL = 'data';
-const BANNER_MS = 2200; // 正解の文を出しておく時間。そのあとクリアのカードに替える
+const BANNER_MS = 2200; // 正解の文、ステージクリアの文を出しておく時間。そのあとクリアのカード、次のステージの説明に替える
+const SNAP_MS = 800; // つながったスキャンが、くっつきに行く時間
 const ORBIT_MS = 7000; // 正解のあとに、視点が答えのあとに出す点のまわりを1周する時間
 const $ = (id) => document.getElementById(id);
 
@@ -43,6 +44,7 @@ function setupPanelToggle() {
   const panel = $('panel');
   const button = $('panel-toggle');
   button.addEventListener('click', () => {
+    button.classList.remove('is-new'); // 表示切替が出たときに光らせた印を消す
     const collapsed = panel.classList.toggle('collapsed');
     button.textContent = collapsed ? 'パネルを開く' : 'パネルを畳む';
     button.setAttribute('aria-expanded', String(!collapsed));
@@ -76,6 +78,7 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick, 
   viewer.setScans(scans, centerPointScale, pick);
   viewer.setGrid(grid);
   viewer.setFinale(finale.scans);
+  $('answer-title').textContent = finale.texts.title;
   $('answer-label').textContent = finale.texts.label;
   $('answer-button').textContent = finale.texts.button;
   $('finale-banner').textContent = finale.texts.correct;
@@ -111,13 +114,26 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick, 
     scanRows.set(name, { li, checkbox });
   }
 
-  function refresh() {
-    const visible = flow.visibleScans();
+  // snap: つながったばかりのスキャンの名前。そのスキャンは、くっつきに行く動きで動かす。
+  // 次のステージで新しく出るスキャンは、くっつく動きが終わってから出す。
+  function refresh(snap = null) {
+    let visible = flow.visibleScans();
+    if (snap) {
+      const shown = visible.filter((name) => !scanRows.get(name).li.hidden);
+      if (shown.length < visible.length) setTimeout(() => refresh(), SNAP_MS);
+      visible = shown;
+    }
     for (const [name, { li, checkbox }] of scanRows) {
       li.hidden = !visible.includes(name);
       viewer.setVisible(name, !li.hidden && checkbox.checked);
       const placement = placementOf(name, placements, session.connections);
-      viewer.setTransform(name, displayTransform(placement, session.getTransform(name)), placement);
+      const transform = displayTransform(placement, session.getTransform(name));
+      viewer.setTransform(name, transform, placement, name === snap ? SNAP_MS : 0);
+    }
+    // 表示切替が初めて出たときは、光らせて「NEW」を付ける(触るまで)。パネルが畳まれていれば、開くボタンも光らせる。
+    if ($('color-mode').hidden && flow.intensitySwitch()) {
+      $('color-mode').classList.add('is-new');
+      if ($('panel').classList.contains('collapsed')) $('panel-toggle').classList.add('is-new');
     }
     $('status').textContent = statusText(scans, visible);
     $('stage-hint').textContent = flow.hint();
@@ -126,7 +142,7 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick, 
     renderSummary();
     // 全部のステージが済んだら、説明と「1つ取り消す」を隠し、答えの欄を出す(正解のあとは欄も隠す)。
     $('stage-hint').hidden = $('undo-button').hidden = flow.nextPick() === null;
-    $('answer-form').hidden = !flow.answerOpen();
+    $('answer-form').hidden = !flow.answerOpen() || !$('stage-banner').hidden;
     if (!flow.answered) showClear(null);
     viewer.showFinale(flow.answered);
     $('undo-button').disabled = session.picks.length === 0;
@@ -157,6 +173,7 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick, 
     $('answer-input').value = '';
     $('answer-message').textContent = '';
     setMessage(flow.index > 0 ? `ステージ${flow.index + 1}の最初に戻しました。` : 'すべて元の位置に戻しました。');
+    showStage(null);
     refresh();
   });
   // 正解のあとの見せ方。'banner'(大きな文)→ 少したつと 'card'(クリアのカード)→ 閉じると 'badge'(隅のボタン)。null で全部隠す。
@@ -169,6 +186,22 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick, 
     if (state === 'banner') bannerTimer = setTimeout(() => showClear('card'), BANNER_MS);
   }
   $('clear-close').addEventListener('click', () => showClear('badge'));
+
+  // ステージの見せ方。'banner'(済んだときの大きな文)→ 少したつと 'intro'(次のステージの見出しと説明。CSS で約5秒で消える)。
+  // 全部のステージが済んだら intro は出さず、大きな文のあとに答えの欄を出す。null で全部隠す。
+  let stageTimer = 0;
+  function showStage(state) {
+    clearTimeout(stageTimer);
+    if (state === 'intro' && flow.nextPick() === null) state = null;
+    $('stage-banner').hidden = state !== 'banner';
+    $('stage-intro').hidden = state !== 'intro';
+    $('answer-form').hidden = !flow.answerOpen() || !$('stage-banner').hidden;
+    if (state === 'banner') stageTimer = setTimeout(() => showStage('intro'), BANNER_MS);
+    if (state !== 'intro') return;
+    $('stage-intro-title').textContent = flow.stage.title;
+    $('stage-intro-hint').textContent = flow.hint();
+    $('stage-intro-notice').textContent = flow.stage.notice;
+  }
   $('clear-badge').addEventListener('click', () => showClear('card'));
 
   // 答えを判定する。空なら何もしない。判定を待つ間に全部戻したり、欄が閉じたりしたら、結果は捨てる。
@@ -208,6 +241,7 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick, 
   });
 
   $('intensity-switch').addEventListener('change', (e) => {
+    $('color-mode').classList.remove('is-new');
     const intensity = e.target.checked;
     viewer.setColorMode(intensity ? 'intensity' : 'rgb');
     $('intensity-legend').hidden = !intensity;
@@ -234,14 +268,20 @@ function start(viewer, { scans, stages, centerPointScale, scanGapM, grid, pick, 
       setMessage(`スキャン ${names} の色のついた印に当たりませんでした。印の上をもう一度選んでください。`, 'warn');
       return;
     }
+    const { index, stage } = flow;
     const result = flow.pick(hit.scan, hit.point);
     if (!result.ok) setMessage(result.reason, 'error');
     else setMessage(result.message ?? '', result.applied ? 'ok' : result.rejected ? 'error' : '');
-    refresh();
+    refresh(result.applied ? stage.moving : null);
+    if (flow.index !== index) {
+      $('stage-banner').textContent = stage.cleared;
+      showStage('banner');
+    }
   };
 
   refresh();
   viewer.focus(flow.visibleScans());
+  showStage('intro');
 }
 
 main();
